@@ -1,0 +1,110 @@
+//! Positions the windows: island at the top centre of the primary monitor,
+//! dock at the bottom centre of its work area (above the taskbar — set the
+//! taskbar to auto-hide for the full macOS look).
+
+use serde::Serialize;
+use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewWindow};
+
+use crate::config::ConfigState;
+
+pub const ISLAND_W: f64 = 600.0;
+pub const ISLAND_H: f64 = 300.0;
+
+/// Window size the dock needs for its icons at full magnification + label.
+/// Keep in sync with `Dock.jsx` (BOTTOM_GAP, TOOLTIP_ROOM, padding).
+fn dock_size(app: &AppHandle) -> (f64, f64) {
+    let cfg = app.state::<ConfigState>().get().dock;
+    let (base, mag) = cfg.clamped();
+    let gap = (base * 0.16).round();
+    let pad = (base * 0.2).round();
+    let n_icons = cfg.apps.iter().filter(|a| a.kind.as_deref() != Some("separator")).count() as f64;
+    let n_seps = cfg.apps.len() as f64 - n_icons;
+    let rest = n_icons * base + n_seps * 18.0 + gap * (cfg.apps.len().max(1) - 1) as f64 + pad * 2.0;
+    // Under the cursor ~3 icons grow; allow for their combined growth.
+    let width = rest + base * (mag - 1.0) * 3.2 + 40.0;
+    let height = base * mag + pad + 10.0 + 46.0 + 14.0;
+    (width.ceil(), height.ceil())
+}
+
+fn monitor(w: &WebviewWindow) -> Option<tauri::Monitor> {
+    w.primary_monitor().ok().flatten().or_else(|| w.current_monitor().ok().flatten())
+}
+
+pub fn place_all(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("island") {
+        if let Err(e) = place_island(&w) {
+            eprintln!("[nortch] place island: {e}");
+        }
+    }
+    if let Some(w) = app.get_webview_window("dock") {
+        if let Err(e) = place_dock(app, &w) {
+            eprintln!("[nortch] place dock: {e}");
+        }
+    }
+}
+
+fn place_island(w: &WebviewWindow) -> tauri::Result<()> {
+    let Some(mon) = monitor(w) else { return Ok(()) };
+    let scale = mon.scale_factor();
+    w.set_size(LogicalSize::new(ISLAND_W, ISLAND_H))?;
+    let pw = (ISLAND_W * scale).round() as i32;
+    let x = mon.position().x + (mon.size().width as i32 - pw) / 2;
+    w.set_position(PhysicalPosition::new(x, mon.position().y))
+}
+
+fn place_dock(app: &AppHandle, w: &WebviewWindow) -> tauri::Result<()> {
+    let Some(mon) = monitor(w) else { return Ok(()) };
+    let scale = mon.scale_factor();
+    let area = mon.work_area();
+    let (lw, lh) = dock_size(app);
+    let max_w = area.size.width as f64 / scale;
+    let lw = lw.min(max_w);
+    w.set_size(LogicalSize::new(lw, lh))?;
+    let pw = (lw * scale).round() as i32;
+    let ph = (lh * scale).round() as i32;
+    let x = area.position.x + (area.size.width as i32 - pw) / 2;
+    let y = area.position.y + area.size.height as i32 - ph;
+    w.set_position(PhysicalPosition::new(x, y))
+}
+
+#[derive(Serialize)]
+pub struct Rect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+#[derive(Serialize)]
+pub struct Point {
+    x: f64,
+    y: f64,
+}
+
+#[derive(Serialize)]
+pub struct Placement {
+    /// Monitor bounds in this window's CSS px (same space as `window`).
+    monitor: Rect,
+    /// Window top-left in CSS px.
+    window: Point,
+    /// Device pixels per CSS px (wallpaper "center"/"tile" are drawn at native pixel size).
+    scale: f64,
+}
+
+/// Where this window sits on its monitor, so the page can line the wallpaper up behind its glass.
+#[tauri::command]
+pub fn get_placement(window: WebviewWindow) -> Option<Placement> {
+    let mon = window.current_monitor().ok().flatten().or_else(|| monitor(&window))?;
+    let s = window.scale_factor().ok()?;
+    let pos = window.outer_position().ok()?;
+    Some(Placement {
+        monitor: Rect {
+            x: mon.position().x as f64 / s,
+            y: mon.position().y as f64 / s,
+            w: mon.size().width as f64 / s,
+            h: mon.size().height as f64 / s,
+        },
+        window: Point { x: pos.x as f64 / s, y: pos.y as f64 / s },
+        scale: s,
+    })
+}
