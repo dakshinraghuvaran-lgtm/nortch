@@ -63,16 +63,29 @@ export default function Library({ config, theme }) {
 
   const close = useCallback(() => setState((s) => (s ? { ...s, closing: true } : s)), []);
 
-  // Close when another window takes the focus.
+  // Close when another window takes the focus — but not in the first moments
+  // after opening, while Windows is still handing the focus over.
+  const openedAt = useRef(0);
+  useEffect(() => {
+    if (state && !state.closing) openedAt.current = Date.now();
+  }, [state]);
   useEffect(() => {
     if (!isTauri) return;
     let un = () => {};
+    let timer = 0;
     import("@tauri-apps/api/window").then(({ getCurrentWindow }) =>
       getCurrentWindow()
-        .onFocusChanged(({ payload }) => !payload && close())
+        .onFocusChanged(({ payload: focused }) => {
+          clearTimeout(timer);
+          if (focused || Date.now() - openedAt.current < 1200) return;
+          timer = setTimeout(close, 200);
+        })
         .then((u) => (un = u))
     );
-    return () => un();
+    return () => {
+      clearTimeout(timer);
+      un();
+    };
   }, [close]);
 
   useEffect(() => {
@@ -154,6 +167,19 @@ export default function Library({ config, theme }) {
 
               {apps === null ? (
                 <div className="mt-20 text-[14px] opacity-60">Loading your apps…</div>
+              ) : apps.length === 0 ? (
+                <div className="mt-20 flex flex-col items-center gap-3 text-center text-[14px]">
+                  <div className="opacity-70">Couldn't load your apps.</div>
+                  <button
+                    onClick={() => {
+                      setApps(null);
+                      invoke("installed_apps", { refresh: true }, []).then((l) => setApps(l ?? []));
+                    }}
+                    className="rounded-full bg-black/10 px-4 py-1.5 font-semibold hover:bg-black/15 dark:bg-white/15 dark:hover:bg-white/25"
+                  >
+                    Try again
+                  </button>
+                </div>
               ) : query.trim() ? (
                 <AppGrid apps={apps.filter((a) => a.name.toLowerCase().includes(query.trim().toLowerCase()))} onLaunch={launch} />
               ) : (
@@ -178,10 +204,16 @@ export default function Library({ config, theme }) {
 function AppIcon({ app, size }) {
   const [broken, setBroken] = useState(false);
   const id = idOf(app.target);
-  if (isTauri && !broken && /^shell:AppsFolder\\/i.test(app.target ?? "")) {
+  const store = /^shell:AppsFolder\\/i.test(app.target ?? "");
+  const file = /^[a-z]:\\/i.test(app.target ?? "");
+  if (isTauri && !broken && (store || file)) {
     return (
       <img
-        src={assetUrl(`/appicon/${encodeURIComponent(id)}`)}
+        src={
+          store
+            ? assetUrl(`/appicon/${encodeURIComponent(id)}`)
+            : assetUrl(`/fileicon/${encodeURIComponent(app.target)}?s=128`)
+        }
         alt=""
         loading="lazy"
         draggable={false}

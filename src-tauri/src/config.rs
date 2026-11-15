@@ -74,6 +74,8 @@ pub struct SystemState {
     pub prev_min_animate: Option<i32>,
     /// Whether the taskbar was already set to auto-hide before "hide taskbar" turned it on.
     pub taskbar_was_autohide: Option<bool>,
+    /// "Start with Windows" has been switched on once (after that it's the user's choice).
+    pub autostart_set: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -95,21 +97,24 @@ pub struct WidgetItem {
     /// Position in CSS px from the top-left of the screen's work area.
     pub x: f64,
     pub y: f64,
+    /// The widget's own options (colours, city, title…), kept as the page sends them.
+    #[serde(skip_serializing_if = "serde_json::Value::is_null")]
+    pub opts: serde_json::Value,
 }
 
 impl Default for WidgetsConfig {
     fn default() -> Self {
-        let w = |id: &str, x: f64, y: f64| WidgetItem { id: id.into(), kind: id.into(), x, y };
+        let w = |id: &str, x: f64, y: f64| WidgetItem { id: id.into(), kind: id.into(), x, y, opts: serde_json::Value::Null };
         Self {
             enabled: false,
             city: None,
             fahrenheit: false,
             items: vec![
-                w("clock", 28.0, 28.0),
-                w("calendar", 214.0, 28.0),
-                w("weather", 28.0, 214.0),
-                w("notes", 214.0, 214.0),
-                w("system", 28.0, 400.0),
+                w("digital", 28.0, 28.0),
+                w("date", 214.0, 28.0),
+                w("quote", 28.0, 214.0),
+                w("weather", 28.0, 400.0),
+                w("notes", 214.0, 400.0),
             ],
         }
     }
@@ -269,7 +274,7 @@ fn app_library() -> DockApp {
     app("library", "App Library", "nortch:library", None, "library")
 }
 
-const CONFIG_VERSION: u32 = 5;
+const CONFIG_VERSION: u32 = 6;
 
 impl Config {
     /// One-time updates to an existing config.json when the defaults change.

@@ -54,15 +54,46 @@ pub fn from_wide(buf: &[u16]) -> String {
 
 /// Presses `keys` together (in order) and releases them (in reverse), e.g. Win+D.
 pub fn press_keys(keys: &[u16]) {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP};
-    let key = |vk: u16, flags| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+        MAPVK_VK_TO_VSC, VK_LWIN, VK_RWIN,
     };
-    let mut inputs: Vec<INPUT> = keys.iter().map(|&k| key(k, 0)).collect();
-    inputs.extend(keys.iter().rev().map(|&k| key(k, KEYEVENTF_KEYUP)));
-    unsafe {
-        SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32);
+    let key = |vk: u16, up: bool| {
+        // The Windows keys are "extended" keys; marking them so makes the shell treat
+        // the press exactly like a real keyboard's.
+        let mut flags = if up { KEYEVENTF_KEYUP } else { 0 };
+        if vk == VK_LWIN || vk == VK_RWIN {
+            flags |= KEYEVENTF_EXTENDEDKEY;
+        }
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } as u16,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        }
+    };
+    let mut inputs: Vec<INPUT> = keys.iter().map(|&k| key(k, false)).collect();
+    inputs.extend(keys.iter().rev().map(|&k| key(k, true)));
+    let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
+    if sent as usize != inputs.len() {
+        crate::log::line(format!("keys: only {sent} of {} key events were accepted", inputs.len()));
+    }
+}
+
+/// Show desktop / bring the windows back, like the taskbar's corner button.
+pub fn toggle_desktop() {
+    // The taskbar's own command (it exists even while the taskbar is hidden).
+    const TOGGLE_DESKTOP: usize = 407;
+    let tray = unsafe { FindWindowW(wide("Shell_TrayWnd").as_ptr(), std::ptr::null()) };
+    if tray.is_null() || unsafe { PostMessageW(tray, WM_COMMAND, TOGGLE_DESKTOP, 0) } == 0 {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_D, VK_LWIN};
+        press_keys(&[VK_LWIN, VK_D]);
     }
 }
 

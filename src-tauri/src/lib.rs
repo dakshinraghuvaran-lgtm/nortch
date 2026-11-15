@@ -224,7 +224,10 @@ fn restore_system(app: &AppHandle) {
                 win::set_taskbar_autohide(false);
             }
         }
-        state.update(|c| c.system = Default::default());
+        // Forget what was changed (it's been put back), but remember the one-time switch-on.
+        state.update(|c| {
+            c.system = config::SystemState { autostart_set: c.system.autostart_set, ..Default::default() }
+        });
     }
     #[cfg(not(windows))]
     let _ = app;
@@ -300,7 +303,10 @@ struct LibraryPending(Mutex<Option<serde_json::Value>>);
 /// Shows the App Library (or one of the dock's folders when `folder` is its id).
 /// `anchor` is where it zooms out of, in the library window's CSS px.
 pub fn open_library(app: &AppHandle, open: Option<serde_json::Value>) {
-    let payload = open.unwrap_or(serde_json::Value::Null);
+    let payload = match open {
+        Some(v @ serde_json::Value::Object(_)) => v,
+        _ => serde_json::json!({ "folder": null, "anchor": null }),
+    };
     if let Some(w) = app.get_webview_window("library") {
         placement::place_all(app);
         let _ = w.show();
@@ -756,6 +762,21 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// `nortch.exe --extract-icon <shell item> <out.png> <size>` (see main.rs).
+pub fn extract_icon_cli(args: &[String]) -> i32 {
+    let (Some(item), Some(out)) = (args.first(), args.get(1)) else { return 2 };
+    let size = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(64);
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
+    match icons::imp::extract_with(item, size, true) {
+        Some(png) if std::fs::write(out, &png).is_ok() => 0,
+        _ => 1,
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     log::init_early();
@@ -864,9 +885,15 @@ pub fn run() {
             }
             log::line("setup: island created");
 
-            // Re-register "Start with Windows" so it carries --autostart (older builds didn't).
+            // Re-register "Start with Windows" so it carries --autostart (older builds didn't),
+            // and switch it on once, so Nortch runs whenever the PC starts (it can be
+            // switched off in Settings or the tray).
             let al = handle.autolaunch();
-            if al.is_enabled().unwrap_or(false) {
+            if !cfg.system.autostart_set {
+                let _ = al.enable();
+                handle.state::<ConfigState>().update(|c| c.system.autostart_set = true);
+                log::line("startup: Start with Windows switched on");
+            } else if al.is_enabled().unwrap_or(false) {
                 let _ = al.enable();
             }
 

@@ -1,30 +1,813 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { MapPin } from "lucide-react";
-import { useWeather } from "../hooks/useWeather";
+import { BatteryCharging, MapPin, Pause, Play, PlugZap, RotateCcw, Quote } from "lucide-react";
 import { GlassBackdrop } from "./GlassBackdrop";
 import { PlayPause } from "./IslandMedia";
 import { useHitArea, setHitPinned } from "../hooks/useHitArea";
-import { useClock } from "../hooks/useClock";
 import { useNowPlaying, mmss } from "../hooks/useNowPlaying";
-import { invoke, isTauri } from "../lib/tauri";
+import { useWeather } from "../hooks/useWeather";
+import { assetUrl, invoke, isTauri } from "../lib/tauri";
+import { demoWallpaper } from "../lib/demoWallpaper";
 
 /*
- * Desktop widgets (like macOS Sonoma's): they live on the desktop layer, so
- * app windows cover them. Drag to move (positions are saved), right-click to
- * remove, add more in Settings → Widgets.
+ * Desktop widgets: a gallery of live widgets, each with its own look and
+ * options (Settings → Widgets). Drag to move (positions are saved), right-click
+ * to remove. They live on the desktop layer, so app windows cover them.
  */
 
-export const WIDGET_KINDS = {
-  clock: { name: "Clock", w: 170, h: 170 },
-  calendar: { name: "Calendar", w: 170, h: 170 },
-  weather: { name: "Weather", w: 170, h: 170 },
-  notes: { name: "Notes", w: 170, h: 170 },
-  system: { name: "System", w: 356, h: 170 },
-  music: { name: "Music", w: 356, h: 170 },
+const SIZES = { small: [170, 170], medium: [356, 170], large: [356, 356] };
+const SNAP = 8;
+
+/* ================= shared bits ================= */
+
+/** Re-renders every `ms` milliseconds (live widgets). */
+function useNow(ms = 1000) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), ms);
+    return () => clearInterval(id);
+  }, [ms]);
+  return now;
+}
+
+export const GRADIENTS = {
+  sunset: ["Sunset", "linear-gradient(140deg,#ff9a8b 0%,#ff6a88 55%,#ff99ac 100%)"],
+  ocean: ["Ocean", "linear-gradient(140deg,#1c92d2 0%,#2fb7d8 50%,#a6e3f2 100%)"],
+  aurora: ["Aurora", "linear-gradient(140deg,#5f2c82 0%,#49a09d 100%)"],
+  lavender: ["Lavender", "linear-gradient(140deg,#a18cd1 0%,#fbc2eb 100%)"],
+  dusk: ["Dusk", "linear-gradient(140deg,#41295a 0%,#2f0743 100%)"],
+  forest: ["Forest", "linear-gradient(140deg,#134e5e 0%,#71b280 100%)"],
+  gold: ["Gold", "linear-gradient(140deg,#f6d365 0%,#fda085 100%)"],
+  mono: ["Graphite", "linear-gradient(140deg,#1f1f22 0%,#3a3a40 100%)"],
+};
+const gradientChoices = Object.entries(GRADIENTS).map(([k, [label]]) => [k, label]);
+
+const CITIES = [
+  ["Asia/Kolkata", "Chennai"],
+  ["Asia/Dubai", "Dubai"],
+  ["Europe/London", "London"],
+  ["Europe/Paris", "Paris"],
+  ["Europe/Berlin", "Berlin"],
+  ["America/New_York", "New York"],
+  ["America/Chicago", "Chicago"],
+  ["America/Los_Angeles", "Los Angeles"],
+  ["America/Toronto", "Toronto"],
+  ["America/Sao_Paulo", "São Paulo"],
+  ["Asia/Singapore", "Singapore"],
+  ["Asia/Tokyo", "Tokyo"],
+  ["Asia/Shanghai", "Shanghai"],
+  ["Australia/Sydney", "Sydney"],
+  ["Africa/Johannesburg", "Johannesburg"],
+  ["Pacific/Auckland", "Auckland"],
+];
+
+const QUOTES = {
+  gita: [
+    ["You have a right to your actions, but never to the fruits of your actions.", "Bhagavad Gita 2.47"],
+    ["Perform your duty with an even mind, letting go of attachment to success or failure.", "Bhagavad Gita 2.48"],
+    ["The soul is never born and never dies.", "Bhagavad Gita 2.20"],
+    ["Lift yourself by your own mind; do not let yourself sink.", "Bhagavad Gita 6.5"],
+    ["For one who has conquered the mind, the mind is the best of friends.", "Bhagavad Gita 6.6"],
+    ["Like a lamp in a windless place that does not flicker — so is the disciplined mind.", "Bhagavad Gita 6.19"],
+    ["The mind is restless, but it is restrained by practice and detachment.", "Bhagavad Gita 6.35"],
+    ["Whoever sees action in inaction, and inaction in action, is wise.", "Bhagavad Gita 4.18"],
+    ["There is nothing in this world as purifying as knowledge.", "Bhagavad Gita 4.38"],
+    ["The wise grieve neither for the living nor for the dead.", "Bhagavad Gita 2.11"],
+    ["Whenever righteousness declines, I manifest myself.", "Bhagavad Gita 4.7"],
+    ["Fix your mind on Me, be devoted to Me, and you will surely come to Me.", "Bhagavad Gita 18.65"],
+  ],
+  motivation: [
+    ["It always seems impossible until it's done.", "Nelson Mandela"],
+    ["Well done is better than well said.", "Benjamin Franklin"],
+    ["The best way out is always through.", "Robert Frost"],
+    ["Do what you can, with what you have, where you are.", "Theodore Roosevelt"],
+    ["Act as if what you do makes a difference. It does.", "William James"],
+    ["Little by little, one travels far.", "J. R. R. Tolkien"],
+    ["You miss 100% of the shots you don't take.", "Wayne Gretzky"],
+    ["Stay hungry. Stay foolish.", "Steve Jobs"],
+    ["Dream big and dare to fail.", "Norman Vaughan"],
+    ["Whether you think you can, or you think you can't — you're right.", "Henry Ford"],
+  ],
 };
 
-const SNAP = 8;
+const dayOfYear = (d) => Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86_400_000);
+
+/* ================= widgets ================= */
+
+function AnalogClock({ opts }) {
+  const now = useNow(50); // smooth second hand
+  const ms = now.getMilliseconds();
+  const s = now.getSeconds() + ms / 1000;
+  const m = now.getMinutes() + s / 60;
+  const h = (now.getHours() % 12) + m / 60;
+  const face = opts.face ?? "light";
+  const faceCls = { light: "fill-white", dark: "fill-[#1c1c1e]", glass: "fill-white/10" }[face];
+  const ink = face === "light" ? "fill-black/80 stroke-black" : "fill-white/90 stroke-white";
+  const hand = (deg, len, w, cls) => (
+    <line x1="50" y1="50" x2="50" y2={50 - len} strokeWidth={w} strokeLinecap="round" className={cls} transform={`rotate(${deg} 50 50)`} />
+  );
+  return (
+    <div className="grid h-full place-items-center p-3">
+      <svg viewBox="0 0 100 100" className="h-full w-full drop-shadow-md">
+        <circle cx="50" cy="50" r="47" className={faceCls} />
+        {Array.from({ length: 60 }, (_, i) => (
+          <line
+            key={i}
+            x1="50"
+            y1="6"
+            x2="50"
+            y2={i % 5 ? 8 : 10}
+            strokeWidth={i % 5 ? 0.6 : 1.4}
+            className={ink}
+            opacity={i % 5 ? 0.35 : 0.8}
+            transform={`rotate(${i * 6} 50 50)`}
+          />
+        ))}
+        {[12, 3, 6, 9].map((n, i) => (
+          <text key={n} x={50 + 31 * Math.sin((Math.PI / 2) * i)} y={50 - 31 * Math.cos((Math.PI / 2) * i) + 4} textAnchor="middle" className={`${ink} stroke-0 text-[11px] font-semibold`}>
+            {n}
+          </text>
+        ))}
+        {hand(h * 30, 22, 3.6, ink)}
+        {hand(m * 6, 33, 2.6, ink)}
+        {hand(s * 6, 38, 1.1, "stroke-[#ff9500]")}
+        <circle cx="50" cy="50" r="2.6" className="fill-[#ff9500]" />
+      </svg>
+    </div>
+  );
+}
+
+function DigitalClock({ opts, config }) {
+  const now = useNow(1000);
+  const [, bg] = GRADIENTS[opts.style ?? "aurora"] ?? GRADIENTS.aurora;
+  const t = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: !config.island?.use24h });
+  const [hm, ampm] = t.split(" ");
+  return (
+    <div className="relative flex h-full flex-col justify-between overflow-hidden p-4 text-white" style={{ background: bg }}>
+      <motion.div
+        className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/20 blur-2xl"
+        animate={{ x: [0, -20, 0], y: [0, 15, 0] }}
+        transition={{ duration: 9, repeat: Infinity, ease: "easeInOut" }}
+      />
+      <div className="relative text-[12px] font-semibold uppercase tracking-wider opacity-85">
+        {now.toLocaleDateString(undefined, { weekday: "long" })}
+      </div>
+      <div className="relative">
+        <div className="flex items-baseline gap-1">
+          <span className="text-[46px] font-semibold leading-none tabular-nums tracking-tight drop-shadow-sm">{hm}</span>
+          {ampm && <span className="text-[13px] font-semibold opacity-85">{ampm}</span>}
+        </div>
+        {opts.seconds !== false && (
+          <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/25">
+            <motion.div
+              className="h-full rounded-full bg-white"
+              initial={false}
+              animate={{ width: `${((now.getSeconds() + 1) / 60) * 100}%` }}
+              transition={{ duration: now.getSeconds() === 59 ? 0 : 0.95, ease: "linear" }}
+            />
+          </div>
+        )}
+        <div className="mt-1.5 text-[12px] font-medium opacity-85">
+          {now.toLocaleDateString(undefined, { day: "numeric", month: "long" })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WorldClock({ opts }) {
+  const now = useNow(1000);
+  const zones = [opts.city1 ?? "Europe/London", opts.city2 ?? "America/New_York", opts.city3 ?? "Asia/Tokyo"];
+  const name = (tz) => CITIES.find(([z]) => z === tz)?.[1] ?? tz.split("/").pop().replace("_", " ");
+  return (
+    <div className="grid h-full grid-cols-3 gap-2 p-4">
+      {zones.map((tz) => {
+        const parts = Object.fromEntries(
+          new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "numeric", minute: "numeric", hourCycle: "h23" })
+            .formatToParts(now)
+            .map((p) => [p.type, p.value])
+        );
+        const h = +parts.hour;
+        const m = +parts.minute;
+        const day = h >= 6 && h < 18;
+        const diff = Math.round((new Date(now.toLocaleString("en-US", { timeZone: tz })) - new Date(now.toLocaleString("en-US"))) / 3_600_000);
+        return (
+          <div key={tz} className="flex flex-col items-center justify-center gap-1.5">
+            <svg viewBox="0 0 100 100" className="h-[72px] w-[72px]">
+              <circle cx="50" cy="50" r="46" className={day ? "fill-white" : "fill-[#1c1c1e]"} stroke="currentColor" strokeOpacity=".1" />
+              <line x1="50" y1="50" x2="50" y2="28" strokeWidth="5" strokeLinecap="round" className={day ? "stroke-black" : "stroke-white"} transform={`rotate(${(h % 12) * 30 + m / 2} 50 50)`} />
+              <line x1="50" y1="50" x2="50" y2="16" strokeWidth="3.5" strokeLinecap="round" className={day ? "stroke-black" : "stroke-white"} transform={`rotate(${m * 6} 50 50)`} />
+              <circle cx="50" cy="50" r="4" className="fill-[#ff9500]" />
+            </svg>
+            <div className="text-[12px] font-semibold">{name(tz)}</div>
+            <div className="text-[10.5px] text-black/50 dark:text-white/55">
+              {diff === 0 ? "Same time" : `${diff > 0 ? "+" : ""}${diff} h`}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function DateWidget() {
+  const now = useNow(60_000);
+  return (
+    <div className="flex h-full flex-col justify-between bg-white/70 p-4 dark:bg-[#1c1c1e]/70">
+      <div className="text-[13px] font-bold uppercase tracking-wide text-[#ff3b30] dark:text-[#ff453a]">
+        {now.toLocaleDateString(undefined, { weekday: "long" })}
+      </div>
+      <div className="text-[76px] font-light leading-none tracking-tight tabular-nums">{now.getDate()}</div>
+      <div className="text-[13px] font-semibold text-black/55 dark:text-white/60">
+        {now.toLocaleDateString(undefined, { month: "long", year: "numeric" })}
+      </div>
+    </div>
+  );
+}
+
+function CalendarWidget() {
+  const now = useNow(60_000);
+  const y = now.getFullYear();
+  const mo = now.getMonth();
+  const first = new Date(y, mo, 1).getDay();
+  const days = new Date(y, mo + 1, 0).getDate();
+  const cells = [...Array(first).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
+  return (
+    <div className="flex h-full flex-col px-3.5 pb-2 pt-3">
+      <div className="text-[12px] font-bold uppercase tracking-wide text-[#ff3b30] dark:text-[#ff453a]">
+        {now.toLocaleDateString(undefined, { month: "long" })}
+      </div>
+      <div className="mt-1 grid flex-1 grid-cols-7 content-start gap-y-[1px] text-center text-[9.5px] tabular-nums">
+        {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
+          <span key={i} className="font-semibold text-black/40 dark:text-white/40">
+            {d}
+          </span>
+        ))}
+        {cells.map((d, i) => (
+          <span key={i} className={`mx-auto grid h-[15px] w-[15px] place-items-center rounded-full ${d === now.getDate() ? "bg-[#ff3b30] font-bold text-white" : ""}`}>
+            {d ?? ""}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SetCity({ city, error }) {
+  return (
+    <div className="flex h-full flex-col items-start justify-between bg-gradient-to-b from-[#3d8bfd] to-[#6fb3ff] p-4 text-white">
+      <MapPin size={20} />
+      <div>
+        <div className="text-[14px] font-semibold">{error ?? "Weather"}</div>
+        <button
+          onClick={() => invoke("show_settings", { page: "widgets" })}
+          className="mt-1 rounded-full bg-white/25 px-2.5 py-1 text-[11px] font-semibold hover:bg-white/35"
+        >
+          {city ? "Change city" : "Set your city"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const skyOf = (w) => (w?.night ? "linear-gradient(180deg,#0f1a3d,#2b3a6b)" : "linear-gradient(180deg,#3d8bfd,#6fb3ff)");
+
+function WeatherWidget({ config }) {
+  const city = config.widgets?.city;
+  const data = useWeather(city, !!config.widgets?.fahrenheit);
+  if (!city || data?.error) return <SetCity city={city} error={data?.error} />;
+  if (!data) return <div className="h-full" style={{ background: skyOf(null) }} />;
+  const { Icon } = data;
+  return (
+    <div className="flex h-full flex-col justify-between p-4 text-white" style={{ background: skyOf(data) }}>
+      <div>
+        <div className="flex items-center gap-1 text-[13px] font-semibold">
+          {data.place} <MapPin size={11} />
+        </div>
+        <div className="text-[44px] font-light leading-none">{data.temp}°</div>
+      </div>
+      <div>
+        <motion.div animate={{ y: [0, -3, 0] }} transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}>
+          <Icon size={20} />
+        </motion.div>
+        <div className="mt-0.5 text-[12px] font-semibold">{data.label}</div>
+        <div className="text-[11px] opacity-85">
+          H:{data.high}° L:{data.low}°
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ForecastWidget({ config }) {
+  const city = config.widgets?.city;
+  const data = useWeather(city, !!config.widgets?.fahrenheit);
+  if (!city || data?.error) return <SetCity city={city} error={data?.error} />;
+  if (!data) return <div className="h-full" style={{ background: skyOf(null) }} />;
+  const { Icon } = data;
+  return (
+    <div className="flex h-full flex-col justify-between p-4 text-white" style={{ background: skyOf(data) }}>
+      <div className="flex items-start justify-between">
+        <div>
+          <div className="flex items-center gap-1 text-[13px] font-semibold">
+            {data.place} <MapPin size={11} />
+          </div>
+          <div className="text-[38px] font-light leading-none">{data.temp}°</div>
+        </div>
+        <div className="text-right">
+          <Icon size={20} className="ml-auto" />
+          <div className="mt-0.5 text-[12px] font-semibold">{data.label}</div>
+          <div className="text-[11px] opacity-85">
+            H:{data.high}° L:{data.low}°
+          </div>
+        </div>
+      </div>
+      <div className="flex justify-between">
+        {(data.hours ?? []).map((h, i) => (
+          <motion.div
+            key={i}
+            className="flex flex-col items-center gap-1"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0, transition: { delay: i * 0.05 } }}
+          >
+            <span className="text-[10.5px] font-semibold opacity-85">{h.label}</span>
+            <h.Icon size={16} />
+            <span className="text-[12px] font-semibold">{h.temp}°</span>
+          </motion.div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MusicWidget() {
+  const media = useNowPlaying();
+  if (!media) {
+    return (
+      <div className="flex h-full items-center gap-4 bg-gradient-to-br from-[#fa233b] to-[#fb5c74] px-5 text-white">
+        <div className="grid h-[110px] w-[110px] shrink-0 place-items-center rounded-2xl bg-white/20 text-[40px]">♪</div>
+        <div className="text-[13px] font-medium opacity-90">Nothing playing. Play music in Spotify, YouTube or any app.</div>
+      </div>
+    );
+  }
+  const dur = media.durationMs;
+  return (
+    <div className="relative flex h-full items-center gap-4 overflow-hidden p-4 text-white">
+      {media.artUrl && (
+        <img src={media.artUrl} alt="" className="absolute inset-0 h-full w-full scale-150 object-cover blur-2xl" draggable={false} />
+      )}
+      <div className="absolute inset-0 bg-black/35" />
+      <button onClick={media.openSource} className="relative h-[130px] w-[130px] shrink-0 overflow-hidden rounded-2xl shadow-xl" title="Open the app that's playing">
+        {media.artUrl && (
+          <motion.img
+            key={media.artUrl}
+            src={media.artUrl}
+            alt=""
+            className="h-full w-full object-cover"
+            draggable={false}
+            initial={{ scale: 1.2, opacity: 0 }}
+            animate={{ scale: media.playing ? 1 : 0.92, opacity: 1 }}
+          />
+        )}
+      </button>
+      <div className="relative flex min-w-0 flex-1 flex-col justify-center gap-1">
+        <div className="truncate text-[15px] font-semibold">{media.title}</div>
+        <div className="truncate text-[12.5px] opacity-75">{media.artist || media.source}</div>
+        <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/25">
+          <div className="h-full rounded-full bg-white" style={{ width: `${dur ? (media.positionMs / dur) * 100 : 0}%` }} />
+        </div>
+        <div className="flex justify-between text-[10px] tabular-nums opacity-70">
+          <span>{dur ? mmss(media.positionMs) : ""}</span>
+          <span>{dur ? `-${mmss(dur - media.positionMs)}` : ""}</span>
+        </div>
+        <div className="mt-1 flex items-center gap-5">
+          <button onClick={media.previous} aria-label="Previous" className="opacity-85 hover:opacity-100">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M21 6.2v11.6a.8.8 0 0 1-1.25.66L12 13.1v4.7a.8.8 0 0 1-1.25.66l-8.2-5.8a.8.8 0 0 1 0-1.32l8.2-5.8A.8.8 0 0 1 12 6.2v4.7l7.75-5.36A.8.8 0 0 1 21 6.2Z" />
+            </svg>
+          </button>
+          <button onClick={media.toggle} aria-label="Play or pause">
+            <PlayPause playing={media.playing} size={26} />
+          </button>
+          <button onClick={media.next} aria-label="Next" className="opacity-85 hover:opacity-100">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M3 6.2v11.6a.8.8 0 0 0 1.25.66L12 13.1v4.7a.8.8 0 0 0 1.25.66l8.2-5.8a.8.8 0 0 0 0-1.32l-8.2-5.8A.8.8 0 0 0 12 6.2v4.7L4.25 5.54A.8.8 0 0 0 3 6.2Z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** System stats, polled once a second, with a short history for graphs. */
+function useStats(history = 60) {
+  const [s, setS] = useState(null);
+  const hist = useRef({ cpu: [], mem: [] });
+  useEffect(() => {
+    let demoCpu = 20;
+    const demo = () => {
+      demoCpu = Math.max(3, Math.min(95, demoCpu + (Math.random() - 0.5) * 18));
+      return { cpu: demoCpu, memUsed: 9.2e9 + Math.random() * 3e8, memTotal: 16e9, diskFree: 210e9, diskTotal: 512e9, battery: { percent: 76, pluggedIn: true, charging: true } };
+    };
+    const poll = () =>
+      invoke("system_stats", {}, demo()).then((v) => {
+        if (!v) return;
+        const h = hist.current;
+        h.cpu = [...h.cpu, v.cpu].slice(-history);
+        h.mem = [...h.mem, v.memTotal ? (100 * v.memUsed) / v.memTotal : 0].slice(-history);
+        setS(v);
+      });
+    poll();
+    const id = setInterval(poll, 1000);
+    return () => clearInterval(id);
+  }, [history]);
+  return { s, hist: hist.current };
+}
+
+const gb = (b) => `${(b / 1e9).toFixed(b > 100e9 ? 0 : 1)} GB`;
+
+function Ring({ value, color, size = 64, stroke = 7, children }) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  return (
+    <div className="relative grid place-items-center">
+      <svg width={size} height={size} className="-rotate-90">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="currentColor" strokeOpacity=".12" strokeWidth={stroke} />
+        <motion.circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={color}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={c}
+          initial={false}
+          animate={{ strokeDashoffset: c * (1 - Math.min(1, Math.max(0, value))) }}
+          transition={{ type: "spring", stiffness: 120, damping: 20 }}
+        />
+      </svg>
+      <div className="absolute">{children}</div>
+    </div>
+  );
+}
+
+function SystemWidget() {
+  const { s } = useStats();
+  const rings = s
+    ? [
+        { label: "CPU", value: s.cpu / 100, text: `${Math.round(s.cpu)}%`, color: "#0a84ff" },
+        { label: "Memory", value: s.memTotal ? s.memUsed / s.memTotal : 0, text: gb(s.memUsed), color: "#bf5af2" },
+        s.battery
+          ? { label: s.battery.pluggedIn ? "Charging" : "Battery", value: s.battery.percent / 100, text: `${s.battery.percent}%`, color: s.battery.percent <= 20 ? "#ff3b30" : "#30d158" }
+          : null,
+        { label: "Disk free", value: s.diskTotal ? 1 - s.diskFree / s.diskTotal : 0, text: gb(s.diskFree), color: "#ff9f0a" },
+      ].filter(Boolean)
+    : [];
+  return (
+    <div className="flex h-full items-center justify-around px-3">
+      {rings.map((r) => (
+        <div key={r.label} className="flex flex-col items-center gap-1.5">
+          <Ring value={r.value} color={r.color}>
+            <span className="text-[11px] font-bold tabular-nums">{r.text}</span>
+          </Ring>
+          <span className="text-[11px] font-medium text-black/55 dark:text-white/60">{r.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Graph({ values, color, max = 100 }) {
+  const w = 300;
+  const h = 70;
+  const n = Math.max(values.length, 2);
+  const pts = values.map((v, i) => [(i / (n - 1)) * w, h - (Math.min(max, v) / max) * (h - 4) - 2]);
+  const line = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
+  const area = pts.length ? `${line} L${pts[pts.length - 1][0].toFixed(1)} ${h} L0 ${h} Z` : "";
+  const id = `g${color.replace("#", "")}`;
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="h-full w-full">
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={color} stopOpacity=".45" />
+          <stop offset="1" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={`url(#${id})`} />
+      <path d={line} fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+function CpuWidget() {
+  const { s, hist } = useStats(60);
+  return (
+    <div className="flex h-full flex-col gap-2 bg-[#0b0b10]/80 p-4 text-white">
+      <div className="flex items-baseline justify-between">
+        <div>
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-[#64d2ff]">CPU</span>
+          <span className="ml-2 text-[22px] font-semibold tabular-nums">{s ? Math.round(s.cpu) : "–"}%</span>
+        </div>
+        <div className="text-right">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-[#bf5af2]">Memory</span>
+          <span className="ml-2 text-[22px] font-semibold tabular-nums">{s ? gb(s.memUsed) : "–"}</span>
+        </div>
+      </div>
+      <div className="relative min-h-0 flex-1">
+        <div className="absolute inset-0">
+          <Graph values={hist.mem} color="#bf5af2" />
+        </div>
+        <div className="absolute inset-0">
+          <Graph values={hist.cpu} color="#64d2ff" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BatteryWidget() {
+  const { s } = useStats(2);
+  const b = s?.battery;
+  if (s && !b) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-2">
+        <PlugZap size={34} className="text-[#30d158]" />
+        <div className="text-[13px] font-semibold">Plugged in</div>
+        <div className="text-[11px] text-black/50 dark:text-white/55">This PC has no battery</div>
+      </div>
+    );
+  }
+  const pct = b?.percent ?? 0;
+  const color = pct <= 20 && !b?.pluggedIn ? "#ff3b30" : "#30d158";
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-2">
+      <Ring value={pct / 100} color={color} size={104} stroke={10}>
+        {b?.pluggedIn ? (
+          <motion.div animate={{ scale: [1, 1.15, 1] }} transition={{ duration: 1.6, repeat: Infinity }}>
+            <BatteryCharging size={28} style={{ color }} />
+          </motion.div>
+        ) : (
+          <span className="text-[24px] font-semibold tabular-nums">{pct}%</span>
+        )}
+      </Ring>
+      <div className="text-[12px] font-semibold">{b?.pluggedIn ? `${pct}% · Charging` : "Battery"}</div>
+    </div>
+  );
+}
+
+const NOTE_COLORS = {
+  yellow: ["Yellow", "#fff3b0", "#c8a200"],
+  pink: ["Pink", "#ffd6e7", "#d6336c"],
+  blue: ["Blue", "#d0ebff", "#1c7ed6"],
+  green: ["Green", "#d3f9d8", "#2b8a3e"],
+  purple: ["Purple", "#e5dbff", "#7048e8"],
+};
+
+function NotesWidget({ item }) {
+  const [text, setText] = useState("");
+  const timer = useRef(0);
+  const key = item.id === "notes" ? "" : item.id;
+  useEffect(() => {
+    if (isTauri && !key) invoke("load_note", {}, "").then((t) => setText(t ?? ""));
+    else {
+      try {
+        setText(localStorage.getItem(`nortch.note.${item.id}`) ?? "");
+      } catch {
+        /* storage unavailable */
+      }
+    }
+  }, [item.id, key]);
+  const onChange = (v) => {
+    setText(v);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      if (isTauri && !key) invoke("save_note", { text: v });
+      else {
+        try {
+          localStorage.setItem(`nortch.note.${item.id}`, v);
+        } catch {
+          /* storage unavailable */
+        }
+      }
+    }, 500);
+  };
+  const [, paper, ink] = NOTE_COLORS[item.opts?.color ?? "yellow"] ?? NOTE_COLORS.yellow;
+  return (
+    <div className="flex h-full flex-col p-3.5 text-black" style={{ background: paper }}>
+      <div className="text-[12px] font-bold" style={{ color: ink }}>
+        Notes
+      </div>
+      <textarea
+        value={text}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Write something…"
+        spellCheck={false}
+        className="mt-1 flex-1 resize-none bg-transparent text-[12.5px] leading-snug outline-none placeholder:text-black/35"
+      />
+    </div>
+  );
+}
+
+function QuoteWidget({ opts }) {
+  const now = useNow(60_000);
+  const set = opts.source === "motivation" ? QUOTES.motivation : opts.source === "mixed" ? [...QUOTES.gita, ...QUOTES.motivation] : QUOTES.gita;
+  const [text, by] = set[dayOfYear(now) % set.length];
+  const [, bg] = GRADIENTS[opts.style ?? "dusk"] ?? GRADIENTS.dusk;
+  return (
+    <div className="relative flex h-full flex-col justify-between overflow-hidden p-5 text-white" style={{ background: bg }}>
+      <Quote size={22} className="opacity-60" />
+      <motion.div key={text} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8 }}>
+        <div className="font-[Georgia,serif] text-[16px] italic leading-snug">“{text}”</div>
+        <div className="mt-2 text-[11.5px] font-semibold uppercase tracking-wider opacity-75">— {by}</div>
+      </motion.div>
+    </div>
+  );
+}
+
+function ProgressWidget() {
+  const now = useNow(30_000);
+  const day = (now.getHours() * 60 + now.getMinutes()) / 1440;
+  const y0 = new Date(now.getFullYear(), 0, 1);
+  const y1 = new Date(now.getFullYear() + 1, 0, 1);
+  const year = (now - y0) / (y1 - y0);
+  const month = (now.getDate() - 1 + day) / new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  return (
+    <div className="flex h-full items-center gap-3 bg-[#0b0b10]/85 p-4 text-white">
+      <div className="relative grid place-items-center">
+        <Ring value={day} color="#ff375f" size={112} stroke={11}>
+          <span />
+        </Ring>
+        <div className="absolute">
+          <Ring value={month} color="#a8e063" size={84} stroke={11}>
+            <span />
+          </Ring>
+        </div>
+        <div className="absolute">
+          <Ring value={year} color="#64d2ff" size={56} stroke={11}>
+            <span />
+          </Ring>
+        </div>
+      </div>
+      <div className="space-y-1 text-[11px] font-semibold">
+        <div className="text-[#ff375f]">Day {Math.round(day * 100)}%</div>
+        <div className="text-[#a8e063]">Month {Math.round(month * 100)}%</div>
+        <div className="text-[#64d2ff]">Year {Math.round(year * 100)}%</div>
+      </div>
+    </div>
+  );
+}
+
+function CountdownWidget({ opts }) {
+  const now = useNow(60_000);
+  const nextYear = `${now.getFullYear() + 1}-01-01`;
+  const target = new Date(`${opts.date || nextYear}T00:00:00`);
+  const days = Math.ceil((target - now) / 86_400_000);
+  const [, bg] = GRADIENTS[opts.style ?? "sunset"] ?? GRADIENTS.sunset;
+  return (
+    <div className="flex h-full flex-col justify-between p-4 text-white" style={{ background: bg }}>
+      <div className="line-clamp-2 text-[13px] font-semibold opacity-95">{opts.title || "New Year"}</div>
+      <div>
+        <div className="text-[52px] font-semibold leading-none tabular-nums">{isNaN(days) ? "–" : Math.abs(days)}</div>
+        <div className="text-[12px] font-semibold opacity-85">{days >= 0 ? (days === 1 ? "day to go" : "days to go") : "days ago"}</div>
+      </div>
+      <div className="text-[11px] opacity-80">
+        {isNaN(target) ? "Set a date in Settings" : target.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}
+      </div>
+    </div>
+  );
+}
+
+function PhotoWidget() {
+  const src = isTauri ? `${assetUrl("/wallpaper")}?w=1` : demoWallpaper();
+  return (
+    <div className="h-full overflow-hidden bg-black">
+      <motion.img
+        src={src}
+        alt=""
+        draggable={false}
+        className="h-full w-full object-cover"
+        animate={{ scale: [1.05, 1.25, 1.05], x: [0, -14, 0], y: [0, -8, 0] }}
+        transition={{ duration: 40, repeat: Infinity, ease: "easeInOut" }}
+      />
+    </div>
+  );
+}
+
+function FocusWidget({ item }) {
+  const key = `nortch.focus.${item.id}`;
+  const load = () => {
+    try {
+      return JSON.parse(localStorage.getItem(key)) ?? {};
+    } catch {
+      return {};
+    }
+  };
+  const [st, setSt] = useState(() => ({ total: 25 * 60_000, endsAt: null, left: null, ...load() }));
+  const now = useNow(st.endsAt ? 250 : 5000);
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(st));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [st, key]);
+  const remaining = st.endsAt ? Math.max(0, st.endsAt - now) : st.left ?? st.total;
+  useEffect(() => {
+    if (st.endsAt && remaining <= 0) setSt((x) => ({ ...x, endsAt: null, left: null }));
+  }, [remaining, st.endsAt]);
+  const running = !!st.endsAt;
+  const toggle = () =>
+    setSt((x) => (x.endsAt ? { ...x, endsAt: null, left: Math.max(0, x.endsAt - Date.now()) } : { ...x, endsAt: Date.now() + (x.left ?? x.total), left: null }));
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-2 bg-gradient-to-b from-[#ff9f0a] to-[#ff6b00] text-white">
+      <Ring value={1 - remaining / st.total} color="#fff" size={96} stroke={8}>
+        <span className="text-[19px] font-semibold tabular-nums">{mmss(remaining)}</span>
+      </Ring>
+      <div className="flex gap-2">
+        <button onClick={toggle} className="grid h-8 w-8 place-items-center rounded-full bg-white/25 hover:bg-white/35" aria-label={running ? "Pause" : "Start"}>
+          {running ? <Pause size={15} fill="currentColor" strokeWidth={0} /> : <Play size={15} fill="currentColor" strokeWidth={0} className="ml-0.5" />}
+        </button>
+        <button onClick={() => setSt((x) => ({ ...x, endsAt: null, left: null }))} className="grid h-8 w-8 place-items-center rounded-full bg-white/25 hover:bg-white/35" aria-label="Reset">
+          <RotateCcw size={14} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ================= the gallery ================= */
+
+/**
+ * Every widget kind: name, size, look and its options (edited in Settings).
+ * `glass`: drawn on the frosted material; otherwise the widget paints its own background.
+ */
+export const WIDGET_KINDS = {
+  digital: { name: "Digital Clock", size: "small", Body: DigitalClock, options: { style: ["Colours", gradientChoices, "aurora"], seconds: ["Seconds bar", "toggle", true] } },
+  clock: { name: "Analog Clock", size: "small", glass: true, Body: AnalogClock, options: { face: ["Face", [["light", "Light"], ["dark", "Dark"], ["glass", "Glass"]], "light"] } },
+  world: {
+    name: "World Clock",
+    size: "medium",
+    glass: true,
+    Body: WorldClock,
+    options: {
+      city1: ["City 1", CITIES, "Europe/London"],
+      city2: ["City 2", CITIES, "America/New_York"],
+      city3: ["City 3", CITIES, "Asia/Tokyo"],
+    },
+  },
+  date: { name: "Date", size: "small", glass: true, Body: DateWidget },
+  calendar: { name: "Calendar", size: "small", glass: true, Body: CalendarWidget },
+  weather: { name: "Weather", size: "small", Body: WeatherWidget },
+  forecast: { name: "Forecast", size: "medium", Body: ForecastWidget },
+  music: { name: "Now Playing", size: "medium", Body: MusicWidget },
+  system: { name: "System", size: "medium", glass: true, Body: SystemWidget },
+  cpu: { name: "CPU & Memory", size: "medium", Body: CpuWidget },
+  battery: { name: "Battery", size: "small", glass: true, Body: BatteryWidget },
+  notes: { name: "Notes", size: "small", Body: NotesWidget, options: { color: ["Paper", Object.entries(NOTE_COLORS).map(([k, [l]]) => [k, l]), "yellow"] } },
+  quote: {
+    name: "Daily Quote",
+    size: "medium",
+    Body: QuoteWidget,
+    options: {
+      source: ["Quotes from", [["gita", "Bhagavad Gita"], ["motivation", "Motivation"], ["mixed", "Both"]], "gita"],
+      style: ["Colours", gradientChoices, "dusk"],
+    },
+  },
+  progress: { name: "Day & Year", size: "small", Body: ProgressWidget },
+  countdown: {
+    name: "Countdown",
+    size: "small",
+    Body: CountdownWidget,
+    options: { title: ["Title", "text", "New Year"], date: ["Date", "date", ""], style: ["Colours", gradientChoices, "sunset"] },
+  },
+  photo: { name: "Photo", size: "large", Body: PhotoWidget },
+  focus: { name: "Focus Timer", size: "small", Body: FocusWidget },
+};
+
+export const sizeOf = (kind) => SIZES[WIDGET_KINDS[kind]?.size ?? "small"];
+
+/** One widget, drawn the same on the desktop and in the Settings gallery. */
+export function WidgetFace({ item, config }) {
+  const kind = WIDGET_KINDS[item.kind];
+  if (!kind) return null;
+  const opts = { ...Object.fromEntries(Object.entries(kind.options ?? {}).map(([k, [, , d]]) => [k, d])), ...(item.opts ?? {}) };
+  const { Body } = kind;
+  return (
+    <>
+      {kind.glass && (
+        <>
+          <GlassBackdrop />
+          <div className="widget-material" />
+        </>
+      )}
+      <div className="relative h-full">
+        <Body config={config} opts={opts} item={item} />
+      </div>
+    </>
+  );
+}
 
 export default function Widgets({ config }) {
   const cfg = config.widgets ?? { items: [] };
@@ -60,15 +843,15 @@ export default function Widgets({ config }) {
       setHitPinned(true);
     }
     setItems((list) =>
-      list.map((it) =>
-        it.id === d.id
-          ? {
-              ...it,
-              x: Math.max(0, Math.min(window.innerWidth - WIDGET_KINDS[it.kind].w, d.ox + dx)),
-              y: Math.max(0, Math.min(window.innerHeight - WIDGET_KINDS[it.kind].h, d.oy + dy)),
-            }
-          : it
-      )
+      list.map((it) => {
+        if (it.id !== d.id) return it;
+        const [w, h] = sizeOf(it.kind);
+        return {
+          ...it,
+          x: Math.max(0, Math.min(window.innerWidth - w, d.ox + dx)),
+          y: Math.max(0, Math.min(window.innerHeight - h, d.oy + dy)),
+        };
+      })
     );
   };
   const onPointerUp = () => {
@@ -77,9 +860,7 @@ export default function Widgets({ config }) {
     if (!d?.moved) return;
     setHitPinned(false);
     setItems((list) => {
-      const next = list.map((it) =>
-        it.id === d.id ? { ...it, x: Math.round(it.x / SNAP) * SNAP, y: Math.round(it.y / SNAP) * SNAP } : it
-      );
+      const next = list.map((it) => (it.id === d.id ? { ...it, x: Math.round(it.x / SNAP) * SNAP, y: Math.round(it.y / SNAP) * SNAP } : it));
       save(next);
       return next;
     });
@@ -87,20 +868,20 @@ export default function Widgets({ config }) {
 
   return (
     <div className="pointer-events-none fixed inset-0">
-      {items.map((item) => {
-        const kind = WIDGET_KINDS[item.kind];
-        if (!kind) return null;
-        const Body = BODIES[item.kind];
+      {items.map((item, i) => {
+        if (!WIDGET_KINDS[item.kind]) return null;
+        const [w, h] = sizeOf(item.kind);
         const isDragged = dragging.current?.id === item.id && dragging.current.moved;
         return (
           <motion.div
             key={item.id}
             ref={(el) => (el ? els.current.set(item.id, el) : els.current.delete(item.id))}
-            className="pointer-events-auto absolute overflow-hidden rounded-[22px] text-black shadow-[0_8px_30px_-8px_rgb(0_0_0/0.35)] dark:text-white"
-            style={{ left: item.x, top: item.y, width: kind.w, height: kind.h }}
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: isDragged ? 1.04 : 1 }}
-            transition={{ type: "spring", stiffness: 400, damping: 30 }}
+            className="pointer-events-auto absolute overflow-hidden rounded-[24px] text-black shadow-[0_10px_34px_-10px_rgb(0_0_0/0.45)] ring-1 ring-black/5 dark:text-white dark:ring-white/10"
+            style={{ left: item.x, top: item.y, width: w, height: h }}
+            initial={{ opacity: 0, scale: 0.85, y: 12 }}
+            animate={{ opacity: 1, scale: isDragged ? 1.04 : 1, y: 0 }}
+            transition={{ type: "spring", stiffness: 380, damping: 30, delay: isDragged ? 0 : i * 0.04 }}
+            whileHover={{ scale: isDragged ? 1.04 : 1.015 }}
             onPointerDown={(e) => onPointerDown(e, item)}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -110,259 +891,10 @@ export default function Widgets({ config }) {
               invoke("widget_menu", { id: item.id });
             }}
           >
-            <GlassBackdrop />
-            <div className="widget-material" />
-            <div className="relative h-full">
-              <Body config={config} />
-            </div>
+            <WidgetFace item={item} config={config} />
           </motion.div>
         );
       })}
     </div>
   );
 }
-
-/* ================= widgets ================= */
-
-function ClockWidget() {
-  const now = useClock();
-  const s = now.getSeconds();
-  const m = now.getMinutes() + s / 60;
-  const h = (now.getHours() % 12) + m / 60;
-  const hand = (deg, len, w, cls) => (
-    <line x1="50" y1="50" x2="50" y2={50 - len} strokeWidth={w} strokeLinecap="round" className={cls} transform={`rotate(${deg} 50 50)`} />
-  );
-  return (
-    <div className="grid h-full place-items-center p-3">
-      <svg viewBox="0 0 100 100" className="h-full w-full">
-        <circle cx="50" cy="50" r="47" className="fill-white dark:fill-[#1c1c1e]" />
-        {Array.from({ length: 12 }, (_, i) => (
-          <text
-            key={i}
-            x={50 + 36 * Math.sin((Math.PI / 6) * (i + 1))}
-            y={50 - 36 * Math.cos((Math.PI / 6) * (i + 1)) + 4}
-            textAnchor="middle"
-            className="fill-black/80 text-[10px] font-semibold dark:fill-white/85"
-          >
-            {i + 1}
-          </text>
-        ))}
-        {hand(h * 30, 22, 3.6, "stroke-black dark:stroke-white")}
-        {hand(m * 6, 33, 2.6, "stroke-black dark:stroke-white")}
-        {hand(s * 6, 37, 1.2, "stroke-[#ff9500]")}
-        <circle cx="50" cy="50" r="2.4" className="fill-[#ff9500]" />
-      </svg>
-    </div>
-  );
-}
-
-function CalendarWidget() {
-  const now = useClock();
-  const y = now.getFullYear();
-  const mo = now.getMonth();
-  const first = new Date(y, mo, 1).getDay();
-  const days = new Date(y, mo + 1, 0).getDate();
-  const cells = [...Array(first).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
-  return (
-    <div className="flex h-full flex-col px-3.5 pb-2 pt-3">
-      <div className="text-[12px] font-bold uppercase tracking-wide text-[#ff3b30] dark:text-[#ff453a]">
-        {now.toLocaleDateString(undefined, { month: "long" })}
-      </div>
-      <div className="mt-1 grid flex-1 grid-cols-7 content-start gap-y-[1px] text-center text-[9.5px] tabular-nums">
-        {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
-          <span key={i} className="font-semibold text-black/40 dark:text-white/40">
-            {d}
-          </span>
-        ))}
-        {cells.map((d, i) => (
-          <span
-            key={i}
-            className={`mx-auto grid h-[15px] w-[15px] place-items-center rounded-full ${
-              d === now.getDate() ? "bg-[#ff3b30] font-bold text-white" : ""
-            }`}
-          >
-            {d ?? ""}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function WeatherWidget({ config }) {
-  const city = config.widgets?.city;
-  const data = useWeather(city, !!config.widgets?.fahrenheit);
-  const sky = "bg-gradient-to-b from-[#3d8bfd] to-[#6fb3ff] text-white";
-  if (!city || data?.error) {
-    return (
-      <div className={`flex h-full flex-col items-start justify-between p-4 ${sky}`}>
-        <MapPin size={20} />
-        <div>
-          <div className="text-[14px] font-semibold">{data?.error ?? "Weather"}</div>
-          <button
-            onClick={() => invoke("show_settings", { page: "widgets" })}
-            className="mt-1 rounded-full bg-white/25 px-2.5 py-1 text-[11px] font-semibold hover:bg-white/35"
-          >
-            {city ? "Change city" : "Set your city"}
-          </button>
-        </div>
-      </div>
-    );
-  }
-  if (!data) return <div className={`h-full ${sky}`} />;
-  const { Icon } = data;
-  return (
-    <div
-      className={`flex h-full flex-col justify-between p-4 text-white ${
-        data.night ? "bg-gradient-to-b from-[#0f1a3d] to-[#2b3a6b]" : "bg-gradient-to-b from-[#3d8bfd] to-[#6fb3ff]"
-      }`}
-    >
-      <div>
-        <div className="flex items-center gap-1 text-[13px] font-semibold">
-          {data.place} <MapPin size={11} />
-        </div>
-        <div className="text-[40px] font-light leading-none">{data.temp}°</div>
-      </div>
-      <div>
-        <Icon size={18} />
-        <div className="mt-0.5 text-[12px] font-semibold">{data.label}</div>
-        <div className="text-[11px] opacity-85">
-          H:{data.high}° L:{data.low}°
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function NotesWidget() {
-  const [text, setText] = useState("");
-  const timer = useRef(0);
-  useEffect(() => {
-    invoke("load_note", {}, localStorage.getItem("nortch.note") ?? "").then((t) => setText(t ?? ""));
-  }, []);
-  const onChange = (v) => {
-    setText(v);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      if (isTauri) invoke("save_note", { text: v });
-      else localStorage.setItem("nortch.note", v);
-    }, 500);
-  };
-  return (
-    <div className="flex h-full flex-col bg-[#fff7c2]/85 p-3.5 text-black dark:bg-[#3a3418]/85 dark:text-[#fff7c2]">
-      <div className="text-[12px] font-bold text-[#c8a200] dark:text-[#ffd60a]">Notes</div>
-      <textarea
-        value={text}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="Write something…"
-        spellCheck={false}
-        className="mt-1 flex-1 resize-none bg-transparent text-[12.5px] leading-snug outline-none placeholder:text-black/35 dark:placeholder:text-white/35"
-      />
-    </div>
-  );
-}
-
-function SystemWidget() {
-  const [s, setS] = useState(null);
-  useEffect(() => {
-    const demo = () => ({ cpu: 18 + Math.random() * 20, memUsed: 9.2e9, memTotal: 16e9, diskFree: 210e9, diskTotal: 512e9, battery: { percent: 76, pluggedIn: true } });
-    const poll = () => invoke("system_stats", {}, demo()).then((v) => v && setS(v));
-    poll();
-    const id = setInterval(poll, 2000);
-    return () => clearInterval(id);
-  }, []);
-  const gb = (b) => `${(b / 1e9).toFixed(b > 100e9 ? 0 : 1)} GB`;
-  const rings = s
-    ? [
-        { label: "CPU", value: s.cpu / 100, text: `${Math.round(s.cpu)}%`, color: "#0a84ff" },
-        { label: "Memory", value: s.memTotal ? s.memUsed / s.memTotal : 0, text: gb(s.memUsed), color: "#bf5af2" },
-        s.battery
-          ? { label: s.battery.pluggedIn ? "Charging" : "Battery", value: s.battery.percent / 100, text: `${s.battery.percent}%`, color: s.battery.percent <= 20 ? "#ff3b30" : "#30d158" }
-          : null,
-        { label: "Disk free", value: s.diskTotal ? 1 - s.diskFree / s.diskTotal : 0, text: gb(s.diskFree), color: "#ff9f0a" },
-      ].filter(Boolean)
-    : [];
-  return (
-    <div className="flex h-full items-center justify-around px-3">
-      {rings.map((r) => (
-        <div key={r.label} className="flex flex-col items-center gap-1.5">
-          <div className="relative grid place-items-center">
-            <svg width="64" height="64" className="-rotate-90">
-              <circle cx="32" cy="32" r="27" fill="none" stroke="currentColor" strokeOpacity=".12" strokeWidth="7" />
-              <motion.circle
-                cx="32"
-                cy="32"
-                r="27"
-                fill="none"
-                stroke={r.color}
-                strokeWidth="7"
-                strokeLinecap="round"
-                strokeDasharray={2 * Math.PI * 27}
-                initial={false}
-                animate={{ strokeDashoffset: 2 * Math.PI * 27 * (1 - Math.min(1, Math.max(0, r.value))) }}
-                transition={{ type: "spring", stiffness: 120, damping: 20 }}
-              />
-            </svg>
-            <span className="absolute text-[11px] font-bold tabular-nums">{r.text}</span>
-          </div>
-          <span className="text-[11px] font-medium text-black/55 dark:text-white/60">{r.label}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function MusicWidget() {
-  const media = useNowPlaying();
-  if (!media) {
-    return (
-      <div className="flex h-full items-center gap-4 px-5">
-        <div className="grid h-[110px] w-[110px] shrink-0 place-items-center rounded-2xl bg-black/[0.06] text-[34px] dark:bg-white/[0.08]">♪</div>
-        <div className="text-[13px] text-black/55 dark:text-white/55">Nothing playing. Play music in Spotify, YouTube or any app.</div>
-      </div>
-    );
-  }
-  const dur = media.durationMs;
-  return (
-    <div className="flex h-full items-center gap-4 p-4">
-      <div className="h-[130px] w-[130px] shrink-0 overflow-hidden rounded-2xl bg-black/10 shadow-lg">
-        {media.artUrl && <img src={media.artUrl} alt="" className="h-full w-full object-cover" draggable={false} />}
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col justify-center gap-1">
-        <div className="truncate text-[15px] font-semibold">{media.title}</div>
-        <div className="truncate text-[12.5px] text-black/55 dark:text-white/55">{media.artist || media.source}</div>
-        <div className="mt-2 h-1 overflow-hidden rounded-full bg-black/10 dark:bg-white/20">
-          <div className="h-full rounded-full bg-black/60 dark:bg-white/80" style={{ width: `${dur ? (media.positionMs / dur) * 100 : 0}%` }} />
-        </div>
-        <div className="flex justify-between text-[10px] tabular-nums text-black/45 dark:text-white/45">
-          <span>{dur ? mmss(media.positionMs) : ""}</span>
-          <span>{dur ? `-${mmss(dur - media.positionMs)}` : ""}</span>
-        </div>
-        <div className="mt-1 flex items-center gap-5">
-          <button onClick={media.previous} aria-label="Previous" className="opacity-80 hover:opacity-100">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M21 6.2v11.6a.8.8 0 0 1-1.25.66L12 13.1v4.7a.8.8 0 0 1-1.25.66l-8.2-5.8a.8.8 0 0 1 0-1.32l8.2-5.8A.8.8 0 0 1 12 6.2v4.7l7.75-5.36A.8.8 0 0 1 21 6.2Z" />
-            </svg>
-          </button>
-          <button onClick={media.toggle} aria-label="Play or pause">
-            <PlayPause playing={media.playing} size={26} />
-          </button>
-          <button onClick={media.next} aria-label="Next" className="opacity-80 hover:opacity-100">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M3 6.2v11.6a.8.8 0 0 0 1.25.66L12 13.1v4.7a.8.8 0 0 0 1.25.66l8.2-5.8a.8.8 0 0 0 0-1.32l-8.2-5.8A.8.8 0 0 0 12 6.2v4.7L4.25 5.54A.8.8 0 0 0 3 6.2Z" />
-            </svg>
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const BODIES = {
-  clock: ClockWidget,
-  calendar: CalendarWidget,
-  weather: WeatherWidget,
-  notes: NotesWidget,
-  system: SystemWidget,
-  music: MusicWidget,
-};

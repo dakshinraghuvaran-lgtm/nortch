@@ -50,22 +50,26 @@ export function useHitArea(measure) {
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  // Rust is the source of truth for "pointer arrived"; leaving is taken from
-  // either side, whichever is first, so a surface can never stay stuck open.
   useEffect(() => listenHere("hit://hover", (v) => setHovered(!!v)), []);
   useEffect(() => listenHere("hit://near", (v) => setNear(!!v)), []);
   useEffect(() => listenHere("hit://drag", (v) => setDragNear(!!v)), []);
 
-  const domHandlers = {
-    onPointerEnter: () => {
-      setHovered(true);
-      if (!isTauri) setNear(true);
-    },
-    onPointerLeave: () => {
-      setHovered(false);
-      if (!isTauri) setNear(false);
-    },
-  };
+  // In the app, Rust alone decides (it uses the full keep-open zone, margin
+  // included, and re-sends its answer every second). DOM events would close a
+  // surface as soon as the pointer left its *visible* edge. In a plain browser
+  // (preview) there's no Rust, so DOM events stand in.
+  const domHandlers = isTauri
+    ? {}
+    : {
+        onPointerEnter: () => {
+          setHovered(true);
+          setNear(true);
+        },
+        onPointerLeave: () => {
+          setHovered(false);
+          setNear(false);
+        },
+      };
 
   return { hovered, near: near || hovered, dragNear, domHandlers };
 }

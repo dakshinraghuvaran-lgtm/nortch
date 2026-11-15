@@ -14,7 +14,7 @@ Light and dark mode follow Windows (*Settings → Personalization → Colors →
 **Easiest:** every push builds on GitHub Actions (`.github/workflows/build-windows.yml`). Open the repo's **Actions** tab, open the latest *Build Windows app* run, and download the **Nortch-windows** artifact. It contains:
 
 - `nortch.exe`: the app itself, runs as-is (needs the WebView2 runtime, which Windows 11 already has)
-- `Nortch_1.4.0_x64-setup.exe` / `.msi`: installers
+- `Nortch_1.5.0_x64-setup.exe` / `.msi`: installers
 
 **Build it yourself on Windows:**
 ```powershell
@@ -69,7 +69,25 @@ Click the App Library button in the dock (or pick it in the tray). It's a full-s
 
 ## Widgets
 
-Clock, Calendar, Weather, Notes, System (CPU / memory / battery / disk) and Music sit on the desktop. **Drag** a widget to move it, and **right-click** to remove it. Add more, or set your city for the weather, in Settings → Widgets. Weather comes from Open-Meteo, which is free and needs no account; only the city name is sent.
+Settings → **Widgets** has a gallery with a live preview of every widget. Click **Add** to put one on your desktop. You can add the same one more than once, for example two notes. Use **Customize** to change a widget's colours, cities, title or date. The widgets are:
+
+| Widget | What it shows |
+|---|---|
+| Digital Clock | time on a colour gradient, with a seconds bar (8 colour themes) |
+| Analog Clock | smooth sweeping second hand (light, dark or glass face) |
+| World Clock | three cities of your choice, with day/night faces |
+| Date / Calendar | today's date, or the month |
+| Weather / Forecast | now, and the next six hours (set your city) |
+| Now Playing | what's playing, with album art and controls; click the art to open the app |
+| System / CPU & Memory / Battery | rings, a live graph, and a battery ring |
+| Notes | sticky notes in 5 paper colours |
+| Daily Quote | a new Bhagavad Gita or motivation quote each day |
+| Day & Year | how far through the day, month and year you are |
+| Countdown | days left until your own date |
+| Photo | your wallpaper, slowly drifting |
+| Focus Timer | a 25-minute focus timer |
+
+Drag a widget to move it, and right-click to remove it. Widgets sit on the desktop, so app windows cover them.
 
 ## Settings window
 

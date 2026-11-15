@@ -33,8 +33,19 @@ export function useWeather(city, fahrenheit) {
         if (!place) return alive && setData({ error: "City not found" });
         const unit = fahrenheit ? "&temperature_unit=fahrenheit" : "";
         const w = await fetch(
-          `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1${unit}`
+          `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2${unit}`
         ).then((r) => r.json());
+        // The next six hours, from the current hour.
+        const nowIdx = Math.max(0, (w.hourly?.time ?? []).findIndex((t) => t >= (w.current?.time ?? "").slice(0, 13)));
+        const hours = (w.hourly?.time ?? []).slice(nowIdx, nowIdx + 6).map((t, i) => {
+          const c = w.hourly.weather_code[nowIdx + i];
+          const [, , HIcon] = CODES.find(([codes]) => codes.includes(c)) ?? CODES[2];
+          return {
+            label: i === 0 ? "Now" : new Date(t).toLocaleTimeString(undefined, { hour: "numeric" }),
+            temp: Math.round(w.hourly.temperature_2m[nowIdx + i]),
+            Icon: c === 0 && !w.hourly.is_day[nowIdx + i] ? Moon : HIcon,
+          };
+        });
         const code = w.current?.weather_code;
         const [, label, Icon0] = CODES.find(([codes]) => codes.includes(code)) ?? CODES[2];
         const night = !w.current?.is_day;
@@ -47,6 +58,7 @@ export function useWeather(city, fahrenheit) {
             label,
             Icon: code === 0 && night ? Moon : Icon0,
             night,
+            hours,
           });
       } catch {
         if (alive) setData({ error: "Offline" });

@@ -20,7 +20,7 @@ import {
   X,
 } from "lucide-react";
 import DockIcon, { FolderTile } from "./DockIcon";
-import { WIDGET_KINDS } from "./Widgets";
+import { WIDGET_KINDS, WidgetFace, sizeOf } from "./Widgets";
 import { DEFAULT_CONFIG, useConfig } from "../lib/config";
 import { assetUrl, invoke, isTauri, listenHere } from "../lib/tauri";
 
@@ -96,7 +96,7 @@ export default function Settings({ theme }) {
             <span className="relative font-medium">{label}</span>
           </button>
         ))}
-        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.4</div>
+        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.5</div>
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
@@ -369,49 +369,135 @@ function IslandPage({ cfg, update }) {
 }
 
 function WidgetsPage({ cfg, update }) {
-  const w = cfg.widgets ?? { enabled: true, items: [] };
+  const w = cfg.widgets ?? { enabled: false, items: [] };
   const [city, setCity] = useState(w.city ?? "");
-  const has = (kind) => w.items.some((i) => i.kind === kind);
-  const toggle = (kind) =>
+  const [editing, setEditing] = useState(null);
+
+  const add = (kind) =>
     update((c) => {
-      if (has(kind)) {
-        c.widgets.items = c.widgets.items.filter((i) => i.kind !== kind);
-        return;
-      }
-      // Next free spot in a 186 px grid, top-left first.
+      const [nw, nh] = sizeOf(kind);
+      // Next free spot on a 186 px grid, top-left first.
       const taken = (x, y) =>
         c.widgets.items.some((i) => {
-          const k = WIDGET_KINDS[i.kind] ?? { w: 170, h: 170 };
-          const n = WIDGET_KINDS[kind];
-          return x < i.x + k.w && x + n.w > i.x && y < i.y + k.h && y + n.h > i.y;
+          const [iw, ih] = sizeOf(i.kind);
+          return x < i.x + iw + 8 && x + nw + 8 > i.x && y < i.y + ih + 8 && y + nh + 8 > i.y;
         });
       let spot = { x: 28, y: 28 };
-      search: for (let y = 28; y < 900; y += 186)
-        for (let x = 28; x < 1200; x += 186)
+      search: for (let y = 28; y < 1000; y += 186)
+        for (let x = 28; x < 1600; x += 186)
           if (!taken(x, y)) {
             spot = { x, y };
             break search;
           }
-      c.widgets.items = [...c.widgets.items, { id: kind, kind, ...spot }];
+      let id = kind;
+      while (c.widgets.items.some((i) => i.id === id)) id = `${kind}-${Math.random().toString(36).slice(2, 6)}`;
+      c.widgets.items = [...c.widgets.items, { id, kind, ...spot }];
+      c.widgets.enabled = true;
     });
+  const remove = (id) => update((c) => (c.widgets.items = c.widgets.items.filter((i) => i.id !== id)));
+  const setOpt = (id, key, value) =>
+    update((c) => (c.widgets.items = c.widgets.items.map((i) => (i.id === id ? { ...i, opts: { ...(i.opts ?? {}), [key]: value } } : i))));
 
   return (
     <>
       <Title>Widgets</Title>
       <Group>
-        <Row label="Show widgets on the desktop" hint="Drag them to move · right-click to remove">
-          <Toggle on={w.enabled !== false} onChange={(v) => update((c) => (c.widgets.enabled = v))} />
+        <Row label="Show widgets on the desktop" hint="Drag them to move · right-click a widget to remove it">
+          <Toggle on={w.enabled === true} onChange={(v) => update((c) => (c.widgets.enabled = v))} />
         </Row>
       </Group>
-      <Group label="Widgets">
-        {Object.entries(WIDGET_KINDS).map(([kind, meta]) => (
-          <Row key={kind} label={meta.name} hint={meta.w > 200 ? "Medium" : "Small"}>
-            <Button tone={has(kind) ? "default" : "primary"} small onClick={() => toggle(kind)}>
-              {has(kind) ? "Remove" : "Add"}
-            </Button>
-          </Row>
-        ))}
+
+      <Group label="On your desktop" hint={w.items.length ? "Use Customize to change colours, cities, titles and more." : "Nothing yet — add widgets from the gallery below."}>
+        {w.items.map((item) => {
+          const kind = WIDGET_KINDS[item.kind];
+          if (!kind) return null;
+          const opts = Object.entries(kind.options ?? {});
+          return (
+            <div key={item.id} className="border-b border-black/[0.06] last:border-b-0 dark:border-white/[0.06]">
+              <div className="flex min-h-[48px] items-center gap-3 px-4 py-2">
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium">{kind.name}</div>
+                  <div className="text-[11.5px] text-black/45 dark:text-white/45">{kind.size[0].toUpperCase() + kind.size.slice(1)}</div>
+                </div>
+                {opts.length > 0 && (
+                  <Button small onClick={() => setEditing(editing === item.id ? null : item.id)}>
+                    {editing === item.id ? "Done" : "Customize"}
+                  </Button>
+                )}
+                <Button small tone="danger" onClick={() => remove(item.id)}>
+                  Remove
+                </Button>
+              </div>
+              {editing === item.id && (
+                <div className="space-y-2 bg-black/[0.02] px-4 py-3 dark:bg-white/[0.03]">
+                  {opts.map(([key, [label, type, def]]) => {
+                    const value = item.opts?.[key] ?? def;
+                    return (
+                      <div key={key} className="flex items-center justify-between gap-4">
+                        <span className="text-[12.5px]">{label}</span>
+                        {type === "toggle" ? (
+                          <Toggle on={value !== false} onChange={(v) => setOpt(item.id, key, v)} />
+                        ) : type === "text" || type === "date" ? (
+                          <input
+                            type={type}
+                            value={value ?? ""}
+                            onChange={(e) => setOpt(item.id, key, e.target.value)}
+                            className="h-7 w-48 rounded-md bg-black/[0.05] px-2 outline-none ring-[#007aff] focus:ring-2 dark:bg-white/[0.08]"
+                          />
+                        ) : (
+                          <select
+                            value={value}
+                            onChange={(e) => setOpt(item.id, key, e.target.value)}
+                            className="h-7 w-48 rounded-md bg-black/[0.05] px-1.5 outline-none dark:bg-white/[0.08]"
+                          >
+                            {type.map(([v, l]) => (
+                              <option key={v} value={v}>
+                                {l}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </Group>
+
+      <div className="mb-1.5 px-1 text-[12px] font-semibold text-black/50 dark:text-white/50">Gallery</div>
+      <div className="mb-6 grid grid-cols-2 gap-3">
+        {Object.entries(WIDGET_KINDS).map(([kind, meta]) => {
+          const [ww, wh] = sizeOf(kind);
+          const scale = Math.min(260 / ww, 150 / wh);
+          return (
+            <div key={kind} className="flex flex-col items-center gap-2 rounded-xl bg-white p-3 shadow-[0_0_0_0.5px_rgb(0_0_0/0.08)] dark:bg-[#2b2b2d]">
+              <div className="grid h-[150px] w-full place-items-center overflow-hidden rounded-lg bg-gradient-to-br from-[#c9c3f0] to-[#8b8cd8]">
+                <div style={{ width: ww * scale, height: wh * scale }}>
+                  <div
+                    className="pointer-events-none relative origin-top-left overflow-hidden rounded-[24px] text-black shadow-lg dark:text-white"
+                    style={{ width: ww, height: wh, transform: `scale(${scale})` }}
+                  >
+                    <WidgetFace item={{ id: `preview-${kind}`, kind }} config={cfg} />
+                  </div>
+                </div>
+              </div>
+              <div className="flex w-full items-center justify-between">
+                <div>
+                  <div className="text-[13px] font-semibold">{meta.name}</div>
+                  <div className="text-[11px] text-black/45 dark:text-white/45">{meta.size}</div>
+                </div>
+                <Button small tone="primary" onClick={() => add(kind)}>
+                  <Plus size={12} /> Add
+                </Button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
       <Group label="Weather" hint="Uses Open-Meteo (free, no account). Only the city name is sent.">
         <Row label="City">
           <form
@@ -726,7 +812,11 @@ function AddAppSheet({ inDock, onAdd, onClose }) {
               <div className="h-7 w-7 shrink-0">
                 {isTauri ? (
                   <img
-                    src={assetUrl(`/appicon/${encodeURIComponent(id)}`)}
+                    src={
+                      /^shell:AppsFolder\\/i.test(a.target)
+                        ? assetUrl(`/appicon/${encodeURIComponent(id)}`)
+                        : assetUrl(`/fileicon/${encodeURIComponent(a.target)}?s=64`)
+                    }
                     alt=""
                     loading="lazy"
                     className="h-full w-full object-contain"

@@ -126,11 +126,11 @@ pub fn launch_app(
 fn system_action(app: &tauri::AppHandle, action: &str) {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_D, VK_LWIN, VK_TAB};
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_TAB};
         match action {
             "start" => crate::win::press_keys(&[VK_LWIN]),
             "taskview" => crate::win::press_keys(&[VK_LWIN, VK_TAB]),
-            "desktop" => crate::win::press_keys(&[VK_LWIN, VK_D]),
+            "desktop" => crate::win::toggle_desktop(),
             "library" => crate::open_library(app, None),
             _ => {}
         }
@@ -165,14 +165,14 @@ pub(crate) fn activate_window_of(_names: &[String]) -> bool {
 pub fn quick_action(name: String) -> Result<(), String> {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_D, VK_LWIN, VK_OEM_PERIOD, VK_SHIFT, VK_TAB};
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_OEM_PERIOD, VK_SHIFT, VK_TAB};
         const VK_S: u16 = 0x53;
         const VK_V: u16 = 0x56;
         match name.as_str() {
             "screenshot" => crate::win::press_keys(&[VK_LWIN, VK_SHIFT, VK_S]),
             "clipboard" => crate::win::press_keys(&[VK_LWIN, VK_V]),
             "emoji" => crate::win::press_keys(&[VK_LWIN, VK_OEM_PERIOD]),
-            "desktop" => crate::win::press_keys(&[VK_LWIN, VK_D]),
+            "desktop" => crate::win::toggle_desktop(),
             "taskview" => crate::win::press_keys(&[VK_LWIN, VK_TAB]),
             "lock" => unsafe {
                 windows_sys::Win32::System::Shutdown::LockWorkStation();
