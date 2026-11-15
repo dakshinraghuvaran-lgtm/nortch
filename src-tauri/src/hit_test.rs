@@ -147,6 +147,8 @@ struct Tracked {
     away_since: Option<Instant>,
     last_pin: Instant,
     on_top_applied: Option<bool>,
+    /// The desktop layer didn't work on this PC: keep this window on top instead.
+    pin_failed: bool,
 }
 
 /// Pointer relative to a window.
@@ -210,7 +212,7 @@ mod z {
     pub fn occluded(hwnd: isize, x: i32, y: i32, ours: &[isize]) -> bool {
         crate::win::occluded(hwnd as _, x, y, ours)
     }
-    pub fn pin(hwnd: isize, ours: &[isize]) {
+    pub fn pin(hwnd: isize, ours: &[isize]) -> bool {
         crate::win::pin_above_desktop(hwnd as _, ours)
     }
     pub fn topmost(hwnd: isize, on: bool) {
@@ -223,7 +225,9 @@ mod z {
     pub fn occluded(_: isize, _: i32, _: i32, _: &[isize]) -> bool {
         false
     }
-    pub fn pin(_: isize, _: &[isize]) {}
+    pub fn pin(_: isize, _: &[isize]) -> bool {
+        true
+    }
     pub fn topmost(_: isize, _: bool) {}
 }
 
@@ -236,6 +240,18 @@ fn hwnd_of(window: &WebviewWindow) -> Option<isize> {
     {
         let _ = window;
         Some(0)
+    }
+}
+
+/// The desktop layer can't be used on this PC (the window would end up hidden):
+/// keep the window on top instead, like the island.
+fn pin_failed(t: &mut Tracked) {
+    if !t.pin_failed {
+        crate::log::line(format!("z-order: couldn't keep '{}' on the desktop layer; keeping it on top", t.label));
+        t.pin_failed = true;
+        t.on_top_applied = None;
+        // The dock stays usable on top; widgets just stop being pushed down.
+        z::topmost(t.hwnd, t.kind == Kind::Dock);
     }
 }
 
@@ -268,6 +284,7 @@ pub fn spawn(app: AppHandle, windows: Vec<WebviewWindow>, others: Vec<WebviewWin
                 away_since: None,
                 last_pin: Instant::now() - Duration::from_secs(5),
                 on_top_applied: None,
+                pin_failed: false,
             })
         })
         .collect();
@@ -332,14 +349,14 @@ pub fn spawn(app: AppHandle, windows: Vec<WebviewWindow>, others: Vec<WebviewWin
                         }
                     }
                     Kind::Dock | Kind::Widgets => {
-                        let on_top = t.kind == Kind::Dock && dock_on_top;
+                        let on_top = t.kind == Kind::Dock && (dock_on_top || t.pin_failed);
                         if t.on_top_applied != Some(on_top) {
                             z::topmost(t.hwnd, on_top);
-                            if !on_top {
-                                z::pin(t.hwnd, &ours);
+                            if !on_top && !t.pin_failed && !z::pin(t.hwnd, &ours) {
+                                pin_failed(t);
                             }
                             t.raised = false;
-                            t.on_top_applied = Some(on_top);
+                            t.on_top_applied = Some(on_top || (t.pin_failed && t.kind == Kind::Dock));
                         }
                         if t.kind == Kind::Dock && !on_top && !zone.hidden {
                             // Bottom-edge reveal for a covered dock.
@@ -379,9 +396,11 @@ pub fn spawn(app: AppHandle, windows: Vec<WebviewWindow>, others: Vec<WebviewWin
                                 t.edge_since = None;
                                 let _ = app.emit_to("dock", "dock://raised", false);
                             }
-                        } else if !on_top && now - t.last_pin > Duration::from_millis(400) {
+                        } else if !on_top && !t.pin_failed && now - t.last_pin > Duration::from_millis(400) {
                             // Something (a click, Win+D…) may have moved it; put it back on the desktop.
-                            z::pin(t.hwnd, &ours);
+                            if !z::pin(t.hwnd, &ours) {
+                                pin_failed(t);
+                            }
                             t.last_pin = now;
                         }
                     }

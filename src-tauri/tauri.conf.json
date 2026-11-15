@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Nortch",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "identifier": "com.nortch.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -31,8 +31,7 @@
         "skipTaskbar": true,
         "visible": false,
         "focus": false,
-        "dragDropEnabled": true,
-        "focusable": false
+        "dragDropEnabled": true
       },
       {
         "label": "dock",
@@ -53,8 +52,7 @@
         "skipTaskbar": true,
         "visible": false,
         "focus": false,
-        "dragDropEnabled": false,
-        "focusable": false
+        "dragDropEnabled": false
       },
       {
         "label": "widgets",

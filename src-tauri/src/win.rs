@@ -251,11 +251,14 @@ const SWP_QUIET: SET_WINDOW_POS_FLAGS = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
 /// Keeps `hwnd` just above the desktop: every app window covers it (fully or partly),
 /// and it shows wherever the desktop shows. `ours` are Nortch's other windows, which
 /// don't count as "something in between".
-pub fn pin_above_desktop(hwnd: HWND, ours: &[isize]) {
+///
+/// Returns false if the window could not be kept above the desktop (it would be
+/// invisible); the caller then keeps it on top instead.
+pub fn pin_above_desktop(hwnd: HWND, ours: &[isize]) -> bool {
     unsafe {
         let desk = desktop_host();
         if desk.is_null() {
-            return;
+            return false;
         }
         if GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 {
             SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_QUIET);
@@ -265,15 +268,31 @@ pub fn pin_above_desktop(hwnd: HWND, ours: &[isize]) {
         while !next.is_null() && next != desk && (IsWindowVisible(next) == 0 || ours.contains(&(next as isize))) {
             next = GetWindow(next, GW_HWNDNEXT);
         }
-        if next == desk {
-            return;
+        if next != desk {
+            let mut above = GetWindow(desk, GW_HWNDPREV);
+            while !above.is_null() && (above == hwnd || ours.contains(&(above as isize))) {
+                above = GetWindow(above, GW_HWNDPREV);
+            }
+            let after = if above.is_null() { HWND_TOP } else { above };
+            SetWindowPos(hwnd, after, 0, 0, 0, 0, SWP_QUIET);
         }
-        let mut above = GetWindow(desk, GW_HWNDPREV);
-        while !above.is_null() && (above == hwnd || ours.contains(&(above as isize))) {
-            above = GetWindow(above, GW_HWNDPREV);
+        is_above(hwnd, desk)
+    }
+}
+
+/// Is `desk` somewhere below `hwnd` in the z-order (so `hwnd` can be seen)?
+fn is_above(hwnd: HWND, desk: HWND) -> bool {
+    unsafe {
+        let mut w = GetWindow(hwnd, GW_HWNDNEXT);
+        let mut steps = 0;
+        while !w.is_null() && steps < 5000 {
+            if w == desk {
+                return true;
+            }
+            w = GetWindow(w, GW_HWNDNEXT);
+            steps += 1;
         }
-        let after = if above.is_null() { HWND_TOP } else { above };
-        SetWindowPos(hwnd, after, 0, 0, 0, 0, SWP_QUIET);
+        false
     }
 }
 

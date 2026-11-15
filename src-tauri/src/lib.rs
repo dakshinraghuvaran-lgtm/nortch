@@ -75,8 +75,8 @@ pub fn apply_config(app: &AppHandle) {
     let cfg = app.state::<ConfigState>().get();
     set_visible(app, "island", cfg.show_island);
     set_visible(app, "dock", cfg.show_dock);
-    set_visible(app, "widgets", cfg.widgets.enabled);
-    app.state::<HitZones>().set_dock_on_top(cfg.dock.always_on_top);
+    set_visible(app, "widgets", cfg.widgets.enabled && !safe());
+    app.state::<HitZones>().set_dock_on_top(cfg.dock.always_on_top || safe());
     apply_system(app);
     if let Some(items) = app.try_state::<TrayItems>() {
         let _ = items.island.set_checked(cfg.show_island);
@@ -108,14 +108,33 @@ fn theme_of(theme: &str) -> Option<tauri::Theme> {
 
 static HIDE_TASKBAR: AtomicBool = AtomicBool::new(false);
 
+/// Set when the previous start didn't finish (see log.rs): this session keeps the dock
+/// on top and skips the widgets, the minimize effect and taskbar hiding.
+pub static SAFE_MODE: AtomicBool = AtomicBool::new(false);
+
+fn safe() -> bool {
+    SAFE_MODE.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+fn safe_mode() -> bool {
+    safe()
+}
+
+#[tauri::command]
+fn restart_app(app: AppHandle) {
+    app.restart();
+}
+
 /// Minimize effect + taskbar hiding, as the config asks. What Windows had before is
 /// remembered in `config.system`, so turning an option off (or quitting) restores it.
 fn apply_system(app: &AppHandle) {
     let state = app.state::<ConfigState>();
     let cfg = state.get();
-    let effect = cfg.dock.minimize_effect && cfg.show_dock;
+    let effect = cfg.dock.minimize_effect && cfg.show_dock && !safe();
+    let hide = cfg.dock.hide_taskbar && !safe();
     genie::set_enabled(effect);
-    HIDE_TASKBAR.store(cfg.dock.hide_taskbar, Ordering::Relaxed);
+    HIDE_TASKBAR.store(hide, Ordering::Relaxed);
     #[cfg(windows)]
     {
         if effect {
@@ -131,7 +150,7 @@ fn apply_system(app: &AppHandle) {
             state.update(|c| c.system.prev_min_animate = None);
         }
 
-        if cfg.dock.hide_taskbar {
+        if hide {
             if cfg.system.taskbar_was_autohide.is_none() {
                 let was = win::taskbar_autohide();
                 state.update(|c| c.system.taskbar_was_autohide = Some(was));
@@ -286,6 +305,12 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
         let _ = items.autostart.set_checked(al.is_enabled().unwrap_or(false));
     }
     r.map_err(|e| e.to_string())
+}
+
+/// Opens %APPDATA%\com.nortch.app (config.json, nortch.log) in File Explorer.
+#[tauri::command]
+fn open_log_folder() {
+    let _ = launcher::open(&log::dir().display().to_string(), None);
 }
 
 #[tauri::command]
@@ -616,6 +641,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    log::init_early();
     tauri::Builder::default()
         // Starting Nortch again while it runs opens its settings window.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -666,18 +692,29 @@ pub fn run() {
             shelf::shelf_drag,
             save_note,
             load_note,
+            safe_mode,
+            restart_app,
+            log::log_js,
             get_autostart,
             set_autostart,
             open_config_file,
+            open_log_folder,
             quit_app,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
-            if let Ok(dir) = handle.path().app_config_dir() {
-                log::init(dir);
-            }
+            // Only the instance that actually starts gets here (a second launch is handed to
+            // the running one by the single-instance plugin before this).
+            let failed_before = log::begin_start();
+            SAFE_MODE.store(failed_before, Ordering::Relaxed);
+            log::line(format!(
+                "start: Nortch {}{}",
+                env!("CARGO_PKG_VERSION"),
+                if failed_before { " (SAFE MODE: the last start didn't finish)" } else { "" }
+            ));
             app.manage(ConfigState::load(&handle));
             let cfg = handle.state::<ConfigState>().get();
+            log::line("setup: config loaded");
 
             // Re-register "Start with Windows" so it carries --autostart (older builds didn't).
             let al = handle.autolaunch();
@@ -686,26 +723,32 @@ pub fn run() {
             }
 
             placement::place_all(&handle);
+            log::line("setup: windows placed");
 
             let windows: Vec<WebviewWindow> = SURFACES.iter().filter_map(|l| handle.get_webview_window(l)).collect();
             let others: Vec<WebviewWindow> = ["library"].iter().filter_map(|l| handle.get_webview_window(l)).collect();
-            handle.state::<HitZones>().set_dock_on_top(cfg.dock.always_on_top);
+            handle.state::<HitZones>().set_dock_on_top(cfg.dock.always_on_top || safe());
             hit_test::spawn(handle.clone(), windows, others);
             set_visible(&handle, "island", cfg.show_island);
             set_visible(&handle, "dock", cfg.show_dock);
-            set_visible(&handle, "widgets", cfg.widgets.enabled);
+            set_visible(&handle, "widgets", cfg.widgets.enabled && !safe());
+            log::line("setup: surfaces shown");
             genie::spawn();
             apply_system(&handle);
             spawn_taskbar_keeper();
+            log::line("setup: system settings applied");
 
             media::spawn(handle.clone());
             build_tray(&handle)?;
+            log::line("setup: tray ready");
 
             // Opened from the Start menu / desktop (not at sign-in): show the settings window,
             // so starting the app visibly does something.
-            if !std::env::args().any(|a| a == AUTOSTART_ARG) {
+            if !std::env::args().any(|a| a == AUTOSTART_ARG) || safe() {
                 open_settings(&handle);
             }
+            log::line("setup: done");
+            log::finish_start_later();
             Ok(())
         })
         .on_window_event(|window, event| {

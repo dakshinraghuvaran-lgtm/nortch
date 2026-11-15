@@ -8,6 +8,7 @@ import { WallpaperProvider } from "./components/GlassBackdrop";
 import { useConfig } from "./lib/config";
 import { DEMO_LAYOUT, demoWallpaper } from "./lib/demoWallpaper";
 import { isTauri, surfaceLabel } from "./lib/tauri";
+import { Guard } from "./lib/errors";
 import { useTheme } from "./hooks/useTheme";
 
 /*
@@ -26,7 +27,12 @@ export default function App() {
   );
   const theme = useTheme(!isTauri ? previewTheme : config.theme);
 
-  if (surface === "settings") return <Settings theme={theme} />;
+  if (surface === "settings")
+    return (
+      <Guard name="settings" fallback={<SettingsCrashed />}>
+        <Settings theme={theme} />
+      </Guard>
+    );
 
   return (
     <WallpaperProvider>
@@ -49,10 +55,37 @@ export default function App() {
           </div>
         </>
       )}
-      {(surface === "widgets" || preview) && <Widgets config={config} />}
-      {(surface === "island" || preview) && <Island config={config} theme={theme} />}
-      {(surface === "dock" || preview) && <Dock config={config} />}
-      {surface === "library" && <Library config={config} theme={theme} />}
+      {(surface === "widgets" || preview) && (
+        <Guard name="widgets">
+          <Widgets config={config} />
+        </Guard>
+      )}
+      {(surface === "island" || preview) && (
+        <Guard name="island">
+          <Island config={config} theme={theme} />
+        </Guard>
+      )}
+      {(surface === "dock" || preview) && (
+        <Guard name="dock">
+          <Dock config={config} />
+        </Guard>
+      )}
+      {surface === "library" && (
+        <Guard name="library">
+          <Library config={config} theme={theme} />
+        </Guard>
+      )}
     </WallpaperProvider>
+  );
+}
+
+function SettingsCrashed() {
+  return (
+    <div className="fixed inset-0 grid place-items-center bg-[#f5f5f7] p-8 text-center text-[14px] text-black/70">
+      <div>
+        <div className="mb-2 text-[17px] font-semibold text-black">Something went wrong in Settings</div>
+        <div>It was written to nortch.log. Close this window and open it again from the tray.</div>
+      </div>
+    </div>
   );
 }
