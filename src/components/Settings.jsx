@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, Reorder, motion, useDragControls } from "framer-motion";
 import {
+  FlaskConical,
   RectangleHorizontal,
   ChevronDown,
   FolderPlus,
@@ -33,6 +34,7 @@ const PAGES = [
   { id: "dock", label: "Dock", Icon: PanelBottom },
   { id: "island", label: "Dynamic Island", Icon: RectangleHorizontal },
   { id: "widgets", label: "Widgets", Icon: LayoutDashboard },
+  { id: "labs", label: "New features", Icon: FlaskConical },
 ];
 
 export default function Settings({ theme }) {
@@ -94,7 +96,7 @@ export default function Settings({ theme }) {
             <span className="relative font-medium">{label}</span>
           </button>
         ))}
-        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.2.2</div>
+        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.3</div>
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
@@ -111,6 +113,7 @@ export default function Settings({ theme }) {
             {page === "dock" && <DockPage cfg={cfg} update={update} />}
             {page === "island" && <IslandPage cfg={cfg} update={update} />}
             {page === "widgets" && <WidgetsPage cfg={cfg} update={update} />}
+            {page === "labs" && <LabsPage cfg={cfg} update={update} />}
           </motion.div>
         </AnimatePresence>
       </main>
@@ -123,14 +126,23 @@ export default function Settings({ theme }) {
 function GeneralPage({ cfg, update }) {
   const [autostart, setAutostart] = useState(false);
   const [safe, setSafe] = useState(false);
+  const [labsNote, setLabsNote] = useState(null);
   useEffect(() => {
     invoke("get_autostart", {}, false).then((v) => setAutostart(!!v));
     invoke("safe_mode", {}, false).then((v) => setSafe(!!v));
+    invoke("take_labs_note", {}, null).then((v) => setLabsNote(v));
   }, []);
 
   return (
     <>
       <Title>General</Title>
+      {labsNote && (
+        <div className="mb-6 rounded-xl bg-[#e8f1ff] p-4 text-[13px] leading-relaxed text-[#0b3d91] ring-1 ring-[#007aff]/30 dark:bg-[#10223f] dark:text-[#9cc3ff]">
+          <div className="mb-1 font-semibold">“{LAB_INFO[labsNote]?.name ?? labsNote}” was switched off</div>
+          Nortch didn't start properly after it was turned on, so it was turned off again automatically. Everything
+          else is back to normal.
+        </div>
+      )}
       {safe && (
         <div className="mb-6 rounded-xl bg-[#fff4d6] p-4 text-[13px] leading-relaxed text-[#6b4e00] ring-1 ring-[#f0c040]/60 dark:bg-[#3a2f10] dark:text-[#ffd66b]">
           <div className="mb-1 font-semibold">Nortch is in safe mode</div>
@@ -247,29 +259,8 @@ function DockPage({ cfg, update }) {
             <Stepper value={cfg.dock.collapsedApps ?? 3} min={0} max={8} onChange={(v) => update((c) => (c.dock.collapsedApps = v))} />
           </Row>
         )}
-        <Row
-          label="Stay on top of windows"
-          hint="Off: windows cover the Dock like the desktop. Push the pointer to the bottom edge to bring it up."
-        >
-          <Toggle on={!!cfg.dock.alwaysOnTop} onChange={(v) => update((c) => (c.dock.alwaysOnTop = v))} />
-        </Row>
-        <Row label="Show open apps" hint="Apps you have open but haven't pinned appear after the divider">
-          <Toggle on={cfg.dock.showRunning !== false} onChange={(v) => update((c) => (c.dock.showRunning = v))} />
-        </Row>
         <Row label="Open websites as apps" hint="Websites in the Dock open in their own window, without tabs">
           <Toggle on={cfg.dock.webAppWindows !== false} onChange={(v) => update((c) => (c.dock.webAppWindows = v))} />
-        </Row>
-        <Row
-          label="Minimize windows into the Dock (beta)"
-          hint="Windows shrink into their Dock icon. Turns off Windows' own minimize animation while on."
-        >
-          <Toggle on={!!cfg.dock.minimizeEffect} onChange={(v) => update((c) => (c.dock.minimizeEffect = v))} />
-        </Row>
-        <Row
-          label="Hide the Windows taskbar"
-          hint="The Dock and its Start button replace it. It comes back when you turn this off or quit Nortch."
-        >
-          <Toggle on={!!cfg.dock.hideTaskbar} onChange={(v) => update((c) => (c.dock.hideTaskbar = v))} />
         </Row>
       </Group>
 
@@ -463,6 +454,61 @@ function Stepper({ value, min, max, onChange }) {
         <Plus size={12} />
       </Button>
     </div>
+  );
+}
+
+const LAB_INFO = {
+  widgets: { name: "Desktop widgets", hint: "Clock, calendar, weather, notes and more on your desktop. Arrange them in Settings → Widgets." },
+  desktopDock: {
+    name: "Dock behind windows",
+    hint: "Windows cover the Dock like the desktop (a maximized app hides it). Push the pointer to the bottom edge to bring it up.",
+  },
+  openApps: { name: "Show open apps in the Dock", hint: "Apps you have open but haven't pinned appear after the divider, like on a Mac." },
+  shelfDrop: { name: "Drop files on the island", hint: "Keep files on the island's Shelf until you shut down. Takes effect after Nortch restarts." },
+  minimizeEffect: {
+    name: "Minimize into the Dock",
+    hint: "Windows shrink into their Dock icon. Turns off Windows' own minimize animation while on.",
+  },
+  hideTaskbar: {
+    name: "Hide the Windows taskbar",
+    hint: "The Dock and its Start button replace it. It comes back when you turn this off or quit Nortch.",
+  },
+};
+
+/** The newer features: off by default, each switched on here. */
+const LAB_GET = {
+  widgets: (c) => !!c.widgets?.enabled,
+  desktopDock: (c) => c.dock.alwaysOnTop === false,
+  openApps: (c) => !!c.dock.showRunning,
+  shelfDrop: (c) => !!c.island.shelfDrop,
+  minimizeEffect: (c) => !!c.dock.minimizeEffect,
+  hideTaskbar: (c) => !!c.dock.hideTaskbar,
+};
+const LAB_SET = {
+  widgets: (c, v) => (c.widgets.enabled = v),
+  desktopDock: (c, v) => (c.dock.alwaysOnTop = !v),
+  openApps: (c, v) => (c.dock.showRunning = v),
+  shelfDrop: (c, v) => (c.island.shelfDrop = v),
+  minimizeEffect: (c, v) => (c.dock.minimizeEffect = v),
+  hideTaskbar: (c, v) => (c.dock.hideTaskbar = v),
+};
+
+function LabsPage({ cfg, update }) {
+  return (
+    <>
+      <Title>New features</Title>
+      <div className="mb-5 rounded-xl bg-white p-4 text-[13px] leading-relaxed text-black/65 shadow-[0_0_0_0.5px_rgb(0_0_0/0.08)] dark:bg-[#2b2b2d] dark:text-white/65">
+        These are switched off to start with. Turn on <b>one at a time</b>. If Nortch has trouble starting with one of
+        them, it switches that one off again by itself the next time it opens.
+      </div>
+      <Group>
+        {Object.entries(LAB_INFO).map(([id, info]) => (
+          <Row key={id} label={info.name} hint={info.hint}>
+            <Toggle on={LAB_GET[id](cfg)} onChange={(v) => update((c) => LAB_SET[id](c, v))} />
+          </Row>
+        ))}
+      </Group>
+    </>
   );
 }
 

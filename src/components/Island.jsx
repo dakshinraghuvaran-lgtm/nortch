@@ -157,7 +157,7 @@ export default function Island({ config, theme }) {
             >
               {(view === "idle" || view === "idleShelf") && <Idle config={config} shelfCount={shelf.files.length} />}
               {view === "drop" && <DropZone active={drop.over} />}
-              {view === "shelf" && <ShelfPanel shelf={shelf} />}
+              {view === "shelf" && <ShelfPanel shelf={shelf} dropEnabled={!isTauri || !!config.island?.shelfDrop} />}
               {view === "compactMedia" && <CompactMedia media={media} accent={accent} />}
               {view === "compactTimer" && <CompactTimer timer={timer} />}
               {view === "media" && <MediaPanel media={media} accent={accent} onHold={setHold} />}

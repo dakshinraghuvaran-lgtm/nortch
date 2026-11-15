@@ -65,7 +65,12 @@ pub fn set_dock_targets(window: WebviewWindow, targets: Vec<DockTarget>, fallbac
     *FALLBACK.lock().unwrap() = fallback.map(|r| to_screen(r.x, r.y, r.w, r.h));
 }
 
+/// Starts the minimize watcher (once; only when the effect is first switched on).
 pub fn spawn() {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::Relaxed) {
+        return;
+    }
     #[cfg(windows)]
     imp::spawn();
 }

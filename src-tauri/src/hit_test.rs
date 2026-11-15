@@ -76,6 +76,10 @@ impl Zone {
 #[derive(Default)]
 pub struct HitZones {
     zones: Mutex<HashMap<String, Zone>>,
+    /// Windows made after startup (widgets), picked up by the poll thread.
+    incoming: Mutex<Vec<WebviewWindow>>,
+    /// Nortch's other windows made after startup (library): never "covering" the dock.
+    incoming_others: Mutex<Vec<isize>>,
     /// config.dock.always_on_top, mirrored here so the poll needn't read the config.
     dock_on_top: AtomicBool,
 }
@@ -255,40 +259,52 @@ fn pin_failed(t: &mut Tracked) {
     }
 }
 
+/// Starts hit-testing a surface made after startup (the widgets window).
+pub fn track(app: &AppHandle, window: WebviewWindow) {
+    let _ = window.set_ignore_cursor_events(true);
+    app.state::<HitZones>().incoming.lock().unwrap().push(window);
+}
+
+/// Registers another Nortch window made after startup (the library).
+pub fn track_other(app: &AppHandle, window: &WebviewWindow) {
+    if let Some(h) = hwnd_of(window) {
+        app.state::<HitZones>().incoming_others.lock().unwrap().push(h);
+    }
+}
+
+fn new_tracked(window: WebviewWindow) -> Option<Tracked> {
+    let kind = match window.label() {
+        "island" => Kind::Island,
+        "dock" => Kind::Dock,
+        "widgets" => Kind::Widgets,
+        _ => return None,
+    };
+    // Start fully click-through until the page reports its shape.
+    let _ = window.set_ignore_cursor_events(true);
+    Some(Tracked {
+        label: window.label().to_string(),
+        kind,
+        hwnd: hwnd_of(&window)?,
+        window,
+        last_ignore: Some(true),
+        last_inside: None,
+        last_near: None,
+        last_drag: None,
+        heartbeat: 0,
+        raised: false,
+        edge_since: None,
+        away_since: None,
+        last_pin: Instant::now() - Duration::from_secs(5),
+        on_top_applied: None,
+        pin_failed: false,
+    })
+}
+
 /// `windows`: the island, dock and widgets windows. `others`: Nortch's other windows
 /// (library, settings), which never count as covering the dock.
 pub fn spawn(app: AppHandle, windows: Vec<WebviewWindow>, others: Vec<WebviewWindow>) {
-    let mut tracked: Vec<Tracked> = windows
-        .into_iter()
-        .filter_map(|window| {
-            let kind = match window.label() {
-                "island" => Kind::Island,
-                "dock" => Kind::Dock,
-                "widgets" => Kind::Widgets,
-                _ => return None,
-            };
-            // Start fully click-through until the page reports its shape.
-            let _ = window.set_ignore_cursor_events(true);
-            Some(Tracked {
-                label: window.label().to_string(),
-                kind,
-                hwnd: hwnd_of(&window)?,
-                window,
-                last_ignore: Some(true),
-                last_inside: None,
-                last_near: None,
-                last_drag: None,
-                heartbeat: 0,
-                raised: false,
-                edge_since: None,
-                away_since: None,
-                last_pin: Instant::now() - Duration::from_secs(5),
-                on_top_applied: None,
-                pin_failed: false,
-            })
-        })
-        .collect();
-    let ours: Vec<isize> = tracked
+    let mut tracked: Vec<Tracked> = windows.into_iter().filter_map(new_tracked).collect();
+    let mut ours: Vec<isize> = tracked
         .iter()
         .map(|t| t.hwnd)
         .chain(others.iter().filter_map(hwnd_of))
@@ -306,6 +322,15 @@ pub fn spawn(app: AppHandle, windows: Vec<WebviewWindow>, others: Vec<WebviewWin
             thread::sleep(if far { POLL_FAR } else { POLL });
             far = true;
             let zones = app.state::<HitZones>();
+            // Windows made since the last pass (widgets, library).
+            for w in std::mem::take(&mut *zones.incoming.lock().unwrap()) {
+                if let Some(t) = new_tracked(w) {
+                    ours.push(t.hwnd);
+                    tracked.retain(|x| x.label != t.label);
+                    tracked.push(t);
+                }
+            }
+            ours.extend(std::mem::take(&mut *zones.incoming_others.lock().unwrap()));
             let dock_on_top = zones.dock_on_top.load(Ordering::Relaxed);
             let now = Instant::now();
 

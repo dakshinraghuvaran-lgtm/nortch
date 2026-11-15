@@ -107,7 +107,7 @@ export function DropZone({ active }) {
   );
 }
 
-export function ShelfPanel({ shelf }) {
+export function ShelfPanel({ shelf, dropEnabled = true }) {
   const { files } = shelf;
   return (
     <div className="flex h-[178px] flex-col px-5 pt-4">
@@ -131,11 +131,19 @@ export function ShelfPanel({ shelf }) {
 
       {files.length === 0 ? (
         <div className="mt-3 grid flex-1 place-items-center rounded-2xl border-2 border-dashed border-black/10 text-center text-[12.5px] text-black/45 dark:border-white/15 dark:text-white/45">
-          <div>
-            Drag files onto the island to keep them here.
-            <br />
-            Drag them back out, open or copy them any time.
-          </div>
+          {dropEnabled ? (
+            <div>
+              Drag files onto the island to keep them here.
+              <br />
+              Drag them back out, open or copy them any time.
+            </div>
+          ) : (
+            <div>
+              To keep files here, turn on <b>Drop files on the island</b>
+              <br />
+              in Settings → New features.
+            </div>
+          )}
         </div>
       ) : (
         <div className="-mx-1 mt-2 flex flex-1 gap-1 overflow-x-auto overflow-y-hidden px-1 pb-1 [scrollbar-width:thin]">

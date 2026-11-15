@@ -385,3 +385,113 @@ pub fn set_min_animate(value: i32) {
         SystemParametersInfoW(SPI_SETANIMATION, ai.cbSize, &mut ai as *mut _ as *mut _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE)
     };
 }
+
+/* ---------------- stuck copies of Nortch ---------------- */
+
+/// Ends older Nortch processes that are hung (a window that stopped responding) or
+/// that never got as far as making a window. Otherwise a stuck copy swallows every
+/// new start: the single-instance check hands the launch to it and waits forever.
+pub fn end_stuck_instances() {
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcessId, OpenProcess, TerminateProcess, PROCESS_TERMINATE,
+    };
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+
+    let me = unsafe { GetCurrentProcessId() };
+    let my_exe = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()))
+        .unwrap_or_else(|| "nortch.exe".into());
+
+    // Other processes with our exe name.
+    let mut pids = Vec::new();
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            return;
+        }
+        let mut e: PROCESSENTRY32W = std::mem::zeroed();
+        e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        if Process32FirstW(snap, &mut e) != 0 {
+            loop {
+                if e.th32ProcessID != me && from_wide(&e.szExeFile).to_lowercase() == my_exe {
+                    pids.push(e.th32ProcessID);
+                }
+                if Process32NextW(snap, &mut e) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snap);
+    }
+    if pids.is_empty() {
+        return;
+    }
+
+    // Their top-level windows, and whether any of them is hung.
+    struct Scan {
+        pids: Vec<u32>,
+        has_window: Vec<bool>,
+        hung: Vec<bool>,
+    }
+    unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let scan = &mut *(lparam as *mut Scan);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if let Some(i) = scan.pids.iter().position(|&p| p == pid) {
+            scan.has_window[i] = true;
+            if IsHungAppWindow(hwnd) != 0 {
+                scan.hung[i] = true;
+            }
+        }
+        1
+    }
+    let n = pids.len();
+    let mut scan = Scan { pids, has_window: vec![false; n], hung: vec![false; n] };
+    unsafe { EnumWindows(Some(visit), &mut scan as *mut Scan as LPARAM) };
+
+    for i in 0..n {
+        let pid = scan.pids[i];
+        // A healthy copy always has windows (even hidden ones) and answers them.
+        if scan.hung[i] || !scan.has_window[i] {
+            if is_young(pid) {
+                continue; // just starting up (e.g. launched twice at once): leave it
+            }
+            unsafe {
+                let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+                if !h.is_null() {
+                    TerminateProcess(h, 1);
+                    CloseHandle(h);
+                    crate::log::line(format!(
+                        "start: ended a stuck earlier Nortch (pid {pid}, {})",
+                        if scan.hung[i] { "not responding" } else { "no windows" }
+                    ));
+                }
+            }
+        }
+    }
+}
+
+/// Started less than 15 seconds ago?
+fn is_young(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
+    use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    let ft = |f: FILETIME| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64;
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return false;
+        }
+        let z = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut created, mut exited, mut kernel, mut user) = (z, z, z, z);
+        let ok = GetProcessTimes(h, &mut created, &mut exited, &mut kernel, &mut user) != 0;
+        CloseHandle(h);
+        let mut now = z;
+        GetSystemTimeAsFileTime(&mut now);
+        ok && ft(now).saturating_sub(ft(created)) < 15 * 10_000_000
+    }
+}

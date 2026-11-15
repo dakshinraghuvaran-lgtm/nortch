@@ -14,7 +14,7 @@ Light and dark mode follow Windows (*Settings → Personalization → Colors →
 **Easiest:** every push builds on GitHub Actions (`.github/workflows/build-windows.yml`). Open the repo's **Actions** tab, open the latest *Build Windows app* run, and download the **Nortch-windows** artifact. It contains:
 
 - `nortch.exe`: the app itself, runs as-is (needs the WebView2 runtime, which Windows 11 already has)
-- `Nortch_1.2.2_x64-setup.exe` / `.msi`: installers
+- `Nortch_1.3.0_x64-setup.exe` / `.msi`: installers
 
 **Build it yourself on Windows:**
 ```powershell
@@ -80,11 +80,15 @@ Opening **Nortch** from the Start menu opens its Settings window. If Nortch is a
 - **Dynamic Island:** 24-hour clock, album-art colour, timer sound.
 - **Widgets:** turn them on or off, add or remove each one, set the weather city and °F.
 
+## New features (Settings → New features)
+
+Desktop widgets, the dock behind windows, open apps in the dock, dropping files on the island, minimize-into-the-dock and hiding the taskbar are **off to start with**. Turn them on one at a time. If Nortch then fails to start, it switches that feature off again by itself and says so in Settings.
+
 ## If something doesn't work
 
 - Settings → General → **Open log folder** opens `%APPDATA%\com.nortch.app`. **`nortch.log`** there records every start step, crashes, page errors and apps that wouldn't open. Send it along with any bug report.
 - **Safe mode:** if Nortch doesn't finish starting, the next start skips the riskier features. The dock stays on top, and the widgets, minimize effect and taskbar hiding are paused. Settings shows a notice with **Restart Nortch normally**.
-- If Nortch seems stuck, close it in Task Manager (**Ctrl + Shift + Esc** → Nortch → End task) and open it again.
+- If Nortch seems stuck, close it in Task Manager (**Ctrl + Shift + Esc** → Nortch → End task) and open it again. When it starts, Nortch also ends an earlier copy of itself that has stopped responding.
 
 ## Using it
 

@@ -40,8 +40,9 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use config::ConfigState;
 use hit_test::HitZones;
 
-/// Transparent, click-through surfaces (hit-tested by hit_test.rs).
-const SURFACES: [&str; 3] = ["island", "dock", "widgets"];
+/// Transparent, click-through surfaces made at startup (hit-tested by hit_test.rs).
+/// The widgets and library windows are only made when they're first needed.
+const SURFACES: [&str; 2] = ["island", "dock"];
 const ALL_PAGES: [&str; 5] = ["island", "dock", "widgets", "library", "settings"];
 /// Passed by the "Start with Windows" entry, so sign-in doesn't pop the settings window.
 const AUTOSTART_ARG: &str = "--autostart";
@@ -75,6 +76,9 @@ pub fn apply_config(app: &AppHandle) {
     let cfg = app.state::<ConfigState>().get();
     set_visible(app, "island", cfg.show_island);
     set_visible(app, "dock", cfg.show_dock);
+    if cfg.widgets.enabled && !safe() {
+        ensure_widgets(app);
+    }
     set_visible(app, "widgets", cfg.widgets.enabled && !safe());
     app.state::<HitZones>().set_dock_on_top(cfg.dock.always_on_top || safe());
     apply_system(app);
@@ -121,6 +125,32 @@ fn safe_mode() -> bool {
     safe()
 }
 
+/// The note shown once in Settings when a feature was switched off because Nortch
+/// didn't start with it (and clears it).
+#[tauri::command]
+fn take_labs_note(state: State<'_, ConfigState>) -> Option<String> {
+    let note = state.get().labs_note;
+    if note.is_some() {
+        state.update(|c| c.labs_note = None);
+    }
+    note
+}
+
+/// A new feature was just switched on: if Nortch crashes now or fails to start
+/// with it, the next start switches it off again (see `config.labs_pending`).
+pub fn watch_new_feature(app: &AppHandle) {
+    log::begin_start();
+    log::finish_start_later();
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(25));
+        let state = handle.state::<ConfigState>();
+        if state.get().labs_pending.is_some() {
+            state.update(|c| c.labs_pending = None);
+        }
+    });
+}
+
 #[tauri::command]
 fn restart_app(app: AppHandle) {
     app.restart();
@@ -134,7 +164,13 @@ fn apply_system(app: &AppHandle) {
     let effect = cfg.dock.minimize_effect && cfg.show_dock && !safe();
     let hide = cfg.dock.hide_taskbar && !safe();
     genie::set_enabled(effect);
+    if effect {
+        genie::spawn(); // only once, and only when switched on
+    }
     HIDE_TASKBAR.store(hide, Ordering::Relaxed);
+    if hide {
+        spawn_taskbar_keeper();
+    }
     #[cfg(windows)]
     {
         if effect {
@@ -196,6 +232,10 @@ fn restore_system(app: &AppHandle) {
 
 /// Explorer sometimes shows the taskbar again (e.g. after a display change): hide it again.
 fn spawn_taskbar_keeper() {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::Relaxed) {
+        return;
+    }
     std::thread::spawn(|| loop {
         std::thread::sleep(std::time::Duration::from_millis(1500));
         #[cfg(windows)]
@@ -205,17 +245,94 @@ fn spawn_taskbar_keeper() {
     });
 }
 
+/* ---------- windows made on demand ---------- */
+
+/// A transparent, frameless, click-through surface like the island and dock.
+fn surface_builder<'a>(app: &'a AppHandle, label: &'a str, title: &str, on_top: bool) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        .title(title)
+        .inner_size(800.0, 600.0)
+        .transparent(true)
+        .decorations(false)
+        .shadow(false)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .closable(false)
+        .always_on_top(on_top)
+        .skip_taskbar(true)
+        .visible(false)
+        .focused(false)
+        .disable_drag_drop_handler()
+}
+
+/// Makes the widgets window the first time widgets are switched on.
+/// Window creation goes through the event loop (never inside a command, which
+/// would deadlock on Windows).
+fn ensure_widgets(app: &AppHandle) {
+    if app.get_webview_window("widgets").is_some() {
+        return;
+    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if handle.get_webview_window("widgets").is_some() {
+            return;
+        }
+        log::line("widgets: creating window");
+        match surface_builder(&handle, "widgets", "Nortch Widgets", false).build() {
+            Ok(w) => {
+                placement::place_all(&handle);
+                hit_test::track(&handle, w.clone());
+                let cfg = handle.state::<ConfigState>().get();
+                set_visible(&handle, "widgets", cfg.widgets.enabled && !safe());
+            }
+            Err(e) => log::line(format!("widgets: {e}")),
+        }
+    });
+}
+
 /* ---------- App Library ---------- */
+
+/// What the library window should show once its page has loaded (first open).
+#[derive(Default)]
+struct LibraryPending(Mutex<Option<serde_json::Value>>);
 
 /// Shows the App Library (or one of the dock's folders when `folder` is its id).
 /// `anchor` is where it zooms out of, in the library window's CSS px.
 pub fn open_library(app: &AppHandle, open: Option<serde_json::Value>) {
-    let Some(w) = app.get_webview_window("library") else { return };
-    placement::place_all(app);
-    let _ = w.show();
-    let _ = w.set_always_on_top(true);
-    let _ = w.set_focus();
-    let _ = app.emit_to("library", "library://open", open.unwrap_or(serde_json::Value::Null));
+    let payload = open.unwrap_or(serde_json::Value::Null);
+    if let Some(w) = app.get_webview_window("library") {
+        placement::place_all(app);
+        let _ = w.show();
+        let _ = w.set_always_on_top(true);
+        let _ = w.set_focus();
+        let _ = app.emit_to("library", "library://open", payload);
+        return;
+    }
+    // First time: make the window; its page asks for `payload` when it's ready.
+    *app.state::<LibraryPending>().0.lock().unwrap() = Some(payload);
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if handle.get_webview_window("library").is_some() {
+            return;
+        }
+        log::line("library: creating window");
+        match surface_builder(&handle, "library", "Nortch App Library", true).focused(true).build() {
+            Ok(w) => {
+                placement::place_all(&handle);
+                hit_test::track_other(&handle, &w);
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+            Err(e) => log::line(format!("library: {e}")),
+        }
+    });
+}
+
+/// From the library page when it has loaded: what to open first.
+#[tauri::command]
+fn library_ready(state: State<'_, LibraryPending>) -> Option<serde_json::Value> {
+    state.0.lock().unwrap().take()
 }
 
 #[derive(serde::Deserialize)]
@@ -229,12 +346,12 @@ struct Anchor {
 /// From the dock: open the library / a folder, zooming out of the clicked icon.
 #[tauri::command]
 fn show_library(app: AppHandle, window: WebviewWindow, folder: Option<String>, anchor: Option<Anchor>) {
+    // The library covers the primary monitor: convert the anchor into its CSS px.
     let rel = anchor.and_then(|a| {
-        let lib = app.get_webview_window("library")?;
-        placement::place_all(&app);
-        let (from, to, scale) = (window.outer_position().ok()?, lib.outer_position().ok()?, window.scale_factor().ok()?);
-        let dx = (from.x - to.x) as f64 / scale;
-        let dy = (from.y - to.y) as f64 / scale;
+        let mon = window.primary_monitor().ok().flatten()?;
+        let (from, scale) = (window.outer_position().ok()?, window.scale_factor().ok()?);
+        let dx = (from.x - mon.position().x) as f64 / scale;
+        let dy = (from.y - mon.position().y) as f64 / scale;
         Some(serde_json::json!({ "x": a.x + dx, "y": a.y + dy, "w": a.w, "h": a.h }))
     });
     open_library(&app, Some(serde_json::json!({ "folder": folder, "anchor": rel })));
@@ -642,6 +759,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     log::init_early();
+    // An earlier Nortch that hangs would swallow every new start (the single-instance
+    // plugin hands the launch to it and waits): end it first.
+    #[cfg(windows)]
+    win::end_stuck_instances();
     tauri::Builder::default()
         // Starting Nortch again while it runs opens its settings window.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -657,6 +778,7 @@ pub fn run() {
         .manage(apps::IconWorker::start())
         .manage(shelf::ShelfState::default())
         .manage(MenuContext::default())
+        .manage(LibraryPending::default())
         .register_asynchronous_uri_scheme_protocol("nortch", assets::handle_async)
         .on_menu_event(|app, event| on_menu(app, &event))
         .invoke_handler(tauri::generate_handler![
@@ -694,6 +816,8 @@ pub fn run() {
             load_note,
             safe_mode,
             restart_app,
+            take_labs_note,
+            library_ready,
             log::log_js,
             get_autostart,
             set_autostart,
@@ -715,6 +839,28 @@ pub fn run() {
             app.manage(ConfigState::load(&handle));
             let cfg = handle.state::<ConfigState>().get();
             log::line("setup: config loaded");
+            if failed_before {
+                // A feature switched on just before the failed start is the likely cause: switch it off.
+                if let Some(lab) = cfg.labs_pending.clone() {
+                    log::line(format!("labs: '{lab}' was on when Nortch failed to start; switching it off"));
+                    handle.state::<ConfigState>().update(|c| {
+                        c.set_lab(&lab, false);
+                        c.labs_pending = None;
+                        c.labs_note = Some(lab.clone());
+                    });
+                }
+            }
+            let cfg = handle.state::<ConfigState>().get();
+            // The island is made here (not from the config) so dropping files on it can be
+            // switched on or off.
+            if let Some(conf) = handle.config().app.windows.iter().find(|w| w.label == "island").cloned() {
+                let mut b = WebviewWindowBuilder::from_config(&handle, &conf)?;
+                if !cfg.island.shelf_drop || safe() {
+                    b = b.disable_drag_drop_handler();
+                }
+                b.build()?;
+            }
+            log::line("setup: island created");
 
             // Re-register "Start with Windows" so it carries --autostart (older builds didn't).
             let al = handle.autolaunch();
@@ -726,17 +872,16 @@ pub fn run() {
             log::line("setup: windows placed");
 
             let windows: Vec<WebviewWindow> = SURFACES.iter().filter_map(|l| handle.get_webview_window(l)).collect();
-            let others: Vec<WebviewWindow> = ["library"].iter().filter_map(|l| handle.get_webview_window(l)).collect();
             handle.state::<HitZones>().set_dock_on_top(cfg.dock.always_on_top || safe());
-            hit_test::spawn(handle.clone(), windows, others);
+            hit_test::spawn(handle.clone(), windows, Vec::new());
             set_visible(&handle, "island", cfg.show_island);
             set_visible(&handle, "dock", cfg.show_dock);
-            set_visible(&handle, "widgets", cfg.widgets.enabled && !safe());
             log::line("setup: surfaces shown");
-            genie::spawn();
             apply_system(&handle);
-            spawn_taskbar_keeper();
             log::line("setup: system settings applied");
+            if cfg.widgets.enabled && !safe() {
+                ensure_widgets(&handle);
+            }
 
             media::spawn(handle.clone());
             build_tray(&handle)?;
@@ -749,6 +894,10 @@ pub fn run() {
             }
             log::line("setup: done");
             log::finish_start_later();
+            // A feature switched on last session has now survived a start: it's fine.
+            if !failed_before && cfg.labs_pending.is_some() {
+                watch_new_feature(&handle);
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

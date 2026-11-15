@@ -45,15 +45,16 @@ export default function Library({ config, theme }) {
   const searchRef = useRef(null);
 
   // Opened by Rust (dock button, tray, dock folder).
-  useEffect(
-    () =>
-      listenHere("library://open", (p) => {
-        setQuery("");
-        setCategory(null);
-        setState({ folder: p?.folder ?? null, anchor: p?.anchor ?? null });
-      }),
-    []
-  );
+  useEffect(() => {
+    const open = (p) => {
+      setQuery("");
+      setCategory(null);
+      setState({ folder: p?.folder ?? null, anchor: p?.anchor ?? null });
+    };
+    // First open: the window was just made, so ask what to show.
+    if (isTauri) invoke("library_ready", {}, null).then((p) => p !== null && p !== undefined && open(p));
+    return listenHere("library://open", open);
+  }, []);
 
   // Load the app list the first time the library is actually opened (not at startup).
   useEffect(() => {

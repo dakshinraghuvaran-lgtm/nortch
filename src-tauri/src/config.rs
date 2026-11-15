@@ -31,6 +31,40 @@ pub struct Config {
     pub widgets: WidgetsConfig,
     /// Windows settings Nortch changed, so they can be put back (not user-facing).
     pub system: SystemState,
+    /// A new feature that was just switched on and hasn't yet survived a restart.
+    /// If Nortch then fails to start, that feature is switched off again.
+    pub labs_pending: Option<String>,
+    /// Set when a feature was switched off that way (shown once in Settings).
+    pub labs_note: Option<String>,
+}
+
+/// The newer features, each off by default ("Labs" in Settings).
+pub const LABS: [&str; 6] = ["widgets", "desktopDock", "openApps", "shelfDrop", "minimizeEffect", "hideTaskbar"];
+
+impl Config {
+    pub fn lab(&self, name: &str) -> bool {
+        match name {
+            "widgets" => self.widgets.enabled,
+            "desktopDock" => !self.dock.always_on_top,
+            "openApps" => self.dock.show_running,
+            "shelfDrop" => self.island.shelf_drop,
+            "minimizeEffect" => self.dock.minimize_effect,
+            "hideTaskbar" => self.dock.hide_taskbar,
+            _ => false,
+        }
+    }
+
+    pub fn set_lab(&mut self, name: &str, on: bool) {
+        match name {
+            "widgets" => self.widgets.enabled = on,
+            "desktopDock" => self.dock.always_on_top = !on,
+            "openApps" => self.dock.show_running = on,
+            "shelfDrop" => self.island.shelf_drop = on,
+            "minimizeEffect" => self.dock.minimize_effect = on,
+            "hideTaskbar" => self.dock.hide_taskbar = on,
+            _ => {}
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -67,7 +101,7 @@ impl Default for WidgetsConfig {
     fn default() -> Self {
         let w = |id: &str, x: f64, y: f64| WidgetItem { id: id.into(), kind: id.into(), x, y };
         Self {
-            enabled: true,
+            enabled: false,
             city: None,
             fahrenheit: false,
             items: vec![
@@ -89,6 +123,8 @@ pub struct IslandConfig {
     pub adaptive_color: bool,
     /// Play a short sound when a timer finishes.
     pub chime: bool,
+    /// Accept files dropped on the island (the Shelf). Takes effect after a restart.
+    pub shelf_drop: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -153,7 +189,7 @@ pub struct DockApp {
 
 impl Default for IslandConfig {
     fn default() -> Self {
-        Self { use24h: false, adaptive_color: true, chime: true }
+        Self { use24h: false, adaptive_color: true, chime: true, shelf_drop: false }
     }
 }
 
@@ -176,10 +212,10 @@ impl Default for DockConfig {
             magnification: 1.75,
             shrink: true,
             collapsed_apps: 3,
-            always_on_top: false,
+            always_on_top: true,
             hide_taskbar: false,
             minimize_effect: false,
-            show_running: true,
+            show_running: false,
             web_app_windows: true,
             apps: vec![
                 start_button(),
@@ -233,7 +269,7 @@ fn app_library() -> DockApp {
     app("library", "App Library", "nortch:library", None, "library")
 }
 
-const CONFIG_VERSION: u32 = 3;
+const CONFIG_VERSION: u32 = 4;
 
 impl Config {
     /// One-time updates to an existing config.json when the defaults change.
@@ -269,6 +305,12 @@ impl Config {
                 apps.insert(at, show_desktop());
             }
         }
+        if self.config_version < 4 {
+            // v4: the newer features start switched off (Settings → Labs turns them on).
+            for lab in LABS {
+                self.set_lab(lab, false);
+            }
+        }
         self.config_version = CONFIG_VERSION;
         true
     }
@@ -288,6 +330,8 @@ impl Default for Config {
             dock: DockConfig::default(),
             widgets: WidgetsConfig::default(),
             system: SystemState::default(),
+            labs_pending: None,
+            labs_note: None,
         }
     }
 }
@@ -381,9 +425,17 @@ pub fn save_config(app: AppHandle, config: Config, state: State<'_, ConfigState>
     state.update(|c| {
         let version = c.config_version;
         let system = c.system.clone(); // owned by Rust, never by the page
+        // A feature that's being switched on now is "pending" until Nortch has
+        // restarted fine with it.
+        let turned_on = LABS.iter().find(|&&l| !c.lab(l) && config.lab(l)).map(|l| l.to_string());
+        let pending = turned_on.or(c.labs_pending.clone());
         *c = config;
         c.config_version = version.max(c.config_version);
         c.system = system;
+        c.labs_pending = pending;
     });
+    if state.get().labs_pending.is_some() {
+        crate::watch_new_feature(&app);
+    }
     crate::apply_config(&app);
 }
