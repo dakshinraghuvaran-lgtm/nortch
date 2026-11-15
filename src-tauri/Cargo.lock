@@ -2189,12 +2189,14 @@ dependencies = [
 name = "nortch"
 version = "1.0.0"
 dependencies = [
+ "png",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
  "tauri-plugin-single-instance",
+ "windows",
  "windows-sys 0.59.0",
 ]
 

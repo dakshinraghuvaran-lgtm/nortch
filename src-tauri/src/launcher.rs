@@ -80,12 +80,97 @@ fn open_impl(target: &str, args: Option<&str>) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// What a dock click did: "activated" an open window or "launched" the target.
 #[tauri::command]
-pub fn launch_app(target: String, args: Option<String>, fallback: Option<String>) -> Result<(), String> {
-    open(&target, args.as_deref()).or_else(|err| match fallback.as_deref() {
-        Some(f) if !f.trim().is_empty() => open(f, None),
-        _ => Err(err),
-    })
+pub fn launch_app(
+    target: String,
+    args: Option<String>,
+    fallback: Option<String>,
+    process: Option<String>,
+) -> Result<&'static str, String> {
+    // Like macOS: a running app comes to the front instead of starting again.
+    if let Some(names) = process.as_deref() {
+        let names: Vec<String> = names.split('|').map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty()).collect();
+        if !names.is_empty() && activate_window_of(&names) {
+            return Ok("activated");
+        }
+    }
+    open(&target, args.as_deref())
+        .or_else(|err| match fallback.as_deref() {
+            Some(f) if !f.trim().is_empty() => open(f, None),
+            _ => Err(err),
+        })
+        .map(|_| "launched")
+}
+
+/// Brings the first normal top-level window of a process named in `names` to the front.
+#[cfg(windows)]
+fn activate_window_of(names: &[String]) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic,
+        IsWindowVisible, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, GW_OWNER, SW_RESTORE, WS_EX_TOOLWINDOW,
+    };
+
+    struct Search<'a> {
+        names: &'a [String],
+        found: HWND,
+    }
+
+    fn exe_name(pid: u32) -> Option<String> {
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return None;
+            }
+            let mut buf = [0u16; 1024];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len);
+            CloseHandle(h);
+            (ok != 0).then(|| {
+                let path = String::from_utf16_lossy(&buf[..len as usize]);
+                path.rsplit('\\').next().unwrap_or(&path).to_lowercase()
+            })
+        }
+    }
+
+    unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let search = &mut *(lparam as *mut Search);
+        let app_window = IsWindowVisible(hwnd) != 0
+            && GetWindow(hwnd, GW_OWNER).is_null()
+            && GetWindowTextLengthW(hwnd) > 0
+            && (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW) == 0;
+        if app_window {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if pid != std::process::id() && exe_name(pid).is_some_and(|n| search.names.contains(&n)) {
+                search.found = hwnd;
+                return 0; // stop: windows come in z-order, so this is the most recent one
+            }
+        }
+        1
+    }
+
+    let mut search = Search { names, found: std::ptr::null_mut() };
+    unsafe {
+        EnumWindows(Some(visit), &mut search as *mut Search as LPARAM);
+        if search.found.is_null() {
+            return false;
+        }
+        if IsIconic(search.found) != 0 {
+            ShowWindow(search.found, SW_RESTORE);
+        }
+        SetForegroundWindow(search.found);
+    }
+    true
+}
+
+#[cfg(not(windows))]
+fn activate_window_of(_names: &[String]) -> bool {
+    false
 }
 
 /// Executable names of all running processes (e.g. `spotify.exe`), lower-cased.

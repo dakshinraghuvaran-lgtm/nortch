@@ -13,12 +13,13 @@ use tauri::{AppHandle, Manager, State};
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
-    /// Image used for the frosted glass. `null` = the current Windows wallpaper.
+    /// "system" (follow Windows' app mode), "light" or "dark".
+    pub theme: String,
+    /// Image sampled for the dock's frosted glass. `null` = the current Windows wallpaper.
     pub wallpaper: Option<String>,
-    /// How the wallpaper is laid out: "fill", "fit", "stretch", "center", "tile" or "span".
-    /// `null` = read Windows' own setting (Settings → Personalization → Background).
+    /// "fill" | "fit" | "stretch" | "center" | "tile" | "span"; `null` = Windows' own setting.
     pub wallpaper_fit: Option<String>,
-    /// Colour behind a "fit"/"center" wallpaper, e.g. "#8b8cd8". `null` = Windows' setting.
+    /// Colour around a "fit"/"center" wallpaper, e.g. "#8b8cd8"; `null` = Windows' setting.
     pub wallpaper_background: Option<String>,
     pub island: IslandConfig,
     pub dock: DockConfig,
@@ -28,7 +29,9 @@ pub struct Config {
 #[serde(default, rename_all = "camelCase")]
 pub struct IslandConfig {
     pub use24h: bool,
-    pub greeting: String,
+    /// Tint the island, waveform and progress bar with the album art's colour.
+    pub adaptive_color: bool,
+    /// Play a short sound when a timer finishes.
     pub chime: bool,
 }
 
@@ -43,47 +46,50 @@ pub struct DockConfig {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct DockApp {
     pub id: String,
-    /// "separator" draws a gold divider instead of an icon.
+    /// "separator" draws a divider instead of an icon.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     pub name: String,
-    /// Built-in key (folder, globe, flame, terminal, code, music, notes, calc, image, settings,
-    /// download, trash, mail, chat, camera, at, spark, slides, game, app, flute, lotus, peacock)
-    /// or a path to a .png/.svg/.ico/.jpg/.webp file.
+    /// "auto" = the app's real Windows icon, or a path to a .png/.svg/.ico/.jpg/.webp file.
     pub icon: String,
-    /// What to open: an .exe, a folder, a URL or a URI such as `ms-settings:`.
-    /// `%VARS%` are expanded.
+    /// Where "auto" takes the icon from when `target` alone doesn't say, as shell parsing
+    /// names separated by `|` (a path, `shell:Downloads`, `shell:AppsFolder\<AppUserModelID>`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon_source: Option<String>,
+    /// Symbol tile used when no icon is found: globe, camera, at, chat, music, folder,
+    /// terminal, code, notes, calc, image, settings, download, trash, mail, video, app.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
+    /// What to open: an .exe, a folder, a URL or a URI such as `ms-settings:`. `%VARS%` are expanded.
     pub target: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub args: Option<String>,
     /// Opened instead when `target` can't be opened (e.g. app not installed → website).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback: Option<String>,
-    /// Executable name(s) that show the gold "running" dot, e.g. `Spotify.exe`
-    /// (several separated by `|`).
+    /// Executable name(s) of the running app, separated by `|`. Shows the dot under the
+    /// icon, and clicking brings its window forward instead of starting it again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub process: Option<String>,
-    /// Optional tile hue (0–360) for built-in icons.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hue: Option<f64>,
 }
 
 impl Default for IslandConfig {
     fn default() -> Self {
-        Self { use24h: false, greeting: "Radhe Radhe".into(), chime: true }
+        Self { use24h: false, adaptive_color: true, chime: true }
     }
 }
 
-fn app(id: &str, name: &str, icon: &str, target: &str, process: Option<&str>) -> DockApp {
+fn app(id: &str, name: &str, target: &str, process: Option<&str>, symbol: &str) -> DockApp {
     DockApp {
         id: id.into(),
         name: name.into(),
-        icon: icon.into(),
+        icon: "auto".into(),
         target: target.into(),
         process: process.map(Into::into),
+        symbol: Some(symbol.into()),
         ..Default::default()
     }
 }
@@ -91,25 +97,36 @@ fn app(id: &str, name: &str, icon: &str, target: &str, process: Option<&str>) ->
 impl Default for DockConfig {
     fn default() -> Self {
         Self {
-            icon_size: 52.0,
-            magnification: 1.9,
+            icon_size: 50.0,
+            magnification: 1.75,
             apps: vec![
-                app("files", "File Explorer", "folder", "explorer.exe", None),
-                app("chrome", "Chrome", "globe", "chrome.exe", Some("chrome.exe")),
-                app("firefox", "Firefox", "flame", "firefox.exe", Some("firefox.exe")),
-                app("whatsapp", "WhatsApp", "chat", "whatsapp:", Some("WhatsApp.exe|WhatsApp.Root.exe")),
-                app("instagram", "Instagram", "camera", "https://www.instagram.com", None),
-                app("x", "X", "at", "https://x.com", None),
-                app("spotify", "Spotify", "music", "spotify:", Some("Spotify.exe")),
+                app("files", "File Explorer", "explorer.exe", None, "folder"),
+                app("chrome", "Google Chrome", "chrome.exe", Some("chrome.exe"), "globe"),
+                app("firefox", "Firefox", "firefox.exe", Some("firefox.exe"), "globe"),
+                DockApp {
+                    icon_source: Some(r"shell:AppsFolder\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App".into()),
+                    ..app("whatsapp", "WhatsApp", "whatsapp:", Some("WhatsApp.exe|WhatsApp.Root.exe"), "chat")
+                },
+                app("instagram", "Instagram", "https://www.instagram.com", None, "camera"),
+                app("x", "X", "https://x.com", None, "at"),
+                DockApp {
+                    icon_source: Some(r"shell:AppsFolder\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify".into()),
+                    ..app("spotify", "Spotify", "spotify:", Some("Spotify.exe"), "music")
+                },
                 DockApp {
                     fallback: Some("https://claude.ai".into()),
-                    ..app("claude", "Claude", "spark", r"%LOCALAPPDATA%\AnthropicClaude\claude.exe", Some("claude.exe"))
+                    ..app("claude", "Claude", r"%LOCALAPPDATA%\AnthropicClaude\claude.exe", Some("claude.exe"), "app")
                 },
-                app("powerpoint", "PowerPoint", "slides", "powerpnt.exe", Some("POWERPNT.EXE")),
-                app("settings", "Settings", "settings", "ms-settings:", Some("SystemSettings.exe")),
+                app("powerpoint", "PowerPoint", "powerpnt.exe", Some("POWERPNT.EXE"), "slides"),
+                DockApp {
+                    icon_source: Some(
+                        r"shell:AppsFolder\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel".into(),
+                    ),
+                    ..app("settings", "Settings", "ms-settings:", Some("SystemSettings.exe"), "settings")
+                },
                 DockApp { id: "sep".into(), kind: Some("separator".into()), ..Default::default() },
-                app("downloads", "Downloads", "download", "shell:Downloads", None),
-                app("trash", "Recycle Bin", "trash", "shell:RecycleBinFolder", None),
+                app("downloads", "Downloads", "shell:Downloads", None, "download"),
+                app("trash", "Recycle Bin", "shell:RecycleBinFolder", None, "trash"),
             ],
         }
     }
@@ -117,7 +134,14 @@ impl Default for DockConfig {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { wallpaper: None, wallpaper_fit: None, wallpaper_background: None, island: IslandConfig::default(), dock: DockConfig::default() }
+        Self {
+            theme: "system".into(),
+            wallpaper: None,
+            wallpaper_fit: None,
+            wallpaper_background: None,
+            island: IslandConfig::default(),
+            dock: DockConfig::default(),
+        }
     }
 }
 
@@ -129,7 +153,9 @@ impl DockConfig {
 
 pub struct ConfigState {
     pub path: PathBuf,
-    pub current: RwLock<Config>,
+    current: RwLock<Config>,
+    /// False while config.json fails to parse: then nothing is written back to it.
+    writable: RwLock<bool>,
 }
 
 impl ConfigState {
@@ -139,25 +165,41 @@ impl ConfigState {
             .app_config_dir()
             .unwrap_or_else(|_| std::env::temp_dir().join("nortch"));
         let path = dir.join("config.json");
-        let config = read_or_create(&path);
-        Self { path, current: RwLock::new(config) }
+        let (config, ok) = read_or_create(&path);
+        Self { path, current: RwLock::new(config), writable: RwLock::new(ok) }
     }
 
     pub fn reload(&self) {
-        *self.current.write().unwrap() = read_or_create(&self.path);
+        let (config, ok) = read_or_create(&self.path);
+        *self.current.write().unwrap() = config;
+        *self.writable.write().unwrap() = ok;
     }
 
     pub fn get(&self) -> Config {
         self.current.read().unwrap().clone()
     }
+
+    /// Change a setting from the app (tray) and save it.
+    pub fn update(&self, change: impl FnOnce(&mut Config)) {
+        let mut cfg = self.current.write().unwrap();
+        change(&mut cfg);
+        if *self.writable.read().unwrap() {
+            if let Ok(text) = serde_json::to_string_pretty(&*cfg) {
+                let _ = std::fs::write(&self.path, text);
+            }
+        }
+    }
 }
 
-fn read_or_create(path: &PathBuf) -> Config {
+fn read_or_create(path: &PathBuf) -> (Config, bool) {
     match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-            eprintln!("[nortch] {} is invalid ({e}); using defaults", path.display());
-            Config::default()
-        }),
+        Ok(text) => match serde_json::from_str(&text) {
+            Ok(cfg) => (cfg, true),
+            Err(e) => {
+                eprintln!("[nortch] {} is invalid ({e}); using defaults", path.display());
+                (Config::default(), false)
+            }
+        },
         Err(_) => {
             let config = Config::default();
             if let Some(dir) = path.parent() {
@@ -166,7 +208,7 @@ fn read_or_create(path: &PathBuf) -> Config {
             if let Ok(text) = serde_json::to_string_pretty(&config) {
                 let _ = std::fs::write(path, text);
             }
-            config
+            (config, true)
         }
     }
 }

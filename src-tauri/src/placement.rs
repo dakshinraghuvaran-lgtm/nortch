@@ -11,18 +11,18 @@ pub const ISLAND_W: f64 = 600.0;
 pub const ISLAND_H: f64 = 300.0;
 
 /// Window size the dock needs for its icons at full magnification + label.
-/// Keep in sync with `Dock.jsx` (BOTTOM_GAP, TOOLTIP_ROOM, padding).
+/// Keep in sync with `Dock.jsx` (DOCK_GAP, DOCK_PAD, SEP_WIDTH, BOTTOM_GAP, LABEL_ROOM).
 fn dock_size(app: &AppHandle) -> (f64, f64) {
     let cfg = app.state::<ConfigState>().get().dock;
     let (base, mag) = cfg.clamped();
-    let gap = (base * 0.16).round();
-    let pad = (base * 0.2).round();
+    let gap = (base * 0.08).round();
+    let pad = (base * 0.11).round();
     let n_icons = cfg.apps.iter().filter(|a| a.kind.as_deref() != Some("separator")).count() as f64;
     let n_seps = cfg.apps.len() as f64 - n_icons;
-    let rest = n_icons * base + n_seps * 18.0 + gap * (cfg.apps.len().max(1) - 1) as f64 + pad * 2.0;
+    let rest = n_icons * base + n_seps * 17.0 + gap * (cfg.apps.len().max(1) - 1) as f64 + pad * 2.0;
     // Under the cursor ~3 icons grow; allow for their combined growth.
-    let width = rest + base * (mag - 1.0) * 3.2 + 40.0;
-    let height = base * mag + pad + 10.0 + 46.0 + 14.0;
+    let width = rest + base * (mag - 1.0) * 3.4 + 40.0;
+    let height = base * mag + pad + 6.0 + 44.0 + 14.0;
     (width.ceil(), height.ceil())
 }
 

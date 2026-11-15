@@ -1,13 +1,13 @@
-# Nortch — Divine Glass Island + Dock for Windows
+# Nortch: Dynamic Island + macOS Dock for Windows
 
 One Tauri app (`nortch.exe`) that runs **two transparent, always-on-top, click-through windows**:
 
 | Surface | Where | What |
 |---|---|---|
-| **Island** | top centre | Dynamic-Island pill → hover expands to a live clock, Pomodoro focus timer, music player (mock) |
-| **Dock** | bottom centre | macOS-style dock with cosine magnification, gold "running" dots, launch bounce |
+| **Dynamic Island** | top centre | iPhone-style island showing **real Now Playing** (Spotify, YouTube in any browser, Apple Music…) with album art, an art-tinted waveform/progress bar, and working play/pause/skip/seek; plus a timer and clock |
+| **Dock** | bottom centre | The macOS dock: frosted bar, **your apps' real icons**, magnification, labels, running dots, and bounce on launch. Clicking a running app brings its window to the front |
 
-Look: deep-purple glass (`bg-purple-900/40` + `backdrop-blur`), gold hairlines and accent glow, Cormorant Garamond for the divine headings — tuned for a lavender Radha-Krishna wallpaper.
+Light and dark mode follow Windows (*Settings → Personalization → Colors → app mode*). You can override this from the tray under **Appearance**.
 
 ## Get the .exe
 
@@ -24,83 +24,101 @@ npm run app:dev      # run with hot reload
 npm run app:build    # → src-tauri/target/release/nortch.exe + installers
 ```
 
-`npm run dev` alone opens a **browser preview** with both surfaces over a demo wallpaper.
+`npm run dev` alone opens a **browser preview** of both surfaces with demo music. It has a Light/Dark switch in the corner.
+
+## The island
+
+| State | Looks like |
+|---|---|
+| Idle | small pill with the time |
+| Music | album art on the left, waveform on the right (tinted with the art's colour) |
+| Timer | orange timer icon + countdown |
+| Music **and** timer | the timer splits off into its own little circle, like on iPhone |
+| Hover | expands. Scroll, or click the dots, to switch between **Now Playing**, **Timer** (5/15/25/50 min) and **Clock** |
+| Timer done | "Timer · Done" alert with Repeat / Stop and a chime |
+
+Hovering the timer circle opens the Timer page directly.
 
 ## Using it
 
-- **Tray icon** (near the clock): show/hide Island or Dock, *Edit dock apps…*, *Reload*, *Start with Windows*, *Quit*.
-- **Dock apps** live in `%APPDATA%\com.nortch.app\config.json` (created on first run). After you edit it, click *Reload* in the tray.
-- **Tip:** turn on *Settings → Personalization → Taskbar → Automatically hide the taskbar*. The dock sits just above the taskbar, so with it hidden the dock sits at the bottom edge of the screen like macOS.
+- **Tray icon** (near the clock): show/hide Island or Dock, **Appearance** (Match Windows / Light / Dark), *Edit dock apps…*, *Reload*, *Start with Windows*, *Quit*.
+- **Dock apps** live in `%APPDATA%\com.nortch.app\config.json` (created on first run). After editing it, click *Reload* in the tray.
+- **Tip:** turn on *Settings → Personalization → Taskbar → Automatically hide the taskbar*. The dock sits just above the taskbar, so with it hidden the dock sits at the bottom edge of the screen like on a Mac.
 
 ### config.json
 
 ```jsonc
 {
-  "wallpaper": null,            // null = current Windows wallpaper, or "C:\\path\\to\\radha-krishna.jpg"
-  "wallpaperFit": null,         // null = Windows' own setting; or fill | fit | stretch | center | tile | span
-  "wallpaperBackground": null,  // colour around a "fit" wallpaper; null = Windows' setting
-  "island": { "use24h": false, "greeting": "Radhe Radhe", "chime": true },
+  "theme": "system",              // system | light | dark
+  "island": { "use24h": false, "adaptiveColor": true, "chime": true },
   "dock": {
-    "iconSize": 52,
-    "magnification": 1.9,
+    "iconSize": 50,
+    "magnification": 1.75,        // 1 = off
     "apps": [
-      { "id": "chrome", "name": "Chrome", "icon": "globe", "target": "chrome.exe", "process": "chrome.exe" },
-      { "id": "claude", "name": "Claude", "icon": "spark",
-        "target": "%LOCALAPPDATA%\\AnthropicClaude\\claude.exe", "fallback": "https://claude.ai", "process": "claude.exe" },
+      { "id": "chrome", "name": "Google Chrome", "icon": "auto", "target": "chrome.exe", "process": "chrome.exe" },
+      { "id": "spotify", "name": "Spotify", "icon": "auto", "target": "spotify:", "process": "Spotify.exe",
+        "iconSource": "shell:AppsFolder\\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify" },
+      { "id": "x", "name": "X", "icon": "auto", "symbol": "at", "target": "https://x.com" },
       { "id": "sep", "kind": "separator" },
       { "id": "mine", "name": "My App", "icon": "C:\\icons\\myapp.png", "target": "C:\\Apps\\MyApp.exe", "args": "--flag" }
     ]
-  }
+  },
+  "wallpaper": null               // image the dock's frosted glass samples; null = your Windows wallpaper
 }
 ```
 
-- `target`: an `.exe` name or path, a folder, a URL, or a URI such as `ms-settings:`, `spotify:`, `whatsapp:` or `shell:Downloads`. `%ENV%` variables are expanded.
-- `fallback`: opened instead if `target` fails (for example, the app isn't installed).
-- `process`: the executable name(s) that light the gold running dot. Separate several names with `|`.
-- `icon`: one of the built-in gold line icons (`folder globe flame chat camera at music spark slides settings download trash terminal code notes calc image mail game app flute lotus peacock`) or a path to your own `.png`, `.svg`, `.ico`, `.jpg` or `.webp` file. `hue` (0–360) recolours a built-in tile.
+- `target`: an `.exe` name or path, a folder, a URL, or a URI such as `ms-settings:`, `spotify:` or `shell:Downloads`. `%ENV%` variables are expanded. `fallback` is opened instead if `target` fails.
+- `icon`:
+  - `"auto"` takes the app's real Windows icon. It is found from the `target` (App Paths, the protocol handler, or `shell:` folders) or from `iconSource`. `iconSource` takes shell parsing names separated by `|`, e.g. `shell:AppsFolder\<AppUserModelID>` for Store apps; run `Get-StartApps` in PowerShell to list AppUserModelIDs.
+  - It can also be a path to your own image file.
+  - If no icon is found (for example, for a website), a macOS-style `symbol` tile is drawn instead: `globe camera at chat music folder terminal code notes calc image settings download trash mail video slides app`.
+- `process`: the executable name(s) of the running app, separated by `|`. They show the dot under the icon, and a click brings that app's window forward instead of starting it again.
 
 ## Folder structure
 
 ```
 nortch/
-├── index.html                 # one page; each window renders its own surface
-├── package.json / vite.config.js
+├── index.html, package.json, vite.config.js
 ├── src/
-│   ├── main.jsx, App.jsx      # picks Island or Dock from the window label
-│   ├── index.css              # Tailwind v4 theme: gold palette, glass layers, animations
+│   ├── App.jsx                 # picks Island or Dock from the window label; theme
+│   ├── index.css               # Tailwind v4, Apple system colours, dock material, animations
 │   ├── components/
-│   │   ├── Island.jsx         # pill ⇄ expanded (clock · focus · music), alert on timer end
-│   │   ├── Dock.jsx           # cosine magnification, tooltips, running dots, launching
-│   │   ├── DockIcon.jsx       # glass tile + gold glyph, or custom image
-│   │   ├── GlassBackdrop.jsx  # wallpaper-sampled frosted glass + DivineGlass layer stack
-│   │   └── DivineGlyphs.jsx   # flute, lotus, peacock feather
+│   │   ├── Island.jsx          # idle / compact / split bubble / expanded panels / alert
+│   │   ├── Dock.jsx            # magnification, labels, running dots, launch + activate
+│   │   ├── DockIcon.jsx        # real icon, or Big Sur-style symbol tile
+│   │   └── GlassBackdrop.jsx   # wallpaper-sampled frosted glass
 │   ├── hooks/
-│   │   ├── useHitArea.js      # reports the shape rect to Rust, gets hover back
-│   │   ├── useClock.js, useFocusTimer.js, useMusicMock.js
-│   └── lib/                   # tauri bridge (+ browser fallbacks), config defaults, demo wallpaper
+│   │   ├── useNowPlaying.js    # system media session (+ demo queue in the browser)
+│   │   ├── useArtColor.js      # dominant album-art colour → accent + tint
+│   │   ├── useTimer.js, useClock.js, useTheme.js
+│   │   └── useHitArea.js       # reports the shape rect to Rust, gets hover back
+│   └── lib/                    # tauri bridge, config defaults, preview wallpaper
 ├── src-tauri/
-│   ├── tauri.conf.json        # two transparent, frameless, always-on-top, hidden-from-taskbar windows
-│   ├── capabilities/default.json
-│   ├── icons/                 # generated from icons/source.svg
+│   ├── tauri.conf.json         # two transparent, frameless, always-on-top, hidden-from-taskbar windows
 │   └── src/
-│       ├── lib.rs             # setup, tray, single-instance, autostart
-│       ├── hit_test.rs        # click-through: cursor poll → set_ignore_cursor_events
-│       ├── placement.rs       # top-centre / bottom-centre positioning, DPI aware
-│       ├── assets.rs          # nortch:// protocol: wallpaper + custom icons; wallpaper fit mode
-│       ├── launcher.rs        # ShellExecute launch + running-process scan
-│       └── config.rs          # config.json schema + defaults
-├── dock/MacOSDock.tsx         # reference: original dock magnification component
-└── resources/…/component.tsx  # reference: original Dynamic Island component
+│       ├── lib.rs              # setup, tray (Appearance, autostart…), single instance
+│       ├── hit_test.rs         # click-through: cursor poll → set_ignore_cursor_events
+│       ├── media.rs            # Now Playing via Windows media sessions (GSMTC) + controls
+│       ├── icons.rs            # 256 px icon extraction (IShellItemImageFactory) → PNG
+│       ├── launcher.rs         # ShellExecute launch, activate running window, process list
+│       ├── placement.rs        # top-centre / bottom-centre positioning, DPI aware
+│       ├── assets.rs           # nortch:// protocol: icons, album art, wallpaper (+ its fit mode)
+│       ├── config.rs           # config.json schema + defaults
+│       └── win.rs              # registry helper
+├── dock/MacOSDock.tsx          # reference: original dock magnification component
+└── resources/…/component.tsx   # reference: original Dynamic Island component
 ```
 
 ## How the tricky parts work
 
-**Click-through:** this uses the same architecture as [andrealo20/crest](https://github.com/andrealo20/crest), re-implemented for this app. Tauri can only make a *whole* window ignore the mouse. So each page measures its visible shape every frame and sends that rect to Rust (`set_hit_rect`). A Rust thread polls the global cursor at about 60 Hz, using Win32 `GetCursorPos` so it never blocks the UI thread. It calls `set_ignore_cursor_events(false)` only while the cursor is over the shape. Everywhere else, including the gaps between dock icons, around the pill, and above the dock bar, clicks go straight to the desktop. A click-through WebView receives no mouse events, so Rust also sends `hit://hover` to drive the island's expand-on-hover.
+**Click-through:** this uses the same architecture as [andrealo20/crest](https://github.com/andrealo20/crest), re-implemented for this app. Tauri can only make a *whole* window ignore the mouse. So each page measures its visible shape every frame and sends that rect to Rust (`set_hit_rect`). A Rust thread polls the cursor at about 60 Hz with Win32 `GetCursorPos` and calls `set_ignore_cursor_events(false)` only while the cursor is over the shape. Clicks anywhere else go to the desktop or app below. A click-through WebView receives no mouse events, so Rust also sends `hit://hover` to drive the island's expand-on-hover.
 
-**Magnification:** this is the macOS cosine curve from `dock/MacOSDock.tsx`: `scale = 1 + (max−1)·(1+cos(π·d/R))/2` for icons within `R` of the cursor. The curve is measured against the *unscaled* layout, so the growing bar doesn't feed back into it. Each frame eases toward the target.
+**Now Playing:** this reads Windows' *System Media Transport Controls*, the same source as the volume flyout's media card. It works with any app that reports there. Album art is served to the page from memory, and the page picks its most characteristic colour to tint the waveform, progress bar and background. The position is extrapolated smoothly between updates.
 
-**Real frosted glass:** CSS `backdrop-filter` in a transparent WebView2 window can only blur the page's own pixels. It can't see your desktop. So Rust serves your actual wallpaper, and the page rebuilds the desktop exactly as Windows lays it out (fill, fit, stretch, center, tile or span, plus the colour around a "fit" image, all read from the registry). It blurs that image once, and each glass shape shows the slice that sits behind it on screen. The purple tint, sheen, grain and gold ring are layered on top. When another app window is behind the dock, the glass still shows the wallpaper, not that window.
+**Magnification:** this is the macOS cosine curve from `dock/MacOSDock.tsx`: `scale = 1 + (max−1)·(1+cos(π·d/R))/2`, measured against the unscaled layout so the growing bar doesn't feed back into it.
+
+**Frosted dock:** CSS `backdrop-filter` in a transparent WebView2 window can't see the desktop. So the page rebuilds your wallpaper exactly as Windows lays it out (fill, fit, stretch, center, tile or span, plus the background colour, all read from the registry). It blurs that image once and shows the slice that sits behind the dock. When an app window is behind the dock, the glass still shows the wallpaper, not that window.
 
 ## Licence notes
 
-`hit_test.rs` re-implements an approach used by crest (GPL-3.0). No crest code is copied. Icons are lucide (ISC), and the fonts are Inter and Cormorant Garamond (OFL).
+`hit_test.rs` re-implements an approach used by crest (GPL-3.0). No crest code is copied. Symbol icons are lucide (ISC), and the font is Inter (OFL). App icons shown in the dock are extracted at runtime from your own installed apps and are not shipped with Nortch.

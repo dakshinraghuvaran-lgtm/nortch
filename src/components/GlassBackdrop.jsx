@@ -10,7 +10,7 @@ import { DEMO_LAYOUT, demoWallpaper } from "../lib/demoWallpaper";
  * glass widgets on Windows usually do, we sample the *wallpaper*: Rust serves
  * the current wallpaper on `nortch://localhost/wallpaper`, we pre-blur it once
  * on a small canvas, and each glass shape shows the slice of it that sits
- * behind the shape on screen. A purple tint + gold lines go on top.
+ * behind the shape on screen — the dock's frosted bar and the light-mode island.
  */
 
 const WallpaperCtx = createContext(null);
@@ -72,7 +72,7 @@ async function blurToBlobUrl(src, { monitor, scale }, { fit, background }) {
   out.height = ch;
   const b = out.getContext("2d");
   const pad = 6;
-  b.filter = "blur(4px) saturate(135%)";
+  b.filter = "blur(5px) saturate(150%)";
   b.drawImage(sharp, -pad, -pad, cw + pad * 2, ch + pad * 2);
 
   const blob = await new Promise((r) => out.toBlob(r, "image/jpeg", 0.85));
@@ -167,20 +167,5 @@ export function GlassBackdrop() {
         willChange: "transform",
       }}
     />
-  );
-}
-
-/** The full glass stack: wallpaper slice → purple tint → sheen → grain → gold ring. */
-export function DivineGlass({ accent = true }) {
-  return (
-    <>
-      <GlassBackdrop />
-      <div className="pointer-events-none absolute inset-0 rounded-[inherit] bg-purple-900/40 backdrop-blur-2xl" />
-      <div className="pointer-events-none absolute inset-0 rounded-[inherit] bg-gradient-to-b from-fuchsia-500/10 via-transparent to-indigo-950/40" />
-      <div className="glass-sheen" />
-      <div className="glass-grain" />
-      <div className="gold-ring" />
-      {accent && <div className="gold-accent" />}
-    </>
   );
 }
