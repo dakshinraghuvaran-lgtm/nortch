@@ -16,8 +16,11 @@ pub struct NowPlaying {
     pub title: String,
     pub artist: String,
     pub album: String,
-    /// App that owns the session, e.g. "Spotify.exe" or "Chrome".
+    /// App that owns the session, e.g. "Spotify" or "Chrome" (for display).
     pub source: String,
+    /// Its AppUserModelID as Windows reports it, e.g. "Spotify.exe", "Chrome",
+    /// "308046B0AF4A39CB" (Firefox) or a Store app's id.
+    pub source_id: String,
     pub playing: bool,
     pub position_ms: f64,
     pub duration_ms: f64,
@@ -47,6 +50,48 @@ pub async fn media_control(action: String, position_ms: Option<f64>) -> Result<(
 
 pub fn spawn(app: tauri::AppHandle) {
     imp::spawn(app);
+}
+
+/// Brings up the app that's playing (clicking the song in the island).
+#[tauri::command]
+pub fn media_open_source(state: tauri::State<'_, MediaState>) -> Result<(), String> {
+    let id = state.current.lock().unwrap().as_ref().map(|n| n.source_id.clone()).ok_or("nothing is playing")?;
+    open_source(&id)
+}
+
+fn open_source(id: &str) -> Result<(), String> {
+    let lower = id.to_ascii_lowercase();
+    // Desktop apps report their exe; browsers report a short id.
+    let mut names: Vec<String> = Vec::new();
+    if lower.ends_with(".exe") {
+        names.push(lower.rsplit(['\\', '/']).next().unwrap_or(&lower).to_string());
+    }
+    let known = [
+        ("chrome", "chrome.exe"),
+        ("msedge", "msedge.exe"),
+        ("308046b0af4a39cb", "firefox.exe"),
+        ("firefox", "firefox.exe"),
+        ("brave", "brave.exe"),
+        ("opera", "opera.exe"),
+        ("vivaldi", "vivaldi.exe"),
+        ("spotify", "spotify.exe"),
+        ("vlc", "vlc.exe"),
+    ];
+    for (key, exe) in known {
+        if lower.contains(key) {
+            names.push(exe.into());
+        }
+    }
+    if crate::launcher::activate_window_of(&names) {
+        return Ok(());
+    }
+    // Store apps (Media Player, Apple Music, Spotify from the Store…): their id opens
+    // (or brings up) the app through the shell.
+    if lower.contains('!') || !lower.ends_with(".exe") {
+        crate::launcher::open(&format!(r"shell:AppsFolder\{id}"), None)
+    } else {
+        Err(format!("couldn't find the window of {id}"))
+    }
 }
 
 #[cfg(windows)]
@@ -101,6 +146,7 @@ mod imp {
             artist: props.Artist()?.to_string(),
             album: props.AlbumTitle()?.to_string(),
             source: pretty_source(&source),
+            source_id: source.clone(),
             playing: info.PlaybackStatus()? == Status::Playing,
             position_ms: ((pos - start).max(0)) as f64 / 10_000.0,
             duration_ms: ((end - start).max(0)) as f64 / 10_000.0,

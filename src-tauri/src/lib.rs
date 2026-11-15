@@ -792,6 +792,8 @@ pub fn run() {
             assets::wallpaper_info,
             media::media_now,
             media::media_control,
+            media::media_open_source,
+            launcher::quick_action,
             icons::dock_icons,
             apps::installed_apps,
             dock_menu,

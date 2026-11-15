@@ -142,7 +142,10 @@ fn system_action(app: &tauri::AppHandle, action: &str) {
 }
 
 #[cfg(windows)]
-fn activate_window_of(names: &[String]) -> bool {
+pub(crate) fn activate_window_of(names: &[String]) -> bool {
+    if names.is_empty() {
+        return false;
+    }
     let Some(w) = crate::win::app_windows().into_iter().find(|w| names.contains(&w.exe)) else { return false };
     if crate::win::activate(w.hwnd) {
         true
@@ -153,8 +156,40 @@ fn activate_window_of(names: &[String]) -> bool {
 }
 
 #[cfg(not(windows))]
-fn activate_window_of(_names: &[String]) -> bool {
+pub(crate) fn activate_window_of(_names: &[String]) -> bool {
     false
+}
+
+/// The island's Shortcuts panel.
+#[tauri::command]
+pub fn quick_action(name: String) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_D, VK_LWIN, VK_OEM_PERIOD, VK_SHIFT, VK_TAB};
+        const VK_S: u16 = 0x53;
+        const VK_V: u16 = 0x56;
+        match name.as_str() {
+            "screenshot" => crate::win::press_keys(&[VK_LWIN, VK_SHIFT, VK_S]),
+            "clipboard" => crate::win::press_keys(&[VK_LWIN, VK_V]),
+            "emoji" => crate::win::press_keys(&[VK_LWIN, VK_OEM_PERIOD]),
+            "desktop" => crate::win::press_keys(&[VK_LWIN, VK_D]),
+            "taskview" => crate::win::press_keys(&[VK_LWIN, VK_TAB]),
+            "lock" => unsafe {
+                windows_sys::Win32::System::Shutdown::LockWorkStation();
+            },
+            "settings" => return open("ms-settings:", None),
+            "explorer" => return open("explorer.exe", None),
+            "calculator" => return open("calculator:", None),
+            "notepad" => return open("notepad.exe", None),
+            _ => return Err(format!("unknown action {name}")),
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        Ok(())
+    }
 }
 
 /// Apps with an open window right now (front to back), one entry per app.

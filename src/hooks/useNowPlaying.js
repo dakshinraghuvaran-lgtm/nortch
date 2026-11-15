@@ -55,6 +55,7 @@ function useSystemMedia() {
     next: () => control("next"),
     previous: () => control("previous"),
     seek: (ms) => control("seek", { positionMs: ms }),
+    openSource: () => invoke("media_open_source"),
   };
 }
 
@@ -114,6 +115,7 @@ function useDemoMedia() {
       }
     },
     seek: (ms) => setPos(ms),
+    openSource: () => {},
   };
 }
 

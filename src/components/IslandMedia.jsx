@@ -23,8 +23,18 @@ export function MediaPanel({ media, accent, onHold }) {
   return (
     <div className="flex h-full flex-col px-[22px] pt-[18px]">
       <div className="flex items-center gap-3.5">
-        <Art url={media.artUrl} trackKey={trackKey(media)} size={60} radius={14} playing={media.playing} />
-        <div className="min-w-0 flex-1">
+        <button
+          onClick={media.openSource}
+          title={`Open ${media.source || "the app that's playing"}`}
+          className="shrink-0 rounded-[14px] transition-transform active:scale-95"
+        >
+          <Art url={media.artUrl} trackKey={trackKey(media)} size={60} radius={14} playing={media.playing} />
+        </button>
+        <button
+          onClick={media.openSource}
+          title={`Open ${media.source || "the app that's playing"}`}
+          className="min-w-0 flex-1 text-left"
+        >
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.div
               key={trackKey(media)}
@@ -39,7 +49,7 @@ export function MediaPanel({ media, accent, onHold }) {
               </Marquee>
             </motion.div>
           </AnimatePresence>
-        </div>
+        </button>
         <Waveform playing={media.playing} color={accent} height={22} bars={6} />
       </div>
 

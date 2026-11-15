@@ -15,5 +15,6 @@ export default defineConfig({
     target: "chrome120",
     outDir: "dist",
     emptyOutDir: true,
+    chunkSizeWarningLimit: 2000, // a local desktop app: one bundle is fine
   },
 });

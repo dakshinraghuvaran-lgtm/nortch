@@ -1,17 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import {
-  Cloud,
-  CloudDrizzle,
-  CloudFog,
-  CloudLightning,
-  CloudRain,
-  CloudSnow,
-  CloudSun,
-  MapPin,
-  Moon,
-  Sun,
-} from "lucide-react";
+import { MapPin } from "lucide-react";
+import { useWeather } from "../hooks/useWeather";
 import { GlassBackdrop } from "./GlassBackdrop";
 import { PlayPause } from "./IslandMedia";
 import { useHitArea, setHitPinned } from "../hooks/useHitArea";
@@ -199,46 +189,9 @@ function CalendarWidget() {
   );
 }
 
-const WEATHER = [
-  [[0], "Clear", Sun],
-  [[1, 2], "Partly Cloudy", CloudSun],
-  [[3], "Cloudy", Cloud],
-  [[45, 48], "Fog", CloudFog],
-  [[51, 53, 55, 56, 57], "Drizzle", CloudDrizzle],
-  [[61, 63, 65, 66, 67, 80, 81, 82], "Rain", CloudRain],
-  [[71, 73, 75, 77, 85, 86], "Snow", CloudSnow],
-  [[95, 96, 99], "Thunderstorm", CloudLightning],
-];
-
 function WeatherWidget({ config }) {
   const city = config.widgets?.city;
-  const f = !!config.widgets?.fahrenheit;
-  const [data, setData] = useState(null);
-  useEffect(() => {
-    if (!city) return;
-    let alive = true;
-    const load = async () => {
-      try {
-        const g = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(city)}`).then((r) => r.json());
-        const place = g.results?.[0];
-        if (!place) return alive && setData({ error: "City not found" });
-        const unit = f ? "&temperature_unit=fahrenheit" : "";
-        const w = await fetch(
-          `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1${unit}`
-        ).then((r) => r.json());
-        if (alive) setData({ place: place.name, ...w });
-      } catch {
-        if (alive) setData({ error: "Offline" });
-      }
-    };
-    load();
-    const id = setInterval(load, 20 * 60_000);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [city, f]);
-
+  const data = useWeather(city, !!config.widgets?.fahrenheit);
   const sky = "bg-gradient-to-b from-[#3d8bfd] to-[#6fb3ff] text-white";
   if (!city || data?.error) {
     return (
@@ -256,28 +209,25 @@ function WeatherWidget({ config }) {
       </div>
     );
   }
-  if (!data?.current) return <div className={`h-full ${sky}`} />;
-  const code = data.current.weather_code;
-  const [, label, Icon0] = WEATHER.find(([codes]) => codes.includes(code)) ?? WEATHER[2];
-  const Icon = code === 0 && !data.current.is_day ? Moon : Icon0;
-  const night = !data.current.is_day;
+  if (!data) return <div className={`h-full ${sky}`} />;
+  const { Icon } = data;
   return (
     <div
       className={`flex h-full flex-col justify-between p-4 text-white ${
-        night ? "bg-gradient-to-b from-[#0f1a3d] to-[#2b3a6b]" : "bg-gradient-to-b from-[#3d8bfd] to-[#6fb3ff]"
+        data.night ? "bg-gradient-to-b from-[#0f1a3d] to-[#2b3a6b]" : "bg-gradient-to-b from-[#3d8bfd] to-[#6fb3ff]"
       }`}
     >
       <div>
         <div className="flex items-center gap-1 text-[13px] font-semibold">
           {data.place} <MapPin size={11} />
         </div>
-        <div className="text-[40px] font-light leading-none">{Math.round(data.current.temperature_2m)}°</div>
+        <div className="text-[40px] font-light leading-none">{data.temp}°</div>
       </div>
       <div>
         <Icon size={18} />
-        <div className="mt-0.5 text-[12px] font-semibold">{label}</div>
+        <div className="mt-0.5 text-[12px] font-semibold">{data.label}</div>
         <div className="text-[11px] opacity-85">
-          H:{Math.round(data.daily.temperature_2m_max[0])}° L:{Math.round(data.daily.temperature_2m_min[0])}°
+          H:{data.high}° L:{data.low}°
         </div>
       </div>
     </div>

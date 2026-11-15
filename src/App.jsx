@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { MotionConfig } from "framer-motion";
 import Island from "./components/Island";
 import Dock from "./components/Dock";
 import Settings from "./components/Settings";
@@ -35,6 +36,7 @@ export default function App() {
     );
 
   return (
+    <MotionConfig reducedMotion="never">
     <WallpaperProvider>
       {(preview || (!isTauri && surface !== "settings")) && (
         <>
@@ -76,6 +78,7 @@ export default function App() {
         </Guard>
       )}
     </WallpaperProvider>
+    </MotionConfig>
   );
 }
 

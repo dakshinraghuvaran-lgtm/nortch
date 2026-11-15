@@ -126,13 +126,22 @@ export default function Dock({ config }) {
   const barRef = useRef(null);
   const hoveredRef = useRef(false);
   const expandedRef = useRef(false);
+  const fullRef = useRef({ w: 0, h: 0 });
+  // The zone that keeps the dock open is the *full* dock (not just the part that
+  // has animated in so far), plus a margin — so it never closes while you move
+  // along it to the far end.
   const { hovered, near, domHandlers } = useHitArea(() => {
     const el = barRef.current;
     if (!el) return null;
     const r = el.getBoundingClientRect();
-    if (!hoveredRef.current || !expandedRef.current) return r;
-    const extra = base * (maxScale - 1) + LABEL_ROOM;
-    return { x: r.left, y: r.top - extra, width: r.width, height: r.height + extra };
+    if (!expandedRef.current) return r;
+    const full = fullRef.current;
+    const m = 8;
+    const left = Math.min(r.left, window.innerWidth / 2 - full.w / 2) - m;
+    const right = Math.max(r.right, window.innerWidth / 2 + full.w / 2) + m;
+    const extra = hoveredRef.current ? base * (maxScale - 1) + LABEL_ROOM : 0;
+    const top = Math.min(r.top, window.innerHeight - BOTTOM_GAP - full.h) - extra;
+    return { x: left, y: top, width: right - left, height: r.bottom - top };
   });
   hoveredRef.current = hovered;
 
@@ -151,7 +160,7 @@ export default function Dock({ config }) {
     return () => window.removeEventListener("pointermove", onMove);
   }, []);
 
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => d.shrink !== true);
   const wantOpen = d.shrink === false || near || hovered || previewNear;
   useEffect(() => {
     if (wantOpen) {
@@ -189,8 +198,19 @@ export default function Dock({ config }) {
     return { centers, width: Math.max(0, x - gap) };
   }, [items, base, gap]);
 
+  fullRef.current = { w: layout.width + pad * 2, h: base + pad * 2 };
+
   const mouseX = useRef(null);
-  const anim = useRef({ scales: new Map(), presence: new Map(), zoom: PILL_ZOOM });
+  const anim = useRef({
+    scales: new Map(),
+    scaleVel: new Map(),
+    presence: new Map(),
+    presenceVel: new Map(),
+    zoomMap: new Map(),
+    zoomVel: new Map(),
+    zoom: d.shrink === true ? PILL_ZOOM : 1,
+    last: null,
+  });
   const [, setFrame] = useState(0);
   const raf = useRef(0);
   const settled = useRef(null);
@@ -209,25 +229,38 @@ export default function Dock({ config }) {
     [items, open, pillIds, layout, effectR, maxScale]
   );
 
+  // Spring physics (like the Mac dock): every icon's size, and the pill ⇄ dock
+  // morph, follow a slightly springy damped spring instead of a plain ease.
   const step = useCallback(() => {
     const a = anim.current;
     const mx = mouseX.current;
+    const now = performance.now();
+    const dt = Math.min(0.034, Math.max(0.001, (now - (a.last ?? now - 16)) / 1000));
+    a.last = now;
     let moving = false;
-    const ease = (cur, to, k) => {
-      const n = cur + (to - cur) * k;
-      if (Math.abs(to - n) < 0.002) return to;
-      moving = true;
-      return n;
+    const spring = (key, values, vels, to, stiffness, damping) => {
+      let x = values.get(key) ?? to;
+      let v = vels.get(key) ?? 0;
+      v += (stiffness * (to - x) - damping * v) * dt;
+      x += v * dt;
+      if (Math.abs(to - x) < 0.0008 && Math.abs(v) < 0.01) {
+        x = to;
+        v = 0;
+      } else moving = true;
+      values.set(key, x);
+      vels.set(key, v);
+      return x;
     };
     for (const t of targets(mx)) {
-      a.scales.set(t.id, ease(a.scales.get(t.id) ?? 1, t.scale, mx === null ? 0.16 : 0.26));
-      a.presence.set(t.id, ease(a.presence.get(t.id) ?? t.shown, t.shown, 0.2));
+      spring(t.id, a.scales, a.scaleVel, t.scale, mx === null ? 380 : 560, mx === null ? 34 : 38);
+      spring(t.id, a.presence, a.presenceVel, t.shown, 420, 38);
     }
-    a.zoom = ease(a.zoom, open ? 1 : PILL_ZOOM, 0.2);
+    a.zoom = spring("zoom", a.zoomMap, a.zoomVel, open ? 1 : PILL_ZOOM, 420, 38);
     setFrame((f) => (f + 1) & 0xffff);
     if (moving) raf.current = requestAnimationFrame(step);
     else {
       raf.current = 0;
+      a.last = null;
       settled.current?.();
     }
   }, [targets, open]);

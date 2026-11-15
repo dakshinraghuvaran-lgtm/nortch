@@ -115,10 +115,6 @@ button {
   animation: dock-shake 0.45s ease-in-out 1;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .wave-bar,
-  .dock-shake,
-  .dock-bounce {
-    animation: none;
-  }
-}
+/* Animations always run: they are the point of the app (Windows' "Animation
+   effects" setting would otherwise switch them off in the WebView). */
+

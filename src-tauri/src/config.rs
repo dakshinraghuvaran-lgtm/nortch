@@ -210,7 +210,7 @@ impl Default for DockConfig {
         Self {
             icon_size: 50.0,
             magnification: 1.75,
-            shrink: true,
+            shrink: false,
             collapsed_apps: 3,
             always_on_top: true,
             hide_taskbar: false,
@@ -269,7 +269,7 @@ fn app_library() -> DockApp {
     app("library", "App Library", "nortch:library", None, "library")
 }
 
-const CONFIG_VERSION: u32 = 4;
+const CONFIG_VERSION: u32 = 5;
 
 impl Config {
     /// One-time updates to an existing config.json when the defaults change.
@@ -310,6 +310,10 @@ impl Config {
             for lab in LABS {
                 self.set_lab(lab, false);
             }
+        }
+        if self.config_version < 5 {
+            // v5: the dock stays full size (shrinking to a pill is an option in Settings).
+            self.dock.shrink = false;
         }
         self.config_version = CONFIG_VERSION;
         true

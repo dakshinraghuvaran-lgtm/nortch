@@ -1,6 +1,5 @@
 //! Positions the windows: island at the top centre of the primary monitor,
-//! dock at the bottom centre of its work area (above the taskbar — set the
-//! taskbar to auto-hide for the full macOS look).
+//! dock at the bottom centre of the screen (where the taskbar is).
 
 use serde::Serialize;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewWindow};
@@ -76,16 +75,18 @@ fn place_island(w: &WebviewWindow) -> tauri::Result<()> {
 
 fn place_dock(app: &AppHandle, w: &WebviewWindow) -> tauri::Result<()> {
     let Some(mon) = monitor(w) else { return Ok(()) };
+    // The very bottom of the screen, where the taskbar sits (not above it): when the
+    // taskbar pops up it covers the dock until it hides again.
     let scale = mon.scale_factor();
-    let area = mon.work_area();
+    let (pos, size) = (*mon.position(), *mon.size());
     let (lw, lh) = dock_size(app);
-    let max_w = area.size.width as f64 / scale;
+    let max_w = size.width as f64 / scale;
     let lw = lw.min(max_w);
     w.set_size(LogicalSize::new(lw, lh))?;
     let pw = (lw * scale).round() as i32;
     let ph = (lh * scale).round() as i32;
-    let x = area.position.x + (area.size.width as i32 - pw) / 2;
-    let y = area.position.y + area.size.height as i32 - ph;
+    let x = pos.x + (size.width as i32 - pw) / 2;
+    let y = pos.y + size.height as i32 - ph;
     w.set_position(PhysicalPosition::new(x, y))
 }
 

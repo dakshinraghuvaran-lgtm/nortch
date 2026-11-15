@@ -1,6 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { BatteryCharging, BatteryLow, Bell, Clock3, Inbox, Music2, Pause, Play, RotateCcw, Timer, X } from "lucide-react";
+import {
+  BatteryCharging,
+  BatteryLow,
+  Bell,
+  Calculator,
+  Camera,
+  ClipboardList,
+  Clock3,
+  FolderOpen,
+  Inbox,
+  LayoutGrid,
+  Lock,
+  Monitor,
+  Music2,
+  NotebookPen,
+  Pause,
+  Play,
+  RotateCcw,
+  Settings as SettingsIcon,
+  Smile,
+  Timer,
+  X,
+  Zap,
+} from "lucide-react";
+import { useWeather } from "../hooks/useWeather";
 import { GlassBackdrop } from "./GlassBackdrop";
 import { CompactMedia, MediaPanel } from "./IslandMedia";
 import { DropZone, ShelfPanel, useFileDrop, useShelf } from "./IslandShelf";
@@ -40,17 +64,40 @@ const SIZE = {
   shelf: { width: 430, height: 222, borderRadius: 44 },
   timer: { width: 430, height: 222, borderRadius: 44 },
   clock: { width: 430, height: 222, borderRadius: 44 },
+  shortcuts: { width: 430, height: 222, borderRadius: 44 },
 };
 
 const ENTER_DELAY = 80;
-const LEAVE_DELAY = 380;
+/** The island closes this long after the pointer has fully left it. */
+const LEAVE_DELAY = 500;
+/** Around the open island, still counts as "on the island" (CSS px). */
+const KEEP_OPEN_MARGIN = 14;
+const TOP_GAP = 6; // pt-1.5
 /** Paused music stays as a Live Activity this long, then the island rests. */
 const PAUSED_LINGER = 6000;
 const ORANGE = "text-sys-orange dark:text-sys-orange-dark";
 
 export default function Island({ config, theme }) {
   const wrapRef = useRef(null);
-  const { hovered, dragNear, domHandlers } = useHitArea(() => wrapRef.current?.getBoundingClientRect());
+  const viewRef = useRef("idle");
+  // The zone that keeps the island open is where it *will* be, not just where it is
+  // mid-animation, plus a small margin — so it only closes once the pointer has
+  // really left it (and doesn't close while it's still growing under the pointer).
+  const { hovered, dragNear, domHandlers } = useHitArea(() => {
+    const r = wrapRef.current?.getBoundingClientRect();
+    if (!r) return null;
+    const target = SIZE[viewRef.current];
+    const open = OPEN_VIEWS.includes(viewRef.current);
+    const m = open ? KEEP_OPEN_MARGIN : 0;
+    const tw = target?.width ?? r.width;
+    const th = target?.height ?? r.height;
+    const tx = (window.innerWidth - tw) / 2;
+    const left = Math.min(r.left, tx) - m;
+    const top = Math.min(r.top, TOP_GAP) - (open ? Math.min(m, TOP_GAP) : 0);
+    const right = Math.max(r.right, tx + tw) + m;
+    const bottom = Math.max(r.bottom, TOP_GAP + th) + m;
+    return { x: left, y: top, width: right - left, height: bottom - top };
+  });
 
   const media = useNowPlaying();
   const artRgb = useArtColor(config.island?.adaptiveColor === false ? null : media?.artUrl);
@@ -109,7 +156,7 @@ export default function Island({ config, theme }) {
     return () => clearTimeout(t);
   }, [openState]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const panels = media ? ["media", "shelf", "timer", "clock"] : ["shelf", "timer", "clock"];
+  const panels = media ? ["media", "shelf", "timer", "clock", "shortcuts"] : ["shelf", "timer", "clock", "shortcuts"];
   const shownPanel = panels.includes(panel) ? panel : panels[0];
 
   let view;
@@ -120,7 +167,8 @@ export default function Island({ config, theme }) {
   else if (timer.active) view = "compactTimer";
   else view = shelf.files.length ? "idleShelf" : "idle";
   const showBubble = view === "compactMedia" && timer.active;
-  const isExpanded = ["media", "shelf", "timer", "clock"].includes(view);
+  const isExpanded = OPEN_VIEWS.includes(view);
+  viewRef.current = view;
 
   const lastWheel = useRef(0);
   const onWheel = (e) => {
@@ -163,6 +211,7 @@ export default function Island({ config, theme }) {
               {view === "media" && <MediaPanel media={media} accent={accent} onHold={setHold} />}
               {view === "timer" && <TimerPanel timer={timer} />}
               {view === "clock" && <ClockPanel config={config} />}
+              {view === "shortcuts" && <ShortcutsPanel />}
               {view === "alert" && alert.kind === "timer" && (
                 <TimerAlert
                   onRepeat={() => {
@@ -407,6 +456,7 @@ function TimerPanel({ timer }) {
 function ClockPanel({ config }) {
   const now = useClock();
   const secs = now.getSeconds();
+  const weather = useWeather(config.widgets?.city, !!config.widgets?.fahrenheit);
   return (
     <div className="flex h-[178px] items-center justify-between px-7">
       <div>
@@ -425,12 +475,61 @@ function ClockPanel({ config }) {
           />
         </div>
       </div>
-      <div className="flex h-[78px] w-[72px] flex-col items-center justify-center rounded-[18px] bg-black/[0.05] dark:bg-white/[0.1]">
-        <span className="text-[11px] font-bold uppercase tracking-wide text-[#ff3b30] dark:text-[#ff453a]">
-          {now.toLocaleDateString(undefined, { weekday: "short" })}
-        </span>
-        <span className="text-[34px] font-medium leading-none tabular-nums">{now.getDate()}</span>
+      <div className="flex flex-col items-center gap-2">
+        <div className="flex h-[78px] w-[72px] flex-col items-center justify-center rounded-[18px] bg-black/[0.05] dark:bg-white/[0.1]">
+          <span className="text-[11px] font-bold uppercase tracking-wide text-[#ff3b30] dark:text-[#ff453a]">
+            {now.toLocaleDateString(undefined, { weekday: "short" })}
+          </span>
+          <span className="text-[34px] font-medium leading-none tabular-nums">{now.getDate()}</span>
+        </div>
+        {weather && !weather.error && (
+          <div className="flex items-center gap-1 text-[13px] font-semibold" title={`${weather.place} · ${weather.label}`}>
+            <weather.Icon size={15} className="text-sys-blue dark:text-sys-blue-dark" />
+            {weather.temp}°
+          </div>
+        )}
       </div>
+    </div>
+  );
+}
+
+/** Quick actions (like Control Center): one click away from the island. */
+const SHORTCUTS = [
+  { id: "screenshot", label: "Screenshot", Icon: Camera, tint: "#ff375f" },
+  { id: "clipboard", label: "Clipboard", Icon: ClipboardList, tint: "#ff9f0a" },
+  { id: "emoji", label: "Emoji", Icon: Smile, tint: "#ffd60a" },
+  { id: "lock", label: "Lock", Icon: Lock, tint: "#8e8e93" },
+  { id: "desktop", label: "Desktop", Icon: Monitor, tint: "#0a84ff" },
+  { id: "taskview", label: "Task View", Icon: LayoutGrid, tint: "#5e5ce6" },
+  { id: "explorer", label: "Files", Icon: FolderOpen, tint: "#64d2ff" },
+  { id: "calculator", label: "Calculator", Icon: Calculator, tint: "#30d158" },
+  { id: "notepad", label: "Notepad", Icon: NotebookPen, tint: "#bf5af2" },
+  { id: "settings", label: "Settings", Icon: SettingsIcon, tint: "#636366" },
+];
+
+function ShortcutsPanel() {
+  return (
+    <div className="grid h-[178px] grid-cols-5 content-center gap-x-2 gap-y-3 px-5">
+      {SHORTCUTS.map(({ id, label, Icon, tint }, i) => (
+        <motion.button
+          key={id}
+          onClick={() => invoke("quick_action", { name: id })}
+          initial={{ opacity: 0, scale: 0.6, y: 8 }}
+          animate={{ opacity: 1, scale: 1, y: 0, transition: { ...SPRING, delay: i * 0.02 } }}
+          whileHover={{ scale: 1.08 }}
+          whileTap={{ scale: 0.88 }}
+          className="flex flex-col items-center gap-1"
+          title={label}
+        >
+          <span
+            className="grid h-11 w-11 place-items-center rounded-full text-white shadow-[0_3px_10px_-3px_rgb(0_0_0/0.4)]"
+            style={{ background: tint }}
+          >
+            <Icon size={19} strokeWidth={2.2} />
+          </span>
+          <span className="text-[10.5px] font-medium text-black/65 dark:text-white/70">{label}</span>
+        </motion.button>
+      ))}
     </div>
   );
 }
@@ -465,7 +564,10 @@ function TimerAlert({ onRepeat, onDismiss }) {
 
 /* ---------------- pieces ---------------- */
 
+const OPEN_VIEWS = ["media", "shelf", "timer", "clock", "shortcuts"];
+
 const PANEL_META = {
+  shortcuts: { Icon: Zap, label: "Shortcuts" },
   media: { Icon: Music2, label: "Music" },
   shelf: { Icon: Inbox, label: "Shelf" },
   timer: { Icon: Timer, label: "Timer" },
