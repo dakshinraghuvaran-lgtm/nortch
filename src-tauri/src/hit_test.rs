@@ -88,6 +88,7 @@ struct Tracked {
     hwnd: isize,
     last_ignore: Option<bool>,
     last_inside: Option<bool>,
+    heartbeat: u32,
 }
 
 /// Cursor relative to the window, in CSS px.
@@ -133,6 +134,7 @@ pub fn spawn(app: AppHandle, windows: Vec<WebviewWindow>) {
                 window,
                 last_ignore: Some(true),
                 last_inside: None,
+                heartbeat: 0,
             })
         })
         .collect();
@@ -159,7 +161,10 @@ pub fn spawn(app: AppHandle, windows: Vec<WebviewWindow>) {
                     let _ = t.window.set_ignore_cursor_events(ignore);
                     t.last_ignore = Some(ignore);
                 }
-                if t.last_inside != Some(inside) {
+                // On change, and again about once a second, so a page can never stay
+                // stuck on a stale hover (e.g. after it reloads, or if an event is lost).
+                t.heartbeat = t.heartbeat.wrapping_add(1);
+                if t.last_inside != Some(inside) || t.heartbeat % 40 == 0 {
                     let _ = app.emit_to(t.label.as_str(), "hit://hover", inside);
                     t.last_inside = Some(inside);
                 }

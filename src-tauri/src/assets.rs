@@ -2,8 +2,9 @@
 //!
 //! * `/wallpaper`  – the image used for the frosted glass (config override, else
 //!   the current Windows wallpaper)
-//! * `/icon/<n>`   – dock entry `n`'s icon (extracted from Windows, or the user's image file)
+//! * `/icon/<id>`  – a dock entry's icon (extracted from Windows, or the user's image file)
 //! * `/media/art`  – album art of what's playing (media.rs)
+//! * `/appicon/<id>` – icon of an installed app, for the settings window (apps.rs)
 //!
 //! Nothing else is ever served.
 
@@ -11,14 +12,25 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use tauri::http::{Request, Response, StatusCode};
-use tauri::{Manager, Runtime, UriSchemeContext};
+use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 
 use crate::config::ConfigState;
 use crate::icons::IconCache;
 use crate::launcher::expand_env;
 use crate::media::MediaState;
 
-pub fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, req: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
+/// Async protocol handler: app icons for the settings list are made on a worker
+/// thread; everything else is answered right away.
+pub fn handle_async<R: Runtime>(ctx: UriSchemeContext<'_, R>, req: Request<Vec<u8>>, responder: UriSchemeResponder) {
+    if let Some(id) = req.uri().path().strip_prefix("/appicon/") {
+        let id = crate::apps::percent_decode(id);
+        ctx.app_handle().state::<crate::apps::IconWorker>().request(id, responder);
+        return;
+    }
+    responder.respond(handle(ctx, req));
+}
+
+fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, req: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
     let app = ctx.app_handle();
     let config = app.state::<ConfigState>().get();
     let path = req.uri().path();
@@ -30,14 +42,18 @@ pub fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, req: Request<Vec<u8>>) -
             .map(|p| PathBuf::from(expand_env(p)))
             .filter(|p| p.is_file())
             .or_else(wallpaper_path)
-    } else if let Some(n) = path.strip_prefix("/icon/") {
-        let i = n.parse::<usize>().ok();
+    } else if let Some(id) = path.strip_prefix("/icon/") {
+        let id = crate::apps::percent_decode(id);
         // Extracted system icon (icons.rs) …
-        if let Some(png) = i.and_then(|i| app.state::<IconCache>().map.lock().unwrap().get(&i).cloned()) {
+        if let Some(png) = app.state::<IconCache>().map.lock().unwrap().get(&id).cloned() {
             return ok("image/png", png);
         }
         // … or the user's own image file.
-        i.and_then(|i| config.dock.apps.get(i))
+        config
+            .dock
+            .apps
+            .iter()
+            .find(|a| a.id == id)
             .map(|a| PathBuf::from(expand_env(&a.icon)))
             .filter(|p| p.is_file())
     } else if path == "/media/art" {

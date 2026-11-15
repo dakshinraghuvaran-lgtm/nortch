@@ -1,6 +1,7 @@
 import { useState } from "react";
 import Island from "./components/Island";
 import Dock from "./components/Dock";
+import Settings from "./components/Settings";
 import { WallpaperProvider } from "./components/GlassBackdrop";
 import { useConfig } from "./lib/config";
 import { DEMO_LAYOUT, demoWallpaper } from "./lib/demoWallpaper";
@@ -8,9 +9,10 @@ import { surfaceLabel } from "./lib/tauri";
 import { useTheme } from "./hooks/useTheme";
 
 /*
- * One bundle, two transparent windows. Rust creates the windows labelled
- * "island" and "dock" (tauri.conf.json); each renders only its surface.
- * In a normal browser (`npm run dev`) both render over a demo wallpaper.
+ * One bundle, three windows: the transparent "island" and "dock" surfaces
+ * (tauri.conf.json) and the "settings" window (opened from Rust). Each renders
+ * only its own part. In a normal browser (`npm run dev`) the island and dock
+ * render over a demo wallpaper; add ?surface=settings for the settings window.
  */
 export default function App() {
   const surface = surfaceLabel();
@@ -20,6 +22,8 @@ export default function App() {
     () => new URLSearchParams(location.search).get("theme") ?? "system"
   );
   const theme = useTheme(preview ? previewTheme : config.theme);
+
+  if (surface === "settings") return <Settings theme={theme} />;
 
   return (
     <WallpaperProvider>

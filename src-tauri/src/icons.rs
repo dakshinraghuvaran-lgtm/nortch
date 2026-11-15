@@ -1,7 +1,7 @@
 //! Real app icons for the dock, extracted from Windows at 256 px
 //! (`IShellItemImageFactory`) — Chrome gets Chrome's icon, Downloads the
 //! Downloads folder icon, Store apps their tile icon — then encoded as PNG and
-//! served at `nortch://localhost/icon/<n>`.
+//! served at `nortch://localhost/icon/<entry id>`.
 //!
 //! Where the icon comes from, per dock entry:
 //! 1. `iconSource` (one or more shell parsing names separated by `|`), else
@@ -19,29 +19,30 @@ use crate::config::{ConfigState, DockApp};
 
 #[derive(Default)]
 pub struct IconCache {
-    pub map: Mutex<HashMap<usize, Vec<u8>>>,
+    /// Dock entry id → PNG.
+    pub map: Mutex<HashMap<String, Vec<u8>>>,
 }
 
 /// Extracts (or re-extracts) every dock icon; returns which entries have one.
 #[tauri::command]
 pub async fn dock_icons(config: State<'_, ConfigState>, cache: State<'_, IconCache>) -> Result<Vec<bool>, String> {
     let apps = config.get().dock.apps;
-    let n = apps.len();
+    let ids: Vec<String> = apps.iter().map(|a| a.id.clone()).collect();
     let found = tauri::async_runtime::spawn_blocking(move || imp::extract_all(&apps))
         .await
         .map_err(|e| e.to_string())?;
     let mut map = cache.map.lock().unwrap();
     map.clear();
-    let mut has = vec![false; n];
+    let mut has = vec![false; ids.len()];
     for (i, png) in found {
         has[i] = true;
-        map.insert(i, png);
+        map.insert(ids[i].clone(), png);
     }
     Ok(has)
 }
 
 #[cfg(windows)]
-mod imp {
+pub(crate) mod imp {
     use super::DockApp;
     use crate::launcher::expand_env;
     use crate::win::{reg_string, Root};
@@ -65,7 +66,7 @@ mod imp {
             .iter()
             .enumerate()
             .filter(|(_, a)| a.kind.as_deref() != Some("separator") && a.icon.trim().eq_ignore_ascii_case("auto"))
-            .filter_map(|(i, a)| candidates(a).into_iter().find_map(|c| extract(&c)).map(|png| (i, png)))
+            .filter_map(|(i, a)| candidates(a).into_iter().find_map(|c| extract(&c, 256)).map(|png| (i, png)))
             .collect();
         unsafe { CoUninitialize() };
         out
@@ -138,12 +139,14 @@ mod imp {
         Path::new(&exe).exists().then_some(exe)
     }
 
-    fn extract(parsing_name: &str) -> Option<Vec<u8>> {
+    /// The icon of a shell item (path, `shell:` folder, `shell:AppsFolder\<id>`) as PNG.
+    /// The calling thread must have COM initialised.
+    pub fn extract(parsing_name: &str, size: i32) -> Option<Vec<u8>> {
         unsafe {
             let factory: IShellItemImageFactory =
                 SHCreateItemFromParsingName(&HSTRING::from(parsing_name), None).ok()?;
             let hbm = factory
-                .GetImage(SIZE { cx: 256, cy: 256 }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)
+                .GetImage(SIZE { cx: size, cy: size }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)
                 .ok()?;
             let obj = HGDIOBJ(hbm.0);
             let mut bm = BITMAP::default();
@@ -204,9 +207,12 @@ mod imp {
 }
 
 #[cfg(not(windows))]
-mod imp {
+pub(crate) mod imp {
     use super::DockApp;
     pub fn extract_all(_apps: &[DockApp]) -> Vec<(usize, Vec<u8>)> {
         Vec::new()
+    }
+    pub fn extract(_parsing_name: &str, _size: i32) -> Option<Vec<u8>> {
+        None
     }
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke, isTauri, listenHere } from "../lib/tauri";
 
+
 /**
  * Click-through, crest-style.
  *
@@ -49,14 +50,15 @@ export function useHitArea(measure) {
     return () => cancelAnimationFrame(raf);
   }, []);
 
+  // Rust is the source of truth for "pointer arrived" (a click-through window
+  // gets no DOM events). Leaving is taken from either side, whichever is first,
+  // so the surface can never stay stuck open.
   useEffect(() => listenHere("hit://hover", (inside) => setHovered(!!inside)), []);
 
-  const domHandlers = isTauri
-    ? {}
-    : {
-        onPointerEnter: () => setHovered(true),
-        onPointerLeave: () => setHovered(false),
-      };
+  const domHandlers = {
+    onPointerEnter: () => setHovered(true),
+    onPointerLeave: () => setHovered(false),
+  };
 
   return { hovered, domHandlers };
 }

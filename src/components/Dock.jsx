@@ -52,13 +52,14 @@ export default function Dock({ config }) {
   const [icons, setIcons] = useState([]); // index → url | null
   useEffect(() => {
     let alive = true;
-    const fileIcons = items.map((a, i) => (isFile(a.icon) ? assetUrl(`/icon/${i}`) : null));
+    const url = (a, v) => assetUrl(`/icon/${encodeURIComponent(a.id)}${v ? `?v=${v}` : ""}`);
+    const fileIcons = items.map((a) => (isFile(a.icon) ? url(a) : null));
     setIcons(fileIcons);
     if (!isTauri) return;
     invoke("dock_icons", {}, []).then((has) => {
       if (!alive || !has) return;
       const v = Date.now();
-      setIcons(items.map((a, i) => fileIcons[i] ?? (has[i] ? assetUrl(`/icon/${i}?v=${v}`) : null)));
+      setIcons(items.map((a, i) => fileIcons[i] ?? (has[i] ? url(a, v) : null)));
     });
     return () => {
       alive = false;
@@ -141,6 +142,7 @@ export default function Dock({ config }) {
 
   const [running, setRunning] = useState(() => new Set());
   const [bouncing, setBouncing] = useState(() => new Set());
+  const [failed, setFailed] = useState(() => new Set());
 
   useEffect(() => {
     if (!isTauri) return;
@@ -154,28 +156,37 @@ export default function Dock({ config }) {
   const isRunning = (app) =>
     !!app.process && app.process.split("|").some((p) => running.has(p.trim().toLowerCase()));
 
-  const bounce = (id) => {
-    setBouncing((s) => new Set(s).add(id));
+  const flash = (setter, id, ms) => {
+    setter((s) => new Set(s).add(id));
     setTimeout(
       () =>
-        setBouncing((s) => {
+        setter((s) => {
           const n = new Set(s);
           n.delete(id);
           return n;
         }),
-      1100
+      ms
     );
   };
 
   const onClick = async (app) => {
-    if (!isTauri) return bounce(app.id);
+    if (!isTauri) return flash(setBouncing, app.id, 1100);
     const what = await invoke("launch_app", {
       target: app.target ?? "",
       args: app.args ?? null,
       fallback: app.fallback ?? null,
       process: app.process ?? null,
     });
-    if (what === "launched") bounce(app.id);
+    if (what === "launched") flash(setBouncing, app.id, 1100);
+    else if (!what) flash(setFailed, app.id, 600); // couldn't open: shake (details in nortch.log)
+  };
+
+  // Right-click: Open / Move / Remove from Dock / Dock Settings… (native menu from Rust).
+  const onContextMenu = (e, index) => {
+    e.preventDefault();
+    mouseX.current = null;
+    kick();
+    invoke("dock_menu", { index });
   };
 
   /* ---------- render ---------- */
@@ -217,7 +228,12 @@ export default function Dock({ config }) {
           {items.map((app, i) => {
             if (app.kind === "separator") {
               return (
-                <div key={app.id ?? `sep-${i}`} className="flex shrink-0 justify-center" style={{ width: SEP_WIDTH, height: base }}>
+                <div
+                  key={app.id ?? `sep-${i}`}
+                  onContextMenu={(e) => onContextMenu(e, i)}
+                  className="flex shrink-0 justify-center"
+                  style={{ width: SEP_WIDTH, height: base }}
+                >
                   <div className="my-[12%] w-px bg-black/20 dark:bg-white/25" />
                 </div>
               );
@@ -243,8 +259,9 @@ export default function Dock({ config }) {
                 <button
                   aria-label={app.name}
                   onClick={() => onClick(app)}
+                  onContextMenu={(e) => onContextMenu(e, i)}
                   className={`block h-full w-full outline-none transition-[filter] duration-100 active:brightness-[0.6] ${
-                    bouncing.has(app.id) ? "dock-bounce" : ""
+                    bouncing.has(app.id) ? "dock-bounce" : failed.has(app.id) ? "dock-shake" : ""
                   }`}
                 >
                   <MemoIcon src={icons[i]} symbol={app.symbol ?? (isFile(app.icon) || app.icon === "auto" ? "app" : app.icon)} />

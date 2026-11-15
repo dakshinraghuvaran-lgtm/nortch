@@ -90,8 +90,18 @@ button {
   animation: dock-bounce 1.1s 1;
 }
 
+@keyframes dock-shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-7%); }
+  40%, 80% { transform: translateX(7%); }
+}
+.dock-shake {
+  animation: dock-shake 0.45s ease-in-out 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .wave-bar,
+  .dock-shake,
   .dock-bounce {
     animation: none;
   }

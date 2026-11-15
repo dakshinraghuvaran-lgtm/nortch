@@ -42,8 +42,29 @@ export const SYMBOLS = {
   app: { Icon: AppWindow, bg: ["#a2a2a7", "#636366"] },
 };
 
+/** Windows 11-style Start button: four soft-blue panes. */
+function StartGlyph() {
+  return (
+    <div className="grid h-full w-full place-items-center">
+      <svg viewBox="0 0 48 48" className="h-[70%] w-[70%] drop-shadow-[0_3px_5px_rgb(0_0_0/0.28)]">
+        <defs>
+          <linearGradient id="win-pane" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#5fd0ff" />
+            <stop offset="1" stopColor="#0078d4" />
+          </linearGradient>
+        </defs>
+        <rect x="2" y="2" width="21" height="21" rx="2.5" fill="url(#win-pane)" />
+        <rect x="25" y="2" width="21" height="21" rx="2.5" fill="url(#win-pane)" />
+        <rect x="2" y="25" width="21" height="21" rx="2.5" fill="url(#win-pane)" />
+        <rect x="25" y="25" width="21" height="21" rx="2.5" fill="url(#win-pane)" />
+      </svg>
+    </div>
+  );
+}
+
 /** `src` = a real icon (extracted from Windows or the user's file); otherwise a symbol tile. */
 export default function DockIcon({ src, symbol }) {
+  if (!src && symbol === "windows") return <StartGlyph />;
   if (src) {
     return (
       <img

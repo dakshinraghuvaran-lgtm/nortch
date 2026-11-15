@@ -1,37 +1,45 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, FastForward, Pause, Play, Rewind, RotateCcw, Timer, X } from "lucide-react";
+import { Bell, Clock3, Music2, Pause, Play, RotateCcw, Timer, X } from "lucide-react";
 import { GlassBackdrop } from "./GlassBackdrop";
+import { CompactMedia, MediaPanel } from "./IslandMedia";
 import { useHitArea } from "../hooks/useHitArea";
 import { useClock } from "../hooks/useClock";
-import { mmss, useNowPlaying } from "../hooks/useNowPlaying";
-import { accentFor, tintFor, useArtColor } from "../hooks/useArtColor";
+import { useNowPlaying } from "../hooks/useNowPlaying";
+import { tintFor, accentFor, useArtColor } from "../hooks/useArtColor";
 import { TIMER_PRESETS, clock, useTimer } from "../hooks/useTimer";
 
 /*
  * Dynamic Island, the way iPhone does it:
- *   idle      small pill (shows the time — a desktop has no camera to hide)
- *   compact   album art + waveform, or timer icon + countdown
- *             (both at once → the timer splits off into its own bubble)
- *   expanded  on hover: Now Playing / Timer / Clock (scroll or the dots to switch)
+ *
+ *   idle      small pill (just the time — a desktop has no camera to hide)
+ *   activity  grows sideways only while something is happening:
+ *             music playing → art + waveform, timer running → countdown
+ *             (both → the timer splits off into its own bubble)
+ *   hover     opens into the full bar: Music / Timer / Clock
  *   alert     timer done
- * Black in dark mode, frosted white in light mode; tinted by the album art.
+ *
+ * Music that's paused stops counting as activity after a few seconds, so the
+ * island goes back to its small resting size — it doesn't sit stretched forever.
  */
 
-const SPRING = { type: "spring", stiffness: 420, damping: 34, mass: 0.9 };
+const SPRING = { type: "spring", stiffness: 400, damping: 33, mass: 0.9 };
 
 const SIZE = {
-  idle: { width: 150, height: 34, borderRadius: 17 },
-  compactMedia: { width: 290, height: 34, borderRadius: 17 },
-  compactTimer: { width: 240, height: 34, borderRadius: 17 },
-  alert: { width: 380, height: 78, borderRadius: 39 },
-  media: { width: 420, height: 196, borderRadius: 42 },
-  timer: { width: 420, height: 112, borderRadius: 42 },
-  clock: { width: 420, height: 112, borderRadius: 42 },
+  idle: { width: 128, height: 32, borderRadius: 16 },
+  compactMedia: { width: 272, height: 32, borderRadius: 16 },
+  compactTimer: { width: 220, height: 32, borderRadius: 16 },
+  alert: { width: 372, height: 76, borderRadius: 38 },
+  // All panels share one size, so switching never moves the edge out from under the pointer.
+  media: { width: 430, height: 222, borderRadius: 44 },
+  timer: { width: 430, height: 222, borderRadius: 44 },
+  clock: { width: 430, height: 222, borderRadius: 44 },
 };
 
-const ENTER_DELAY = 70;
-const LEAVE_DELAY = 360;
+const ENTER_DELAY = 80;
+const LEAVE_DELAY = 380;
+/** Paused music stays as a Live Activity this long, then the island rests. */
+const PAUSED_LINGER = 6000;
 const ORANGE = "text-sys-orange dark:text-sys-orange-dark";
 
 export default function Island({ config, theme }) {
@@ -41,6 +49,7 @@ export default function Island({ config, theme }) {
   const media = useNowPlaying();
   const artRgb = useArtColor(config.island?.adaptiveColor === false ? null : media?.artUrl);
   const accent = accentFor(artRgb, theme);
+  const musicActive = useMusicActivity(media);
 
   const [alert, setAlert] = useState(false);
   const chime = config.island?.chime !== false;
@@ -55,19 +64,34 @@ export default function Island({ config, theme }) {
     return () => clearTimeout(t);
   }, [alert]);
 
-  // Hover (debounced) → expanded. Which panel opens depends on what you hovered.
+  // Hover (debounced) → expanded. Which panel opens depends on what's going on.
   const [expanded, setExpanded] = useState(false);
+  const [hold, setHold] = useState(false); // dragging the progress bar
   const [panel, setPanel] = useState("clock");
   const hoverTarget = useRef("pill");
+  const openState = hovered || hold;
   useEffect(() => {
-    const t = setTimeout(() => {
-      if (hovered && !expanded) {
-        setPanel(hoverTarget.current === "bubble" || (!media && timer.active) ? "timer" : media ? "media" : "clock");
-      }
-      setExpanded(hovered);
-    }, hovered ? ENTER_DELAY : LEAVE_DELAY);
+    const t = setTimeout(
+      () => {
+        if (openState && !expanded) {
+          setPanel(
+            hoverTarget.current === "bubble"
+              ? "timer"
+              : musicActive
+                ? "media"
+                : timer.active
+                  ? "timer"
+                  : media
+                    ? "media"
+                    : "clock"
+          );
+        }
+        setExpanded(openState);
+      },
+      openState ? ENTER_DELAY : LEAVE_DELAY
+    );
     return () => clearTimeout(t);
-  }, [hovered]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [openState]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const panels = media ? ["media", "timer", "clock"] : ["timer", "clock"];
   const shownPanel = panels.includes(panel) ? panel : panels[0];
@@ -75,17 +99,21 @@ export default function Island({ config, theme }) {
   let view;
   if (alert) view = "alert";
   else if (expanded) view = shownPanel;
-  else if (media) view = "compactMedia";
+  else if (musicActive) view = "compactMedia";
   else if (timer.active) view = "compactTimer";
   else view = "idle";
-  const showBubble = !expanded && !alert && !!media && timer.active;
-  const isExpanded = ["media", "timer", "clock"].includes(view);
+  const showBubble = view === "compactMedia" && timer.active;
+  const isExpanded = view === "media" || view === "timer" || view === "clock";
 
+  const lastWheel = useRef(0);
   const onWheel = (e) => {
-    if (!isExpanded || Math.abs(e.deltaY) < 4) return;
+    if (!isExpanded) return;
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    const now = Date.now();
+    if (Math.abs(d) < 8 || now - lastWheel.current < 350) return;
+    lastWheel.current = now;
     const i = panels.indexOf(shownPanel);
-    const n = (i + (e.deltaY > 0 ? 1 : -1) + panels.length) % panels.length;
-    setPanel(panels[n]);
+    setPanel(panels[(i + (d > 0 ? 1 : -1) + panels.length) % panels.length]);
   };
 
   return (
@@ -106,14 +134,14 @@ export default function Island({ config, theme }) {
             <motion.div
               key={view}
               className="absolute inset-0"
-              initial={{ opacity: 0, scale: 0.92, filter: "blur(4px)" }}
-              animate={{ opacity: 1, scale: 1, filter: "blur(0px)", transition: { ...SPRING, delay: 0.05 } }}
-              exit={{ opacity: 0, scale: 0.96, filter: "blur(6px)", transition: { duration: 0.12 } }}
+              initial={{ opacity: 0, scale: 0.9, filter: "blur(6px)" }}
+              animate={{ opacity: 1, scale: 1, filter: "blur(0px)", transition: { ...SPRING, delay: 0.06 } }}
+              exit={{ opacity: 0, scale: 0.94, filter: "blur(8px)", transition: { duration: 0.14 } }}
             >
               {view === "idle" && <Idle config={config} />}
               {view === "compactMedia" && <CompactMedia media={media} accent={accent} />}
               {view === "compactTimer" && <CompactTimer timer={timer} />}
-              {view === "media" && <MediaPanel media={media} accent={accent} />}
+              {view === "media" && <MediaPanel media={media} accent={accent} onHold={setHold} />}
               {view === "timer" && <TimerPanel timer={timer} />}
               {view === "clock" && <ClockPanel config={config} />}
               {view === "alert" && (
@@ -128,31 +156,52 @@ export default function Island({ config, theme }) {
             </motion.div>
           </AnimatePresence>
 
-          {isExpanded && panels.length > 1 && (
-            <PageDots panels={panels} current={shownPanel} onPick={setPanel} />
-          )}
+          <AnimatePresence>
+            {isExpanded && panels.length > 1 && (
+              <PanelSwitcher panels={panels} current={shownPanel} onPick={setPanel} />
+            )}
+          </AnimatePresence>
         </motion.div>
 
         <AnimatePresence>
           {showBubble && (
             <motion.div
               key="bubble"
-              initial={{ opacity: 0, scale: 0.4, x: -24 }}
+              initial={{ opacity: 0, scale: 0.3, x: -30 }}
               animate={{ opacity: 1, scale: 1, x: 0 }}
-              exit={{ opacity: 0, scale: 0.4, x: -24 }}
+              exit={{ opacity: 0, scale: 0.3, x: -30 }}
               transition={SPRING}
               onPointerEnter={() => (hoverTarget.current = "bubble")}
-              className="relative grid h-[34px] w-[34px] place-items-center overflow-hidden rounded-full shadow-[0_8px_28px_-6px_rgb(0_0_0/0.35)]"
+              className="relative grid h-[32px] w-[32px] place-items-center overflow-hidden rounded-full shadow-[0_8px_28px_-6px_rgb(0_0_0/0.35)]"
             >
               <Surface theme={theme} />
-              <Ring size={24} stroke={2.6} progress={timer.progress} className={ORANGE} />
-              <Timer size={11} strokeWidth={2.6} className={`absolute ${ORANGE}`} />
+              <Ring size={22} stroke={2.6} progress={timer.progress} className={ORANGE} />
+              <Timer size={10} strokeWidth={2.8} className={`absolute ${ORANGE}`} />
             </motion.div>
           )}
         </AnimatePresence>
       </div>
     </div>
   );
+}
+
+/** True while music plays, and for a few seconds after it pauses. */
+function useMusicActivity(media) {
+  const playing = !!media?.playing;
+  const [active, setActive] = useState(playing);
+  useEffect(() => {
+    if (playing) {
+      setActive(true);
+      return;
+    }
+    if (!media) {
+      setActive(false);
+      return;
+    }
+    const t = setTimeout(() => setActive(false), PAUSED_LINGER);
+    return () => clearTimeout(t);
+  }, [playing, !!media]); // eslint-disable-line react-hooks/exhaustive-deps
+  return active && !!media;
 }
 
 /* ---------------- surfaces ---------------- */
@@ -174,7 +223,7 @@ function Surface({ theme, tint = null }) {
         className="pointer-events-none absolute inset-0 rounded-[inherit]"
         initial={false}
         animate={{ opacity: tint ? 1 : 0 }}
-        transition={{ duration: 0.5 }}
+        transition={{ duration: 0.6 }}
         style={{
           background: `radial-gradient(120% 140% at 0% 0%, ${tintFor(tint, theme === "dark" ? 0.42 : 0.28)} 0%, ${tintFor(
             tint,
@@ -192,18 +241,9 @@ function Idle({ config }) {
   const now = useClock();
   return (
     <div className="flex h-full items-center justify-center">
-      <span className="text-[13px] font-semibold tabular-nums tracking-tight opacity-85">
+      <span className="text-[12.5px] font-semibold tabular-nums tracking-tight opacity-85">
         {timeString(now, config.island?.use24h)}
       </span>
-    </div>
-  );
-}
-
-function CompactMedia({ media, accent }) {
-  return (
-    <div className="flex h-full items-center justify-between pl-[6px] pr-3">
-      <Art url={media.artUrl} size={22} radius={6} />
-      <Waveform playing={media.playing} color={accent} height={13} />
     </div>
   );
 }
@@ -211,107 +251,76 @@ function CompactMedia({ media, accent }) {
 function CompactTimer({ timer }) {
   return (
     <div className={`flex h-full items-center justify-between px-3 ${ORANGE}`}>
-      <Timer size={16} strokeWidth={2.4} />
-      <span className="text-[14px] font-semibold tabular-nums">{clock(timer.remaining)}</span>
+      <Timer size={15} strokeWidth={2.4} />
+      <span className="text-[13.5px] font-semibold tabular-nums">{clock(timer.remaining)}</span>
     </div>
   );
 }
 
-/* ---------------- expanded ---------------- */
-
-function MediaPanel({ media, accent }) {
-  const dur = media.durationMs;
-  const pct = dur > 0 ? (media.positionMs / dur) * 100 : 0;
-  const fill = accent ?? "currentColor";
-  return (
-    <div className="flex h-full flex-col px-[22px] pb-6 pt-[18px]">
-      <div className="flex items-center gap-3.5">
-        <Art url={media.artUrl} size={58} radius={14} />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[15px] font-semibold leading-tight">{media.title}</div>
-          <div className="mt-0.5 truncate text-[13px] text-black/55 dark:text-white/55">
-            {media.artist || media.album || media.source}
-          </div>
-        </div>
-        <Waveform playing={media.playing} color={accent} height={20} />
-      </div>
-
-      <div className="mt-4 flex items-center gap-2.5 text-[11px] font-medium tabular-nums text-black/45 dark:text-white/45">
-        <span className="w-9">{dur > 0 ? mmss(media.positionMs) : "--:--"}</span>
-        <div
-          className="group relative h-[5px] flex-1 rounded-full bg-black/10 dark:bg-white/20"
-          onClick={(e) => {
-            if (!media.canSeek || !dur) return;
-            const r = e.currentTarget.getBoundingClientRect();
-            media.seek(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * dur);
-          }}
-        >
-          <div
-            className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-200 ease-linear"
-            style={{ width: `${pct}%`, background: fill }}
-          />
-        </div>
-        <span className="w-9 text-right">{dur > 0 ? `-${mmss(dur - media.positionMs)}` : "--:--"}</span>
-      </div>
-
-      <div className="mt-2.5 flex items-center justify-center gap-11">
-        <IconButton onClick={media.previous} label="Previous">
-          <Rewind size={24} fill="currentColor" strokeWidth={0} />
-        </IconButton>
-        <IconButton onClick={media.toggle} label={media.playing ? "Pause" : "Play"}>
-          {media.playing ? (
-            <Pause size={30} fill="currentColor" strokeWidth={0} />
-          ) : (
-            <Play size={30} fill="currentColor" strokeWidth={0} />
-          )}
-        </IconButton>
-        <IconButton onClick={media.next} label="Next">
-          <FastForward size={24} fill="currentColor" strokeWidth={0} />
-        </IconButton>
-      </div>
-    </div>
-  );
-}
+/* ---------------- expanded panels ---------------- */
 
 function TimerPanel({ timer }) {
   if (!timer.active) {
     return (
-      <div className="flex h-full items-center justify-between px-6 pb-3">
+      <div className="flex h-[178px] flex-col px-6 pt-5">
         <div className={`flex items-center gap-2 ${ORANGE}`}>
-          <Timer size={20} strokeWidth={2.3} />
+          <Timer size={18} strokeWidth={2.4} />
           <span className="text-[15px] font-semibold">Timer</span>
+          <span className="ml-auto text-[12px] font-medium text-black/40 dark:text-white/40">Choose a length</span>
         </div>
-        <div className="flex gap-2">
+        <div className="mt-auto mb-2 flex justify-between">
           {TIMER_PRESETS.map((m) => (
-            <button
+            <motion.button
               key={m}
               onClick={() => timer.start(m)}
-              className="h-9 rounded-full bg-black/[0.06] px-3.5 text-[13px] font-semibold tabular-nums transition-colors hover:bg-black/[0.11] dark:bg-white/[0.13] dark:hover:bg-white/[0.2]"
+              whileHover={{ scale: 1.06 }}
+              whileTap={{ scale: 0.9 }}
+              transition={SPRING}
+              className="grid h-[76px] w-[76px] place-items-center rounded-full bg-black/[0.06] dark:bg-white/[0.11]"
             >
-              {m} min
-            </button>
+              <span className="leading-none">
+                <span className="block text-[24px] font-semibold tabular-nums">{m}</span>
+                <span className="block text-[11px] font-medium text-black/50 dark:text-white/50">min</span>
+              </span>
+            </motion.button>
           ))}
         </div>
       </div>
     );
   }
   return (
-    <div className="flex h-full items-center justify-between px-6 pb-3">
-      <div className="flex gap-2.5">
-        <CircleButton onClick={timer.toggle} label={timer.state === "running" ? "Pause" : "Resume"} tone="orange">
-          {timer.state === "running" ? (
-            <Pause size={19} fill="currentColor" strokeWidth={0} />
-          ) : (
-            <Play size={19} fill="currentColor" strokeWidth={0} className="ml-0.5" />
-          )}
-        </CircleButton>
-        <CircleButton onClick={timer.cancel} label="Cancel">
-          <X size={19} strokeWidth={2.6} />
-        </CircleButton>
+    <div className="flex h-[178px] items-center gap-6 px-6">
+      <div className={`relative grid shrink-0 place-items-center ${ORANGE}`}>
+        <Ring size={128} stroke={7} progress={timer.progress} />
+        <div className="absolute text-center">
+          <div className="text-[30px] font-light leading-none tabular-nums tracking-tight">{clock(timer.remaining)}</div>
+          <div className="mt-1 text-[11px] font-semibold uppercase tracking-wider opacity-80">
+            {timer.state === "paused" ? "Paused" : "Timer"}
+          </div>
+        </div>
       </div>
-      <div className={`text-right ${ORANGE}`}>
-        <div className="text-[13px] font-semibold">{timer.state === "paused" ? "Paused" : "Timer"}</div>
-        <div className="text-[40px] font-light leading-none tabular-nums tracking-tight">{clock(timer.remaining)}</div>
+      <div className="flex flex-1 flex-col gap-3">
+        <div className="text-[13px] text-black/55 dark:text-white/55">
+          {Math.round(timer.total / 60_000)} minute timer
+          {timer.state === "running" && (
+            <>
+              {" · ends "}
+              {new Date(Date.now() + timer.remaining).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+            </>
+          )}
+        </div>
+        <div className="flex gap-2.5">
+          <CircleButton onClick={timer.toggle} label={timer.state === "running" ? "Pause" : "Resume"} tone="orange">
+            {timer.state === "running" ? (
+              <Pause size={19} fill="currentColor" strokeWidth={0} />
+            ) : (
+              <Play size={19} fill="currentColor" strokeWidth={0} className="ml-0.5" />
+            )}
+          </CircleButton>
+          <CircleButton onClick={timer.cancel} label="Cancel">
+            <X size={19} strokeWidth={2.6} />
+          </CircleButton>
+        </div>
       </div>
     </div>
   );
@@ -319,21 +328,30 @@ function TimerPanel({ timer }) {
 
 function ClockPanel({ config }) {
   const now = useClock();
+  const secs = now.getSeconds();
   return (
-    <div className="flex h-full items-center justify-between px-6 pb-3">
+    <div className="flex h-[178px] items-center justify-between px-7">
       <div>
-        <div className="text-[40px] font-semibold leading-none tabular-nums tracking-tight">
+        <div className="text-[54px] font-semibold leading-none tabular-nums tracking-tight">
           {timeString(now, config.island?.use24h)}
         </div>
-        <div className="mt-1.5 text-[13px] text-black/55 dark:text-white/55">
+        <div className="mt-2 text-[14px] text-black/55 dark:text-white/55">
           {now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}
         </div>
+        <div className="mt-3 h-[3px] w-40 overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
+          <motion.div
+            className="h-full rounded-full bg-black/50 dark:bg-white/70"
+            initial={false}
+            animate={{ width: `${((secs + 1) / 60) * 100}%` }}
+            transition={{ duration: secs === 59 ? 0 : 0.9, ease: "linear" }}
+          />
+        </div>
       </div>
-      <div className="flex h-[58px] w-[54px] flex-col items-center justify-center rounded-[14px] bg-black/[0.05] dark:bg-white/[0.1]">
-        <span className="text-[10px] font-bold uppercase tracking-wide text-[#ff3b30] dark:text-[#ff453a]">
+      <div className="flex h-[78px] w-[72px] flex-col items-center justify-center rounded-[18px] bg-black/[0.05] dark:bg-white/[0.1]">
+        <span className="text-[11px] font-bold uppercase tracking-wide text-[#ff3b30] dark:text-[#ff453a]">
           {now.toLocaleDateString(undefined, { weekday: "short" })}
         </span>
-        <span className="text-[24px] font-medium leading-none tabular-nums">{now.getDate()}</span>
+        <span className="text-[34px] font-medium leading-none tabular-nums">{now.getDate()}</span>
       </div>
     </div>
   );
@@ -341,11 +359,15 @@ function ClockPanel({ config }) {
 
 function TimerAlert({ onRepeat, onDismiss }) {
   return (
-    <div className="flex h-full items-center justify-between pl-4 pr-4">
+    <div className="flex h-full items-center justify-between px-4">
       <div className="flex items-center gap-3">
-        <div className={`grid h-11 w-11 place-items-center rounded-full bg-sys-orange/20 ${ORANGE}`}>
+        <motion.div
+          className={`grid h-11 w-11 place-items-center rounded-full bg-sys-orange/20 ${ORANGE}`}
+          animate={{ rotate: [0, -14, 12, -10, 8, 0] }}
+          transition={{ duration: 0.9, repeat: Infinity, repeatDelay: 1.2 }}
+        >
           <Bell size={20} fill="currentColor" strokeWidth={0} />
-        </div>
+        </motion.div>
         <div>
           <div className={`text-[13px] font-semibold ${ORANGE}`}>Timer</div>
           <div className="text-[19px] font-semibold leading-tight">Done</div>
@@ -365,90 +387,68 @@ function TimerAlert({ onRepeat, onDismiss }) {
 
 /* ---------------- pieces ---------------- */
 
-function Art({ url, size, radius }) {
-  return (
-    <div
-      className="relative shrink-0 overflow-hidden bg-black/10 dark:bg-white/15"
-      style={{ width: size, height: size, borderRadius: radius }}
-    >
-      {url ? (
-        <img src={url} alt="" draggable={false} className="h-full w-full object-cover" />
-      ) : (
-        <div className="grid h-full w-full place-items-center bg-gradient-to-br from-neutral-400 to-neutral-600 text-white">
-          <svg width={size * 0.45} height={size * 0.45} viewBox="0 0 24 24" fill="currentColor">
-            <path d="M9 18V5l12-2v13" stroke="currentColor" strokeWidth="2" fill="none" />
-            <circle cx="6" cy="18" r="3" />
-            <circle cx="18" cy="16" r="3" />
-          </svg>
-        </div>
-      )}
-      <div className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-black/10 dark:ring-white/10" />
-    </div>
-  );
-}
+const PANEL_META = {
+  media: { Icon: Music2, label: "Music" },
+  timer: { Icon: Timer, label: "Timer" },
+  clock: { Icon: Clock3, label: "Clock" },
+};
 
-function Waveform({ playing, color, height }) {
-  const bars = [0.55, 0.9, 0.7, 1, 0.6, 0.8];
+/** Small segmented control at the bottom of the open island: Music · Timer · Clock. */
+function PanelSwitcher({ panels, current, onPick }) {
   return (
-    <div className={`flex items-center gap-[2.5px] ${playing ? "" : "wave-paused"}`} style={{ height }}>
-      {bars.map((h, i) => (
-        <span
-          key={i}
-          className="wave-bar w-[3px] rounded-full"
-          style={{
-            height: `${h * 100}%`,
-            background: color ?? "currentColor",
-            animationDelay: `${(i * 0.13) % 0.5}s`,
-            animationDuration: `${0.75 + ((i * 0.17) % 0.4)}s`,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
-function IconButton({ onClick, label, children }) {
-  return (
-    <button
-      onClick={onClick}
-      aria-label={label}
-      className="grid h-10 w-10 place-items-center rounded-full transition-[transform,background-color] duration-150 hover:bg-black/[0.06] active:scale-90 dark:hover:bg-white/10"
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0, transition: { ...SPRING, delay: 0.1 } }}
+      exit={{ opacity: 0, transition: { duration: 0.1 } }}
+      className="absolute inset-x-0 bottom-2.5 flex justify-center"
     >
-      {children}
-    </button>
+      <div className="relative flex gap-0.5 rounded-full bg-black/[0.05] p-0.5 dark:bg-white/[0.09]">
+        {panels.map((p) => {
+          const { Icon, label } = PANEL_META[p];
+          const active = p === current;
+          return (
+            <button
+              key={p}
+              onClick={() => onPick(p)}
+              aria-label={label}
+              title={label}
+              className={`relative flex h-6 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition-colors ${
+                active ? "text-black dark:text-white" : "text-black/45 hover:text-black/75 dark:text-white/45 dark:hover:text-white/80"
+              }`}
+            >
+              {active && (
+                <motion.span
+                  layoutId="panel-pill"
+                  className="absolute inset-0 rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.15)] dark:bg-white/[0.16] dark:shadow-none"
+                  transition={SPRING}
+                />
+              )}
+              <Icon size={12} strokeWidth={2.4} className="relative" />
+              <span className="relative">{label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </motion.div>
   );
 }
 
 function CircleButton({ onClick, label, tone, children }) {
   return (
-    <button
+    <motion.button
       onClick={onClick}
       aria-label={label}
-      className={`grid h-11 w-11 place-items-center rounded-full transition-transform active:scale-90 ${
+      whileTap={{ scale: 0.86 }}
+      whileHover={{ scale: 1.05 }}
+      transition={SPRING}
+      className={`grid h-11 w-11 place-items-center rounded-full ${
         tone === "orange"
           ? `bg-sys-orange/20 dark:bg-sys-orange-dark/25 ${ORANGE}`
           : "bg-black/[0.08] text-black/70 dark:bg-white/[0.18] dark:text-white"
       }`}
     >
       {children}
-    </button>
-  );
-}
-
-function PageDots({ panels, current, onPick }) {
-  return (
-    <div className="absolute inset-x-0 bottom-2 flex justify-center gap-1.5">
-      {panels.map((p) => (
-        <button
-          key={p}
-          aria-label={p}
-          onClick={() => onPick(p)}
-          className={`h-[6px] rounded-full transition-all duration-300 ${
-            p === current ? "w-[14px] bg-black/55 dark:bg-white/70" : "w-[6px] bg-black/15 dark:bg-white/25"
-          }`}
-        />
-      ))}
-    </div>
+    </motion.button>
   );
 }
 

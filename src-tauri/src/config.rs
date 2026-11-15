@@ -13,8 +13,13 @@ use tauri::{AppHandle, Manager, State};
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
+    /// Bumped when defaults change in a way existing files should pick up (see `migrate`).
+    #[serde(default)]
+    pub config_version: u32,
     /// "system" (follow Windows' app mode), "light" or "dark".
     pub theme: String,
+    pub show_island: bool,
+    pub show_dock: bool,
     /// Image sampled for the dock's frosted glass. `null` = the current Windows wallpaper.
     pub wallpaper: Option<String>,
     /// "fill" | "fit" | "stretch" | "center" | "tile" | "span"; `null` = Windows' own setting.
@@ -59,11 +64,12 @@ pub struct DockApp {
     /// names separated by `|` (a path, `shell:Downloads`, `shell:AppsFolder\<AppUserModelID>`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon_source: Option<String>,
-    /// Symbol tile used when no icon is found: globe, camera, at, chat, music, folder,
-    /// terminal, code, notes, calc, image, settings, download, trash, mail, video, app.
+    /// Symbol tile used when no icon is found: windows, globe, camera, at, chat, music, folder,
+    /// terminal, code, notes, calc, image, settings, download, trash, mail, video, slides, app.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub symbol: Option<String>,
-    /// What to open: an .exe, a folder, a URL or a URI such as `ms-settings:`. `%VARS%` are expanded.
+    /// What to open: an .exe, a folder, a URL, a URI such as `ms-settings:`, an installed app as
+    /// `shell:AppsFolder\<AppUserModelID>`, or `nortch:start` (the Start menu). `%VARS%` are expanded.
     pub target: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub args: Option<String>,
@@ -100,6 +106,7 @@ impl Default for DockConfig {
             icon_size: 50.0,
             magnification: 1.75,
             apps: vec![
+                start_button(),
                 app("files", "File Explorer", "explorer.exe", None, "folder"),
                 app("chrome", "Google Chrome", "chrome.exe", Some("chrome.exe"), "globe"),
                 app("firefox", "Firefox", "firefox.exe", Some("firefox.exe"), "globe"),
@@ -107,8 +114,6 @@ impl Default for DockConfig {
                     icon_source: Some(r"shell:AppsFolder\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App".into()),
                     ..app("whatsapp", "WhatsApp", "whatsapp:", Some("WhatsApp.exe|WhatsApp.Root.exe"), "chat")
                 },
-                app("instagram", "Instagram", "https://www.instagram.com", None, "camera"),
-                app("x", "X", "https://x.com", None, "at"),
                 DockApp {
                     icon_source: Some(r"shell:AppsFolder\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify".into()),
                     ..app("spotify", "Spotify", "spotify:", Some("Spotify.exe"), "music")
@@ -132,9 +137,38 @@ impl Default for DockConfig {
     }
 }
 
+/// Opens the Start menu (presses the Windows key).
+fn start_button() -> DockApp {
+    app("start", "Start", "nortch:start", None, "windows")
+}
+
+const CONFIG_VERSION: u32 = 2;
+
+impl Config {
+    /// One-time updates to an existing config.json when the defaults change.
+    /// Returns true if anything changed.
+    fn migrate(&mut self) -> bool {
+        if self.config_version >= CONFIG_VERSION {
+            return false;
+        }
+        if self.config_version < 2 {
+            // v2: Start button in, Instagram + X out.
+            self.dock.apps.retain(|a| a.id != "instagram" && a.id != "x");
+            if !self.dock.apps.iter().any(|a| a.id == "start") {
+                self.dock.apps.insert(0, start_button());
+            }
+        }
+        self.config_version = CONFIG_VERSION;
+        true
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
+            config_version: CONFIG_VERSION,
+            show_island: true,
+            show_dock: true,
             theme: "system".into(),
             wallpaper: None,
             wallpaper_fit: None,
@@ -179,22 +213,37 @@ impl ConfigState {
         self.current.read().unwrap().clone()
     }
 
-    /// Change a setting from the app (tray) and save it.
+    /// Change a setting from the app (tray, settings window, dock menu) and save it.
     pub fn update(&self, change: impl FnOnce(&mut Config)) {
         let mut cfg = self.current.write().unwrap();
         change(&mut cfg);
-        if *self.writable.read().unwrap() {
-            if let Ok(text) = serde_json::to_string_pretty(&*cfg) {
-                let _ = std::fs::write(&self.path, text);
-            }
+        if !*self.writable.read().unwrap() {
+            // The file was broken: saving from the app replaces it (a backup is kept).
+            let _ = std::fs::copy(&self.path, self.path.with_extension("json.broken"));
+            *self.writable.write().unwrap() = true;
         }
+        write(&self.path, &cfg);
+    }
+}
+
+fn write(path: &PathBuf, cfg: &Config) {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(text) = serde_json::to_string_pretty(cfg) {
+        let _ = std::fs::write(path, text);
     }
 }
 
 fn read_or_create(path: &PathBuf) -> (Config, bool) {
     match std::fs::read_to_string(path) {
-        Ok(text) => match serde_json::from_str(&text) {
-            Ok(cfg) => (cfg, true),
+        Ok(text) => match serde_json::from_str::<Config>(&text) {
+            Ok(mut cfg) => {
+                if cfg.migrate() {
+                    write(path, &cfg);
+                }
+                (cfg, true)
+            }
             Err(e) => {
                 eprintln!("[nortch] {} is invalid ({e}); using defaults", path.display());
                 (Config::default(), false)
@@ -202,12 +251,7 @@ fn read_or_create(path: &PathBuf) -> (Config, bool) {
         },
         Err(_) => {
             let config = Config::default();
-            if let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            if let Ok(text) = serde_json::to_string_pretty(&config) {
-                let _ = std::fs::write(path, text);
-            }
+            write(path, &config);
             (config, true)
         }
     }
@@ -216,4 +260,15 @@ fn read_or_create(path: &PathBuf) -> (Config, bool) {
 #[tauri::command]
 pub fn get_config(state: State<'_, ConfigState>) -> Config {
     state.get()
+}
+
+/// Saves the whole config from the settings window and applies it.
+#[tauri::command]
+pub fn save_config(app: AppHandle, config: Config, state: State<'_, ConfigState>) {
+    state.update(|c| {
+        let version = c.config_version;
+        *c = config;
+        c.config_version = version.max(c.config_version);
+    });
+    crate::apply_config(&app);
 }

@@ -80,7 +80,7 @@ fn open_impl(target: &str, args: Option<&str>) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// What a dock click did: "activated" an open window or "launched" the target.
+/// What a dock click did: "activated" an open window, "launched" the target, or "start".
 #[tauri::command]
 pub fn launch_app(
     target: String,
@@ -88,6 +88,10 @@ pub fn launch_app(
     fallback: Option<String>,
     process: Option<String>,
 ) -> Result<&'static str, String> {
+    if target.trim().eq_ignore_ascii_case("nortch:start") {
+        press_windows_key();
+        return Ok("start");
+    }
     // Like macOS: a running app comes to the front instead of starting again.
     if let Some(names) = process.as_deref() {
         let names: Vec<String> = names.split('|').map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty()).collect();
@@ -97,22 +101,56 @@ pub fn launch_app(
     }
     open(&target, args.as_deref())
         .or_else(|err| match fallback.as_deref() {
-            Some(f) if !f.trim().is_empty() => open(f, None),
+            Some(f) if !f.trim().is_empty() => {
+                crate::log::line(format!("launch: {err}; trying fallback {f}"));
+                open(f, None)
+            }
             _ => Err(err),
         })
         .map(|_| "launched")
+        .inspect_err(|e| crate::log::line(format!("launch failed: {e}")))
 }
 
-/// Brings the first normal top-level window of a process named in `names` to the front.
+/// Opens the Start menu, as if the Windows key was pressed.
+#[cfg(windows)]
+pub fn press_windows_key() {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_LWIN,
+    };
+    let key = |flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT { wVk: VK_LWIN, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 },
+        },
+    };
+    let inputs = [key(0), key(KEYEVENTF_KEYUP)];
+    unsafe {
+        SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn press_windows_key() {}
+
+/// Brings the most recent real window of a process named in `names` to the front.
+///
+/// Skips hidden and *cloaked* windows: apps such as Settings or Calculator keep a
+/// suspended, invisible window around after you close them, and "activating" that
+/// would look like the click did nothing.
 #[cfg(windows)]
 fn activate_window_of(names: &[String]) -> bool {
-    use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM};
+    use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, RECT};
+    use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
     use windows_sys::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_MENU,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic,
-        IsWindowVisible, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, GW_OWNER, SW_RESTORE, WS_EX_TOOLWINDOW,
+        BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowRect,
+        GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow,
+        GWL_EXSTYLE, GW_OWNER, SW_RESTORE, SW_SHOW, WS_EX_TOOLWINDOW,
     };
 
     struct Search<'a> {
@@ -137,18 +175,37 @@ fn activate_window_of(names: &[String]) -> bool {
         }
     }
 
+    unsafe fn is_real_window(hwnd: HWND) -> bool {
+        if IsWindowVisible(hwnd) == 0
+            || !GetWindow(hwnd, GW_OWNER).is_null()
+            || GetWindowTextLengthW(hwnd) == 0
+            || (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW) != 0
+        {
+            return false;
+        }
+        let mut cloaked: u32 = 0;
+        let hr = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED as u32,
+            &mut cloaked as *mut u32 as *mut _,
+            std::mem::size_of::<u32>() as u32,
+        );
+        if hr == 0 && cloaked != 0 {
+            return false;
+        }
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        GetWindowRect(hwnd, &mut r);
+        IsIconic(hwnd) != 0 || (r.right - r.left > 0 && r.bottom - r.top > 0)
+    }
+
     unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let search = &mut *(lparam as *mut Search);
-        let app_window = IsWindowVisible(hwnd) != 0
-            && GetWindow(hwnd, GW_OWNER).is_null()
-            && GetWindowTextLengthW(hwnd) > 0
-            && (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW) == 0;
-        if app_window {
+        if is_real_window(hwnd) {
             let mut pid = 0u32;
             GetWindowThreadProcessId(hwnd, &mut pid);
             if pid != std::process::id() && exe_name(pid).is_some_and(|n| search.names.contains(&n)) {
                 search.found = hwnd;
-                return 0; // stop: windows come in z-order, so this is the most recent one
+                return 0; // windows come in z-order: this is the most recent one
             }
         }
         1
@@ -157,13 +214,31 @@ fn activate_window_of(names: &[String]) -> bool {
     let mut search = Search { names, found: std::ptr::null_mut() };
     unsafe {
         EnumWindows(Some(visit), &mut search as *mut Search as LPARAM);
-        if search.found.is_null() {
+        let hwnd = search.found;
+        if hwnd.is_null() {
             return false;
         }
-        if IsIconic(search.found) != 0 {
-            ShowWindow(search.found, SW_RESTORE);
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        } else {
+            ShowWindow(hwnd, SW_SHOW);
         }
-        SetForegroundWindow(search.found);
+        if SetForegroundWindow(hwnd) == 0 || GetForegroundWindow() != hwnd {
+            // Windows only lets the app that got the last input change the foreground;
+            // a tap of Alt counts as input and lifts that lock.
+            let alt = |flags| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_MENU, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+            };
+            let inputs = [alt(0), alt(KEYEVENTF_KEYUP)];
+            SendInput(2, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32);
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+        }
+        if GetForegroundWindow() != hwnd {
+            crate::log::line(format!("activate: could not bring {names:?} to the front; launching instead"));
+            return false;
+        }
     }
     true
 }

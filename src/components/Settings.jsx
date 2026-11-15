@@ -1,0 +1,629 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, Reorder, motion, useDragControls } from "framer-motion";
+import {
+  GripVertical,
+  Globe,
+  LayoutGrid,
+  Minus,
+  Monitor,
+  Moon,
+  PanelBottom,
+  Plus,
+  Search,
+  SeparatorVertical,
+  Sun,
+  X,
+} from "lucide-react";
+import DockIcon from "./DockIcon";
+import { DEFAULT_CONFIG, useConfig } from "../lib/config";
+import { assetUrl, invoke, isTauri } from "../lib/tauri";
+
+/*
+ * Settings window (opens when Nortch is started from the Start menu, and from
+ * the tray). Every change is saved straight away and applied live.
+ */
+
+const PAGES = [
+  { id: "general", label: "General", Icon: Monitor },
+  { id: "dock", label: "Dock", Icon: PanelBottom },
+  { id: "island", label: "Dynamic Island", Icon: LayoutGrid },
+];
+
+export default function Settings({ theme }) {
+  const loaded = useConfig();
+  const [cfg, setCfg] = useState(loaded);
+  const [page, setPage] = useState("general");
+  const saveTimer = useRef(0);
+  const dirty = useRef(false);
+
+  // Take outside changes (tray, dock right-click menu) unless we're mid-edit.
+  useEffect(() => {
+    if (!dirty.current) setCfg(loaded);
+  }, [loaded]);
+
+  const update = useCallback((change) => {
+    setCfg((prev) => {
+      // Shallow copies: dock items keep their identity, which drag-to-reorder relies on.
+      const next = { ...prev, island: { ...prev.island }, dock: { ...prev.dock, apps: [...prev.dock.apps] } };
+      change(next);
+      dirty.current = true;
+      clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => {
+        invoke("save_config", { config: next }).finally(() => {
+          dirty.current = false;
+        });
+      }, 250);
+      return next;
+    });
+  }, []);
+
+  return (
+    <div className="fixed inset-0 flex bg-[#f5f5f7] text-[13px] text-black/85 dark:bg-[#1e1e20] dark:text-white/90">
+      <aside className="flex w-[210px] shrink-0 flex-col border-r border-black/[0.06] bg-[#ebebee] px-3 pb-3 pt-5 dark:border-white/[0.06] dark:bg-[#262628]">
+        <div className="mb-5 flex items-center gap-2.5 px-2">
+          <img src="/app-icon.png" alt="" className="h-9 w-9" draggable={false} />
+          <div>
+            <div className="text-[14px] font-semibold">Nortch</div>
+            <div className="text-[11px] text-black/45 dark:text-white/45">Island &amp; Dock</div>
+          </div>
+        </div>
+        {PAGES.map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            onClick={() => setPage(id)}
+            className={`relative mb-0.5 flex h-8 items-center gap-2.5 rounded-md px-2.5 text-left transition-colors ${
+              page === id ? "text-white" : "hover:bg-black/[0.05] dark:hover:bg-white/[0.06]"
+            }`}
+          >
+            {page === id && (
+              <motion.span layoutId="nav" className="absolute inset-0 rounded-md bg-[#007aff]" transition={{ type: "spring", stiffness: 500, damping: 38 }} />
+            )}
+            <Icon size={15} strokeWidth={2} className="relative" />
+            <span className="relative font-medium">{label}</span>
+          </button>
+        ))}
+        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.1</div>
+      </aside>
+
+      <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={page}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.16 }}
+            className="mx-auto max-w-[620px]"
+          >
+            {page === "general" && <GeneralPage cfg={cfg} update={update} theme={theme} />}
+            {page === "dock" && <DockPage cfg={cfg} update={update} />}
+            {page === "island" && <IslandPage cfg={cfg} update={update} />}
+          </motion.div>
+        </AnimatePresence>
+      </main>
+    </div>
+  );
+}
+
+/* ================= pages ================= */
+
+function GeneralPage({ cfg, update }) {
+  const [autostart, setAutostart] = useState(false);
+  useEffect(() => {
+    invoke("get_autostart", {}, false).then((v) => setAutostart(!!v));
+  }, []);
+
+  return (
+    <>
+      <Title>General</Title>
+      <Group label="Appearance">
+        <div className="flex gap-3 p-3">
+          {[
+            ["system", "Automatic", Monitor],
+            ["light", "Light", Sun],
+            ["dark", "Dark", Moon],
+          ].map(([value, label, Icon]) => (
+            <button
+              key={value}
+              onClick={() => update((c) => (c.theme = value))}
+              className="group flex flex-1 flex-col items-center gap-2"
+            >
+              <ThemeSwatch kind={value} active={cfg.theme === value} />
+              <span className={`flex items-center gap-1 text-[12px] ${cfg.theme === value ? "font-semibold" : "text-black/60 dark:text-white/60"}`}>
+                <Icon size={12} /> {label}
+              </span>
+            </button>
+          ))}
+        </div>
+      </Group>
+
+      <Group label="Show">
+        <Row label="Dynamic Island" hint="The pill at the top of the screen">
+          <Toggle on={cfg.showIsland} onChange={(v) => update((c) => (c.showIsland = v))} />
+        </Row>
+        <Row label="Dock" hint="The app bar at the bottom of the screen">
+          <Toggle on={cfg.showDock} onChange={(v) => update((c) => (c.showDock = v))} />
+        </Row>
+      </Group>
+
+      <Group label="Startup">
+        <Row label="Start with Windows" hint="Open Nortch when you sign in (quietly, without this window)">
+          <Toggle
+            on={autostart}
+            onChange={(v) => {
+              setAutostart(v);
+              invoke("set_autostart", { enabled: v });
+            }}
+          />
+        </Row>
+      </Group>
+
+      <Group label="Tip">
+        <div className="px-4 py-3 leading-relaxed text-black/60 dark:text-white/60">
+          For the Mac look, hide the Windows taskbar: right-click the taskbar → <b>Taskbar settings</b> →{" "}
+          <b>Taskbar behaviors</b> → tick <b>Automatically hide the taskbar</b>.
+        </div>
+      </Group>
+
+      <div className="mt-6 flex gap-2">
+        <Button onClick={() => invoke("open_config_file")}>Open config file</Button>
+        <Button onClick={() => invoke("quit_app")} tone="danger">
+          Quit Nortch
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function DockPage({ cfg, update }) {
+  const apps = cfg.dock.apps;
+  const [adding, setAdding] = useState(null); // "app" | "web" | null
+  const ids = useMemo(() => new Set(apps.map((a) => a.id)), [apps]);
+
+  const add = (entry) =>
+    update((c) => {
+      let id = entry.id || slug(entry.name);
+      while (c.dock.apps.some((a) => a.id === id)) id = `${id}-${Math.random().toString(36).slice(2, 5)}`;
+      const at = c.dock.apps.findIndex((a) => a.kind === "separator");
+      const item = { ...entry, id };
+      if (at >= 0 && entry.kind !== "separator") c.dock.apps.splice(at, 0, item);
+      else c.dock.apps.push(item);
+    });
+
+  return (
+    <>
+      <Title>Dock</Title>
+      <Group label="Size">
+        <Row label="Icon size">
+          <Slider min={36} max={80} step={1} value={cfg.dock.iconSize} onChange={(v) => update((c) => (c.dock.iconSize = v))} />
+        </Row>
+        <Row label="Magnification">
+          <Slider
+            min={1}
+            max={2.5}
+            step={0.05}
+            value={cfg.dock.magnification}
+            onChange={(v) => update((c) => (c.dock.magnification = v))}
+            labels={["Off", "Max"]}
+          />
+        </Row>
+      </Group>
+
+      <Group
+        label="Apps in the Dock"
+        hint="Drag to reorder. You can also right-click an icon in the Dock to move or remove it."
+      >
+        <Reorder.Group
+          axis="y"
+          values={apps}
+          onReorder={(next) => update((c) => (c.dock.apps = next))}
+          className="divide-y divide-black/[0.06] dark:divide-white/[0.06]"
+        >
+          {apps.map((app, i) => (
+            <DockRow key={app.id} app={app} onRemove={() => update((c) => c.dock.apps.splice(i, 1))} />
+          ))}
+        </Reorder.Group>
+        <div className="flex flex-wrap gap-2 border-t border-black/[0.06] p-3 dark:border-white/[0.06]">
+          <Button onClick={() => setAdding("app")} tone="primary">
+            <Plus size={14} /> Add App
+          </Button>
+          <Button onClick={() => setAdding("web")}>
+            <Globe size={14} /> Add Website
+          </Button>
+          {!ids.has("start") && (
+            <Button onClick={() => update((c) => c.dock.apps.unshift({ ...START_ITEM }))}>
+              <LayoutGrid size={14} /> Add Start Button
+            </Button>
+          )}
+          <Button onClick={() => add({ id: "sep", kind: "separator" })}>
+            <SeparatorVertical size={14} /> Add Divider
+          </Button>
+        </div>
+      </Group>
+
+      <Button onClick={() => update((c) => (c.dock.apps = structuredClone(DEFAULT_CONFIG.dock.apps)))} tone="subtle">
+        Reset Dock to default apps
+      </Button>
+
+      <AnimatePresence>
+        {adding === "app" && <AddAppSheet inDock={apps} onAdd={add} onClose={() => setAdding(null)} />}
+        {adding === "web" && <AddWebSheet onAdd={add} onClose={() => setAdding(null)} />}
+      </AnimatePresence>
+    </>
+  );
+}
+
+function IslandPage({ cfg, update }) {
+  const isl = cfg.island;
+  return (
+    <>
+      <Title>Dynamic Island</Title>
+      <Group label="Behaviour">
+        <div className="px-4 py-3 leading-relaxed text-black/60 dark:text-white/60">
+          The island rests as a small pill with the time. It stretches when music plays or a timer runs, and opens
+          fully when you point at it. Use <b>Music · Timer · Clock</b> at the bottom of the open island (or scroll
+          over it) to switch.
+        </div>
+      </Group>
+      <Group label="Options">
+        <Row label="24-hour clock">
+          <Toggle on={isl.use24h} onChange={(v) => update((c) => (c.island.use24h = v))} />
+        </Row>
+        <Row label="Colour from album art" hint="Tint the player with the colours of the cover">
+          <Toggle on={isl.adaptiveColor} onChange={(v) => update((c) => (c.island.adaptiveColor = v))} />
+        </Row>
+        <Row label="Timer sound" hint="Play a chime when a timer ends">
+          <Toggle on={isl.chime} onChange={(v) => update((c) => (c.island.chime = v))} />
+        </Row>
+      </Group>
+    </>
+  );
+}
+
+/* ================= dock rows & sheets ================= */
+
+const START_ITEM = { id: "start", name: "Start", icon: "auto", symbol: "windows", target: "nortch:start" };
+
+function rowIcon(app) {
+  const m = /^shell:AppsFolder\\(.+)$/i.exec(app.target ?? "");
+  if (m) return assetUrl(`/appicon/${encodeURIComponent(m[1])}`);
+  return assetUrl(`/icon/${encodeURIComponent(app.id)}`);
+}
+
+function DockRow({ app, onRemove }) {
+  const controls = useDragControls();
+  const sep = app.kind === "separator";
+  return (
+    <Reorder.Item
+      value={app}
+      dragListener={false}
+      dragControls={controls}
+      className="relative flex h-12 items-center gap-3 bg-white px-3 dark:bg-[#2b2b2d]"
+      whileDrag={{ scale: 1.02, boxShadow: "0 8px 24px rgb(0 0 0 / .18)", zIndex: 10 }}
+    >
+      <button
+        onPointerDown={(e) => controls.start(e)}
+        className="cursor-grab touch-none text-black/30 active:cursor-grabbing dark:text-white/30"
+        aria-label="Drag to reorder"
+      >
+        <GripVertical size={16} />
+      </button>
+      {sep ? (
+        <div className="flex flex-1 items-center gap-3 text-black/45 dark:text-white/45">
+          <div className="h-6 w-px bg-current" />
+          <span>Divider</span>
+        </div>
+      ) : (
+        <>
+          <div className="h-8 w-8 shrink-0">
+            <RowIcon app={app} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-medium">{app.name}</div>
+            <div className="truncate text-[11px] text-black/40 dark:text-white/40">{describe(app.target)}</div>
+          </div>
+        </>
+      )}
+      <button
+        onClick={onRemove}
+        aria-label={`Remove ${app.name ?? "divider"}`}
+        className="grid h-6 w-6 place-items-center rounded-full bg-[#ff3b30] text-white opacity-80 transition-opacity hover:opacity-100"
+      >
+        <Minus size={14} strokeWidth={3} />
+      </button>
+    </Reorder.Item>
+  );
+}
+
+function RowIcon({ app }) {
+  const [broken, setBroken] = useState(false);
+  const src = !broken && app.symbol !== "windows" ? rowIcon(app) : null;
+  if (src) return <img src={src} alt="" className="h-full w-full object-contain" onError={() => setBroken(true)} draggable={false} />;
+  return <DockIcon symbol={app.symbol ?? "app"} />;
+}
+
+function describe(target = "") {
+  if (target === "nortch:start") return "Opens the Start menu";
+  if (/^shell:AppsFolder\\/i.test(target)) return "Installed app";
+  if (/^https?:/i.test(target)) return target.replace(/^https?:\/\//, "");
+  if (/[\\/]/.test(target)) return target.split(/[\\/]/).pop();
+  return target;
+}
+
+function Sheet({ title, onClose, children, width = 520 }) {
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <motion.div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/25 pt-10"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <motion.div
+        initial={{ opacity: 0, y: -16, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: -10, scale: 0.98 }}
+        transition={{ type: "spring", stiffness: 420, damping: 34 }}
+        className="flex max-h-[80vh] flex-col overflow-hidden rounded-xl bg-white shadow-2xl ring-1 ring-black/10 dark:bg-[#2b2b2d] dark:ring-white/10"
+        style={{ width }}
+      >
+        <div className="flex items-center justify-between border-b border-black/[0.06] px-4 py-3 dark:border-white/[0.08]">
+          <div className="text-[14px] font-semibold">{title}</div>
+          <button onClick={onClose} aria-label="Close" className="grid h-6 w-6 place-items-center rounded-full hover:bg-black/5 dark:hover:bg-white/10">
+            <X size={15} />
+          </button>
+        </div>
+        {children}
+      </motion.div>
+    </motion.div>
+  );
+}
+
+const DEMO_APPS = [
+  "Calculator", "Camera", "Clock", "Discord", "Google Chrome", "Microsoft Edge", "Microsoft Teams", "Notepad",
+  "Paint", "Photos", "PowerPoint", "Settings", "Spotify", "Steam", "Telegram Desktop", "Terminal", "Visual Studio Code",
+  "VLC media player", "WhatsApp", "Word", "Xbox", "Zoom",
+].map((name) => ({ name, target: `shell:AppsFolder\\${name}`, process: null }));
+
+function AddAppSheet({ inDock, onAdd, onClose }) {
+  const [list, setList] = useState(null);
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    invoke("installed_apps", {}, isTauri ? [] : DEMO_APPS).then((l) => setList(l ?? []));
+  }, []);
+  const have = new Set(inDock.map((a) => (a.target ?? "").toLowerCase()));
+  const shown = (list ?? []).filter((a) => a.name.toLowerCase().includes(q.trim().toLowerCase()));
+
+  return (
+    <Sheet title="Add an app to the Dock" onClose={onClose}>
+      <div className="border-b border-black/[0.06] p-3 dark:border-white/[0.08]">
+        <label className="flex h-8 items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 dark:bg-white/[0.08]">
+          <Search size={14} className="text-black/40 dark:text-white/40" />
+          <input
+            autoFocus
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search apps"
+            className="flex-1 bg-transparent outline-none placeholder:text-black/35 dark:placeholder:text-white/35"
+          />
+        </label>
+      </div>
+      <div className="min-h-[200px] overflow-y-auto">
+        {list === null && <div className="p-6 text-center text-black/45 dark:text-white/45">Loading your apps…</div>}
+        {list !== null && shown.length === 0 && (
+          <div className="p-6 text-center text-black/45 dark:text-white/45">No apps found</div>
+        )}
+        {shown.map((a) => {
+          const added = have.has(a.target.toLowerCase());
+          const id = a.target.replace(/^shell:AppsFolder\\/i, "");
+          return (
+            <div key={a.target} className="flex h-11 items-center gap-3 px-4 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]">
+              <div className="h-7 w-7 shrink-0">
+                {isTauri ? (
+                  <img
+                    src={assetUrl(`/appicon/${encodeURIComponent(id)}`)}
+                    alt=""
+                    loading="lazy"
+                    className="h-full w-full object-contain"
+                    draggable={false}
+                  />
+                ) : (
+                  <DockIcon symbol="app" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1 truncate">{a.name}</div>
+              {added ? (
+                <span className="text-[12px] text-black/40 dark:text-white/40">In Dock</span>
+              ) : (
+                <Button
+                  tone="primary"
+                  small
+                  onClick={() =>
+                    onAdd({
+                      name: a.name,
+                      icon: "auto",
+                      symbol: "app",
+                      target: a.target,
+                      ...(a.process ? { process: a.process } : {}),
+                    })
+                  }
+                >
+                  Add
+                </Button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Sheet>
+  );
+}
+
+function AddWebSheet({ onAdd, onClose }) {
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("https://");
+  const valid = name.trim() && /^https?:\/\/[^\s.]+\.[^\s]+/i.test(url.trim());
+  return (
+    <Sheet title="Add a website to the Dock" onClose={onClose} width={420}>
+      <div className="space-y-3 p-4">
+        <Field label="Name" value={name} onChange={setName} placeholder="YouTube" autoFocus />
+        <Field label="Address" value={url} onChange={setUrl} placeholder="https://www.youtube.com" />
+        <div className="flex justify-end gap-2 pt-1">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            tone="primary"
+            disabled={!valid}
+            onClick={() => {
+              onAdd({ name: name.trim(), icon: "auto", symbol: "globe", target: url.trim() });
+              onClose();
+            }}
+          >
+            Add
+          </Button>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+/* ================= controls ================= */
+
+function Title({ children }) {
+  return <h1 className="mb-5 text-[22px] font-bold tracking-tight">{children}</h1>;
+}
+
+function Group({ label, hint, children }) {
+  return (
+    <section className="mb-6">
+      {label && <div className="mb-1.5 px-1 text-[12px] font-semibold text-black/50 dark:text-white/50">{label}</div>}
+      <div className="overflow-hidden rounded-xl bg-white shadow-[0_0_0_0.5px_rgb(0_0_0/0.08),0_1px_2px_rgb(0_0_0/0.04)] dark:bg-[#2b2b2d] dark:shadow-[0_0_0_0.5px_rgb(255_255_255/0.08)]">
+        {children}
+      </div>
+      {hint && <div className="mt-1.5 px-1 text-[11.5px] text-black/45 dark:text-white/45">{hint}</div>}
+    </section>
+  );
+}
+
+function Row({ label, hint, children }) {
+  return (
+    <div className="flex min-h-[48px] items-center justify-between gap-4 border-b border-black/[0.06] px-4 py-2 last:border-b-0 dark:border-white/[0.06]">
+      <div>
+        <div className="font-medium">{label}</div>
+        {hint && <div className="text-[11.5px] text-black/45 dark:text-white/45">{hint}</div>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Toggle({ on, onChange }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={!!on}
+      onClick={() => onChange(!on)}
+      className={`relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors ${on ? "bg-[#34c759]" : "bg-black/[0.12] dark:bg-white/[0.18]"}`}
+    >
+      <motion.span
+        className="absolute top-[2px] h-[18px] w-[18px] rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.3)]"
+        animate={{ left: on ? 18 : 2 }}
+        transition={{ type: "spring", stiffness: 600, damping: 36 }}
+      />
+    </button>
+  );
+}
+
+function Slider({ min, max, step, value, onChange, labels }) {
+  return (
+    <div className="flex w-[260px] items-center gap-2">
+      {labels && <span className="text-[11px] text-black/40 dark:text-white/40">{labels[0]}</span>}
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="flex-1 accent-[#007aff]"
+      />
+      {labels && <span className="text-[11px] text-black/40 dark:text-white/40">{labels[1]}</span>}
+    </div>
+  );
+}
+
+function Button({ children, onClick, tone = "default", small = false, disabled = false }) {
+  const tones = {
+    default: "bg-white text-black/85 shadow-[0_0_0_0.5px_rgb(0_0_0/0.15),0_1px_2px_rgb(0_0_0/0.06)] hover:bg-black/[0.02] dark:bg-white/[0.1] dark:text-white dark:shadow-none dark:hover:bg-white/[0.14]",
+    primary: "bg-[#007aff] text-white hover:bg-[#0a6fe0]",
+    danger: "bg-white text-[#ff3b30] shadow-[0_0_0_0.5px_rgb(0_0_0/0.15)] hover:bg-[#ff3b30]/5 dark:bg-white/[0.1] dark:shadow-none",
+    subtle: "text-[#007aff] hover:underline",
+  };
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`inline-flex items-center gap-1.5 rounded-md font-medium transition-colors disabled:opacity-40 ${
+        small ? "h-6 px-2.5 text-[12px]" : "h-7 px-3"
+      } ${tones[tone]}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Field({ label, value, onChange, placeholder, autoFocus }) {
+  return (
+    <label className="block">
+      <div className="mb-1 text-[12px] font-medium text-black/60 dark:text-white/60">{label}</div>
+      <input
+        autoFocus={autoFocus}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="h-8 w-full rounded-md bg-black/[0.04] px-2.5 outline-none ring-[#007aff] focus:ring-2 dark:bg-white/[0.08]"
+      />
+    </label>
+  );
+}
+
+function ThemeSwatch({ kind, active }) {
+  const light = (
+    <div className="flex h-full w-full flex-col justify-between bg-gradient-to-br from-[#e9e9ee] to-[#cfd5e2] p-1.5">
+      <div className="mx-auto h-2 w-8 rounded-full bg-white shadow" />
+      <div className="mx-auto h-3 w-14 rounded bg-white/70" />
+    </div>
+  );
+  const dark = (
+    <div className="flex h-full w-full flex-col justify-between bg-gradient-to-br from-[#3a3a40] to-[#18181c] p-1.5">
+      <div className="mx-auto h-2 w-8 rounded-full bg-black" />
+      <div className="mx-auto h-3 w-14 rounded bg-white/15" />
+    </div>
+  );
+  return (
+    <div
+      className={`h-[58px] w-[92px] overflow-hidden rounded-lg ring-offset-2 ring-offset-white transition-shadow dark:ring-offset-[#2b2b2d] ${
+        active ? "ring-[3px] ring-[#007aff]" : "ring-1 ring-black/10 dark:ring-white/10"
+      }`}
+    >
+      {kind === "system" ? (
+        <div className="relative h-full w-full">
+          <div className="absolute inset-0">{light}</div>
+          <div className="absolute inset-0 [clip-path:polygon(100%_0,100%_100%,0_100%)]">{dark}</div>
+        </div>
+      ) : kind === "light" ? (
+        light
+      ) : (
+        dark
+      )}
+    </div>
+  );
+}
+
+function slug(s = "app") {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "app";
+}
