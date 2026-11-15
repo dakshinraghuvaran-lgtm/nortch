@@ -23,22 +23,18 @@ pub struct IconCache {
     pub map: Mutex<HashMap<String, Vec<u8>>>,
 }
 
-/// Extracts (or re-extracts) every dock icon; returns which entries have one.
+/// Extracts (or re-extracts) every dock icon; returns the ids of entries that have one.
 #[tauri::command]
-pub async fn dock_icons(config: State<'_, ConfigState>, cache: State<'_, IconCache>) -> Result<Vec<bool>, String> {
+pub async fn dock_icons(config: State<'_, ConfigState>, cache: State<'_, IconCache>) -> Result<Vec<String>, String> {
     let apps = config.get().dock.apps;
-    let ids: Vec<String> = apps.iter().map(|a| a.id.clone()).collect();
     let found = tauri::async_runtime::spawn_blocking(move || imp::extract_all(&apps))
         .await
         .map_err(|e| e.to_string())?;
     let mut map = cache.map.lock().unwrap();
     map.clear();
-    let mut has = vec![false; ids.len()];
-    for (i, png) in found {
-        has[i] = true;
-        map.insert(ids[i].clone(), png);
-    }
-    Ok(has)
+    let ids = found.iter().map(|(id, _)| id.clone()).collect();
+    map.extend(found);
+    Ok(ids)
 }
 
 #[cfg(windows)]
@@ -58,15 +54,16 @@ pub(crate) mod imp {
         IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
     };
 
-    pub fn extract_all(apps: &[DockApp]) -> Vec<(usize, Vec<u8>)> {
+    /// Icons for every dock entry with `icon: "auto"`, folder contents included, by entry id.
+    pub fn extract_all(apps: &[DockApp]) -> Vec<(String, Vec<u8>)> {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         }
-        let out = apps
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| a.kind.as_deref() != Some("separator") && a.icon.trim().eq_ignore_ascii_case("auto"))
-            .filter_map(|(i, a)| candidates(a).into_iter().find_map(|c| extract(&c, 256)).map(|png| (i, png)))
+        let flat: Vec<&DockApp> = apps.iter().flat_map(|a| std::iter::once(a).chain(a.apps.iter())).collect();
+        let out = flat
+            .into_iter()
+            .filter(|a| a.kind.is_none() && a.icon.trim().eq_ignore_ascii_case("auto"))
+            .filter_map(|a| candidates(a).into_iter().find_map(|c| extract(&c, 256)).map(|png| (a.id.clone(), png)))
             .collect();
         unsafe { CoUninitialize() };
         out
@@ -142,12 +139,16 @@ pub(crate) mod imp {
     /// The icon of a shell item (path, `shell:` folder, `shell:AppsFolder\<id>`) as PNG.
     /// The calling thread must have COM initialised.
     pub fn extract(parsing_name: &str, size: i32) -> Option<Vec<u8>> {
+        extract_with(parsing_name, size, true)
+    }
+
+    /// Like `extract`; with `icon_only` false, images and videos give a thumbnail.
+    pub fn extract_with(parsing_name: &str, size: i32, icon_only: bool) -> Option<Vec<u8>> {
         unsafe {
             let factory: IShellItemImageFactory =
                 SHCreateItemFromParsingName(&HSTRING::from(parsing_name), None).ok()?;
-            let hbm = factory
-                .GetImage(SIZE { cx: size, cy: size }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)
-                .ok()?;
+            let flags = if icon_only { SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK } else { SIIGBF_BIGGERSIZEOK };
+            let hbm = factory.GetImage(SIZE { cx: size, cy: size }, flags).ok()?;
             let obj = HGDIOBJ(hbm.0);
             let mut bm = BITMAP::default();
             let got = GetObjectW(obj, std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut _));
@@ -209,10 +210,10 @@ pub(crate) mod imp {
 #[cfg(not(windows))]
 pub(crate) mod imp {
     use super::DockApp;
-    pub fn extract_all(_apps: &[DockApp]) -> Vec<(usize, Vec<u8>)> {
+    pub fn extract_all(_apps: &[DockApp]) -> Vec<(String, Vec<u8>)> {
         Vec::new()
     }
-    pub fn extract(_parsing_name: &str, _size: i32) -> Option<Vec<u8>> {
+    pub fn extract_with(_parsing_name: &str, _size: i32, _icon_only: bool) -> Option<Vec<u8>> {
         None
     }
 }

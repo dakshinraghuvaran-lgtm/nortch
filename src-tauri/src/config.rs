@@ -1,7 +1,7 @@
 //! User configuration: `%APPDATA%\com.nortch.app\config.json`.
 //!
-//! Written with defaults on first run; edit it from the tray ("Edit dock apps…")
-//! and pick "Reload" to apply. A broken file is never overwritten — the
+//! Written with defaults on first run; changed from the settings window, or by
+//! hand (then pick "Reload" in the tray). A broken file is never overwritten — the
 //! defaults are used until it parses again.
 
 use std::path::PathBuf;
@@ -28,6 +28,57 @@ pub struct Config {
     pub wallpaper_background: Option<String>,
     pub island: IslandConfig,
     pub dock: DockConfig,
+    pub widgets: WidgetsConfig,
+    /// Windows settings Nortch changed, so they can be put back (not user-facing).
+    pub system: SystemState,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SystemState {
+    /// Windows' own "animate windows when minimizing" before the dock effect turned it off.
+    pub prev_min_animate: Option<i32>,
+    /// Whether the taskbar was already set to auto-hide before "hide taskbar" turned it on.
+    pub taskbar_was_autohide: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WidgetsConfig {
+    pub enabled: bool,
+    /// City for the weather widget (looked up with Open-Meteo); `null` = not set.
+    pub city: Option<String>,
+    pub fahrenheit: bool,
+    pub items: Vec<WidgetItem>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WidgetItem {
+    pub id: String,
+    /// clock | calendar | weather | system | notes | music
+    pub kind: String,
+    /// Position in CSS px from the top-left of the screen's work area.
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Default for WidgetsConfig {
+    fn default() -> Self {
+        let w = |id: &str, x: f64, y: f64| WidgetItem { id: id.into(), kind: id.into(), x, y };
+        Self {
+            enabled: true,
+            city: None,
+            fahrenheit: false,
+            items: vec![
+                w("clock", 28.0, 28.0),
+                w("calendar", 214.0, 28.0),
+                w("weather", 28.0, 214.0),
+                w("notes", 214.0, 214.0),
+                w("system", 28.0, 400.0),
+            ],
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -47,6 +98,21 @@ pub struct DockConfig {
     pub icon_size: f64,
     /// Peak magnification under the cursor (1.0 = off).
     pub magnification: f64,
+    /// Rest as a small pill (Start + a few apps) and open fully when the pointer comes near.
+    pub shrink: bool,
+    /// How many apps (besides Start) the small pill shows.
+    pub collapsed_apps: u32,
+    /// Keep the dock above all windows. Off = it sits on the desktop: windows cover it,
+    /// and pushing the pointer to the bottom edge brings it up.
+    pub always_on_top: bool,
+    /// Hide the Windows taskbar while Nortch runs (shown again when Nortch quits).
+    pub hide_taskbar: bool,
+    /// Windows shrink into their dock icon when minimized (turns off Windows' own animation).
+    pub minimize_effect: bool,
+    /// Show open apps that aren't pinned, after the divider (like a Mac).
+    pub show_running: bool,
+    /// Open websites in their own app window (Microsoft Edge app mode) instead of a browser tab.
+    pub web_app_windows: bool,
     pub apps: Vec<DockApp>,
 }
 
@@ -54,9 +120,12 @@ pub struct DockConfig {
 #[serde(default, rename_all = "camelCase")]
 pub struct DockApp {
     pub id: String,
-    /// "separator" draws a divider instead of an icon.
+    /// "separator" draws a divider; "folder" holds `apps` (opens as a grid).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// Apps inside a folder.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub apps: Vec<DockApp>,
     pub name: String,
     /// "auto" = the app's real Windows icon, or a path to a .png/.svg/.ico/.jpg/.webp file.
     pub icon: String,
@@ -105,9 +174,17 @@ impl Default for DockConfig {
         Self {
             icon_size: 50.0,
             magnification: 1.75,
+            shrink: true,
+            collapsed_apps: 3,
+            always_on_top: false,
+            hide_taskbar: false,
+            minimize_effect: false,
+            show_running: true,
+            web_app_windows: true,
             apps: vec![
                 start_button(),
-                app("files", "File Explorer", "explorer.exe", None, "folder"),
+                task_view(),
+                app("files", "File Explorer", "explorer.exe", Some("explorer.exe"), "folder"),
                 app("chrome", "Google Chrome", "chrome.exe", Some("chrome.exe"), "globe"),
                 app("firefox", "Firefox", "firefox.exe", Some("firefox.exe"), "globe"),
                 DockApp {
@@ -130,7 +207,9 @@ impl Default for DockConfig {
                     ..app("settings", "Settings", "ms-settings:", Some("SystemSettings.exe"), "settings")
                 },
                 DockApp { id: "sep".into(), kind: Some("separator".into()), ..Default::default() },
+                app_library(),
                 app("downloads", "Downloads", "shell:Downloads", None, "download"),
+                show_desktop(),
                 app("trash", "Recycle Bin", "shell:RecycleBinFolder", None, "trash"),
             ],
         }
@@ -142,7 +221,19 @@ fn start_button() -> DockApp {
     app("start", "Start", "nortch:start", None, "windows")
 }
 
-const CONFIG_VERSION: u32 = 2;
+fn task_view() -> DockApp {
+    app("taskview", "Task View", "nortch:taskview", None, "taskview")
+}
+
+fn show_desktop() -> DockApp {
+    app("desktop", "Show Desktop", "nortch:desktop", None, "desktop")
+}
+
+fn app_library() -> DockApp {
+    app("library", "App Library", "nortch:library", None, "library")
+}
+
+const CONFIG_VERSION: u32 = 3;
 
 impl Config {
     /// One-time updates to an existing config.json when the defaults change.
@@ -156,6 +247,26 @@ impl Config {
             self.dock.apps.retain(|a| a.id != "instagram" && a.id != "x");
             if !self.dock.apps.iter().any(|a| a.id == "start") {
                 self.dock.apps.insert(0, start_button());
+            }
+        }
+        if self.config_version < 3 {
+            // v3: Task View, App Library, Show Desktop; File Explorer comes forward when open.
+            let apps = &mut self.dock.apps;
+            let has = |apps: &Vec<DockApp>, id: &str| apps.iter().any(|a| a.id == id);
+            if !has(apps, "taskview") {
+                let at = apps.iter().position(|a| a.id == "start").map_or(0, |i| i + 1);
+                apps.insert(at, task_view());
+            }
+            if let Some(files) = apps.iter_mut().find(|a| a.id == "files" && a.process.is_none()) {
+                files.process = Some("explorer.exe".into());
+            }
+            if !has(apps, "library") {
+                let at = apps.iter().position(|a| a.kind.as_deref() == Some("separator")).map_or(apps.len(), |i| i + 1);
+                apps.insert(at, app_library());
+            }
+            if !has(apps, "desktop") {
+                let at = apps.iter().position(|a| a.id == "trash").unwrap_or(apps.len());
+                apps.insert(at, show_desktop());
             }
         }
         self.config_version = CONFIG_VERSION;
@@ -175,6 +286,8 @@ impl Default for Config {
             wallpaper_background: None,
             island: IslandConfig::default(),
             dock: DockConfig::default(),
+            widgets: WidgetsConfig::default(),
+            system: SystemState::default(),
         }
     }
 }
@@ -267,8 +380,10 @@ pub fn get_config(state: State<'_, ConfigState>) -> Config {
 pub fn save_config(app: AppHandle, config: Config, state: State<'_, ConfigState>) {
     state.update(|c| {
         let version = c.config_version;
+        let system = c.system.clone(); // owned by Rust, never by the page
         *c = config;
         c.config_version = version.max(c.config_version);
+        c.system = system;
     });
     crate::apply_config(&app);
 }

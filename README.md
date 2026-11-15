@@ -14,7 +14,7 @@ Light and dark mode follow Windows (*Settings → Personalization → Colors →
 **Easiest:** every push builds on GitHub Actions (`.github/workflows/build-windows.yml`). Open the repo's **Actions** tab, open the latest *Build Windows app* run, and download the **Nortch-windows** artifact. It contains:
 
 - `nortch.exe`: the app itself, runs as-is (needs the WebView2 runtime, which Windows 11 already has)
-- `Nortch_1.1.0_x64-setup.exe` / `.msi`: installers
+- `Nortch_1.2.0_x64-setup.exe` / `.msi`: installers
 
 **Build it yourself on Windows:**
 ```powershell
@@ -30,35 +30,59 @@ npm run app:build    # → src-tauri/target/release/nortch.exe + installers
 
 | State | Looks like |
 |---|---|
-| Resting | small pill with the time |
+| Resting | small pill with the time (plus a Shelf count when it holds files) |
 | Music playing | grows sideways: album art on the left, live waveform on the right (in the art's colour) |
 | Music paused | stays stretched for a few seconds, then goes back to resting |
 | Timer running | orange timer icon + countdown |
 | Music **and** timer | the timer splits off into its own little circle, like on iPhone |
-| Point at it | opens into the full bar. Switch with **Music · Timer · Clock** at the bottom, or scroll over it |
-| Timer done | "Timer · Done" alert with Repeat / Stop and a chime |
+| Point at it | opens into the full bar. Switch with **Music · Shelf · Timer · Clock** at the bottom, or scroll over it |
+| Files dragged near it | opens a drop zone. Drop to put them on the **Shelf** |
+| Alerts | Timer done (Repeat / Stop + chime), **Charging** when you plug in, **Low Battery** at 20 % and 10 %, files added |
+
+**Shelf:** files you drop on the island stay there until you remove them or shut down. Nortch keeps links to the originals and never copies or moves the files themselves.
+- Click a file to open it.
+- **Drag it out** into Explorer, a chat or an email.
+- **Copy all**, then paste anywhere.
+- Hover a file to show it in its folder or remove it.
 
 The music player's play/pause button morphs between the two shapes. Album art and titles animate when the song changes, long titles scroll, and you can drag the progress bar to seek.
 
 ## The dock
 
+- **Resting pill:** when you're not using the dock, it shrinks to Start plus a few apps. When the pointer comes near, it grows into the full dock.
+- **On the desktop:** windows cover the dock, like the desktop. A maximized app hides it, and a window over part of it hides just that part. **Push the pointer to the bottom edge** and the dock comes up over everything. It goes back when you move away. You can also make it stay on top (Settings → Dock).
 - **Click** an app to open it. If it's already open, its window comes to the front.
-- **Right-click** an icon for: Open, Move Left / Right, **Remove from Dock**, Dock Settings…
-- The **Start** button (four blue panes) opens the Windows Start menu.
+- **Right-click** for: Open, Quit, Move Left / Right, **Move to Folder** (or a new folder), Ungroup, **Remove from Dock**, Dock Settings…
+- **Folders** show their apps on the icon, like iPhone, and open as a grid above the dock.
+- **Open apps** that aren't pinned appear after a divider, like on a Mac. Right-click → **Keep in Dock**.
+- **Start**, **Task View**, **Show Desktop** and **App Library** buttons.
+- **Websites** open in their own window (Edge app mode: no tabs or address bar).
 - If an app can't be opened, its icon shakes. The reason is written to `%APPDATA%\com.nortch.app\nortch.log`.
+
+**Minimize into the Dock (beta, Settings → Dock):** a minimizing window shrinks into its dock icon, like a Mac. While this is on, Windows' own minimize animation is off. It's restored when you turn the option off or quit Nortch. Closing a window can't be animated: Windows destroys the window before anything else can capture it.
+
+**Hide the Windows taskbar (Settings → Dock):** hides the taskbar completely, so the dock and its Start button replace it. The taskbar comes back when you turn this off or quit Nortch, and the next time Nortch starts after a crash.
+
+## App Library
+
+Click the App Library button in the dock (or pick it in the tray). It's a full-screen view of every installed app, Store apps included, grouped into category folders like the iPhone App Library. Start typing to search, and press **Enter** to open the first match. **Esc** or a click outside closes it.
+
+## Widgets
+
+Clock, Calendar, Weather, Notes, System (CPU / memory / battery / disk) and Music sit on the desktop. **Drag** a widget to move it, and **right-click** to remove it. Add more, or set your city for the weather, in Settings → Widgets. Weather comes from Open-Meteo, which is free and needs no account; only the city name is sent.
 
 ## Settings window
 
 Opening **Nortch** from the Start menu opens its Settings window. If Nortch is already running, it brings that window up; it does not open twice. "Start with Windows" starts it quietly, without the window. You can also get there from the tray menu (**Settings…**).
 
 - **General:** Automatic / Light / Dark, show or hide the island and dock, Start with Windows, Quit.
-- **Dock:** icon size, magnification, and the list of apps. Drag to reorder, **–** to remove. **Add App** lists every installed app, Store apps included, with search. You can also **Add Website**, **Add Divider**, or **Reset** to the defaults.
+- **Dock:** size, magnification, and the behaviour options above. The app list supports drag to reorder, **–** to remove, folders, and **Add App** (every installed app, with search). You can also **Add Website**, **New Folder**, **Add Divider**, or **Reset**.
 - **Dynamic Island:** 24-hour clock, album-art colour, timer sound.
+- **Widgets:** turn them on or off, add or remove each one, set the weather city and °F.
 
 ## Using it
 
-- **Tray icon** (near the clock): Settings…, show/hide Island or Dock, **Appearance**, *Start with Windows*, *Reload*, *Quit*.
-- **Tip:** turn on *Settings → Personalization → Taskbar → Automatically hide the taskbar*. The dock sits just above the taskbar, so with it hidden the dock sits at the bottom edge of the screen like on a Mac.
+- **Tray icon** (near the clock): Settings…, App Library, show/hide Island, Dock or Widgets, **Appearance**, *Start with Windows*, *Reload*, *Quit*.
 - Everything in the Settings window is saved to `%APPDATA%\com.nortch.app\config.json`. You can also edit that file by hand (Settings → General → *Open config file*), then pick *Reload* in the tray.
 
 ### config.json
@@ -101,6 +125,9 @@ nortch/
 │   ├── components/
 │   │   ├── Island.jsx          # resting / activity / split bubble / open panels / alert
 │   │   ├── IslandMedia.jsx     # Now Playing: morphing play/pause, art, waveform, scrubber
+│   │   ├── IslandShelf.jsx     # Shelf: drop zone, files, drag out / copy / open
+│   │   ├── Library.jsx         # App Library + dock folder grid
+│   │   ├── Widgets.jsx         # desktop widgets
 │   │   ├── Settings.jsx        # settings window: appearance, dock editor, island options
 │   │   ├── Dock.jsx            # magnification, labels, running dots, launch + activate
 │   │   ├── DockIcon.jsx        # real icon, or Big Sur-style symbol tile
@@ -120,11 +147,14 @@ nortch/
 │       ├── icons.rs            # 256 px icon extraction (IShellItemImageFactory) → PNG
 │       ├── apps.rs             # installed apps list (shell:AppsFolder) + their icons
 │       ├── log.rs              # nortch.log
+│       ├── shelf.rs            # Shelf files, drag-out (OLE), copy (clipboard)
+│       ├── genie.rs            # minimize-into-the-dock animation (DWM thumbnails)
+│       ├── system.rs           # CPU / memory / battery / disk
+│       ├── win.rs              # Win32: z-order on the desktop, app windows, taskbar, keys
 │       ├── launcher.rs         # launch, bring a running app forward, Start key, process list
 │       ├── placement.rs        # top-centre / bottom-centre positioning, DPI aware
 │       ├── assets.rs           # nortch:// protocol: icons, album art, wallpaper (+ its fit mode)
 │       ├── config.rs           # config.json schema + defaults
-│       └── win.rs              # registry helper
 ├── dock/MacOSDock.tsx          # reference: original dock magnification component
 └── resources/…/component.tsx   # reference: original Dynamic Island component
 ```

@@ -3,6 +3,10 @@
 //! * `island`   — Dynamic Island at the top centre: Now Playing (real system media),
 //!   timer, clock; light/dark, tinted by the album art
 //! * `dock`     — macOS dock at the bottom centre with the apps' real icons
+//! * `widgets`  — desktop widgets (clock, calendar, weather, system, notes, music),
+//!   on the desktop layer: app windows cover them
+//! * `library`  — App Library: every installed app in a full-screen grid; also
+//!   shows the dock's folders
 //! * `settings` — a normal window: appearance, dock editor, island options. Opens when
 //!   Nortch is started from the Start menu (not at sign-in) and from the tray.
 //!
@@ -13,34 +17,45 @@
 mod apps;
 mod assets;
 mod config;
+mod genie;
 mod hit_test;
 mod icons;
 mod launcher;
 mod log;
 mod media;
 mod placement;
+mod shelf;
+mod system;
 #[cfg(windows)]
 mod win;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
 use tauri::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 use config::ConfigState;
 use hit_test::HitZones;
 
-const SURFACES: [&str; 2] = ["island", "dock"];
-const ALL_PAGES: [&str; 3] = ["island", "dock", "settings"];
+/// Transparent, click-through surfaces (hit-tested by hit_test.rs).
+const SURFACES: [&str; 3] = ["island", "dock", "widgets"];
+const ALL_PAGES: [&str; 5] = ["island", "dock", "widgets", "library", "settings"];
 /// Passed by the "Start with Windows" entry, so sign-in doesn't pop the settings window.
 const AUTOSTART_ARG: &str = "--autostart";
 
 fn set_visible(app: &AppHandle, label: &str, visible: bool) {
     if let Some(w) = app.get_webview_window(label) {
         app.state::<HitZones>().set_hidden(label, !visible);
+        if w.is_visible().unwrap_or(false) == visible {
+            return;
+        }
         let _ = if visible { w.show() } else { w.hide() };
-        if visible {
+        if visible && label == "island" {
             // Showing can drop the topmost flag on Windows; set it again.
+            // (The dock and widgets live on the desktop layer: hit_test.rs keeps them there.)
             let _ = w.set_always_on_top(true);
         }
     }
@@ -50,6 +65,7 @@ fn set_visible(app: &AppHandle, label: &str, visible: bool) {
 struct TrayItems {
     island: CheckMenuItem<Wry>,
     dock: CheckMenuItem<Wry>,
+    widgets: CheckMenuItem<Wry>,
     autostart: CheckMenuItem<Wry>,
     themes: Vec<CheckMenuItem<Wry>>,
 }
@@ -59,9 +75,13 @@ pub fn apply_config(app: &AppHandle) {
     let cfg = app.state::<ConfigState>().get();
     set_visible(app, "island", cfg.show_island);
     set_visible(app, "dock", cfg.show_dock);
+    set_visible(app, "widgets", cfg.widgets.enabled);
+    app.state::<HitZones>().set_dock_on_top(cfg.dock.always_on_top);
+    apply_system(app);
     if let Some(items) = app.try_state::<TrayItems>() {
         let _ = items.island.set_checked(cfg.show_island);
         let _ = items.dock.set_checked(cfg.show_dock);
+        let _ = items.widgets.set_checked(cfg.widgets.enabled);
         for item in &items.themes {
             let _ = item.set_checked(item.id().as_ref() == format!("theme:{}", cfg.theme));
         }
@@ -84,6 +104,130 @@ fn theme_of(theme: &str) -> Option<tauri::Theme> {
     }
 }
 
+/* ---------- Windows settings Nortch changes (and puts back) ---------- */
+
+static HIDE_TASKBAR: AtomicBool = AtomicBool::new(false);
+
+/// Minimize effect + taskbar hiding, as the config asks. What Windows had before is
+/// remembered in `config.system`, so turning an option off (or quitting) restores it.
+fn apply_system(app: &AppHandle) {
+    let state = app.state::<ConfigState>();
+    let cfg = state.get();
+    let effect = cfg.dock.minimize_effect && cfg.show_dock;
+    genie::set_enabled(effect);
+    HIDE_TASKBAR.store(cfg.dock.hide_taskbar, Ordering::Relaxed);
+    #[cfg(windows)]
+    {
+        if effect {
+            if cfg.system.prev_min_animate.is_none() {
+                let prev = win::min_animate().unwrap_or(1);
+                state.update(|c| c.system.prev_min_animate = Some(prev));
+            }
+            if win::min_animate() != Some(0) {
+                win::set_min_animate(0);
+            }
+        } else if let Some(prev) = cfg.system.prev_min_animate {
+            win::set_min_animate(prev);
+            state.update(|c| c.system.prev_min_animate = None);
+        }
+
+        if cfg.dock.hide_taskbar {
+            if cfg.system.taskbar_was_autohide.is_none() {
+                let was = win::taskbar_autohide();
+                state.update(|c| c.system.taskbar_was_autohide = Some(was));
+                if !was {
+                    // Auto-hide frees the strip the taskbar reserves, so maximized windows fill the screen.
+                    win::set_taskbar_autohide(true);
+                }
+            }
+            win::show_taskbar(false);
+        } else if let Some(was) = cfg.system.taskbar_was_autohide {
+            win::show_taskbar(true);
+            if !was {
+                win::set_taskbar_autohide(false);
+            }
+            state.update(|c| c.system.taskbar_was_autohide = None);
+        } else if !win::taskbar_visible() {
+            // Nortch was closed while hiding it (e.g. it crashed): bring it back.
+            win::show_taskbar(true);
+        }
+    }
+}
+
+/// On quit: give Windows back its taskbar and minimize animation.
+fn restore_system(app: &AppHandle) {
+    #[cfg(windows)]
+    {
+        let state = app.state::<ConfigState>();
+        let cfg = state.get();
+        if let Some(prev) = cfg.system.prev_min_animate {
+            win::set_min_animate(prev);
+        }
+        if let Some(was) = cfg.system.taskbar_was_autohide {
+            win::show_taskbar(true);
+            if !was {
+                win::set_taskbar_autohide(false);
+            }
+        }
+        state.update(|c| c.system = Default::default());
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
+/// Explorer sometimes shows the taskbar again (e.g. after a display change): hide it again.
+fn spawn_taskbar_keeper() {
+    std::thread::spawn(|| loop {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        #[cfg(windows)]
+        if HIDE_TASKBAR.load(Ordering::Relaxed) && win::taskbar_visible() {
+            win::show_taskbar(false);
+        }
+    });
+}
+
+/* ---------- App Library ---------- */
+
+/// Shows the App Library (or one of the dock's folders when `folder` is its id).
+/// `anchor` is where it zooms out of, in the library window's CSS px.
+pub fn open_library(app: &AppHandle, open: Option<serde_json::Value>) {
+    let Some(w) = app.get_webview_window("library") else { return };
+    placement::place_all(app);
+    let _ = w.show();
+    let _ = w.set_always_on_top(true);
+    let _ = w.set_focus();
+    let _ = app.emit_to("library", "library://open", open.unwrap_or(serde_json::Value::Null));
+}
+
+#[derive(serde::Deserialize)]
+struct Anchor {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+/// From the dock: open the library / a folder, zooming out of the clicked icon.
+#[tauri::command]
+fn show_library(app: AppHandle, window: WebviewWindow, folder: Option<String>, anchor: Option<Anchor>) {
+    let rel = anchor.and_then(|a| {
+        let lib = app.get_webview_window("library")?;
+        placement::place_all(&app);
+        let (from, to, scale) = (window.outer_position().ok()?, lib.outer_position().ok()?, window.scale_factor().ok()?);
+        let dx = (from.x - to.x) as f64 / scale;
+        let dy = (from.y - to.y) as f64 / scale;
+        Some(serde_json::json!({ "x": a.x + dx, "y": a.y + dy, "w": a.w, "h": a.h }))
+    });
+    open_library(&app, Some(serde_json::json!({ "folder": folder, "anchor": rel })));
+}
+
+#[tauri::command]
+fn hide_library(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("library") {
+        let _ = w.hide();
+    }
+}
+
 /// Re-read config.json from disk and apply it.
 fn reload(app: &AppHandle) {
     app.state::<ConfigState>().reload();
@@ -91,14 +235,26 @@ fn reload(app: &AppHandle) {
 }
 
 pub fn open_settings(app: &AppHandle) {
+    open_settings_at(app, None);
+}
+
+/// Opens the settings window, optionally on a page ("general", "dock", "island", "widgets").
+pub fn open_settings_at(app: &AppHandle, page: Option<&str>) {
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+        if let Some(p) = page {
+            let _ = app.emit_to("settings", "settings://page", p);
+        }
         return;
     }
     let theme = theme_of(&app.state::<ConfigState>().get().theme);
-    let built = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
+    let url = match page {
+        Some(p) => format!("index.html?page={p}"),
+        None => "index.html".into(),
+    };
+    let built = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App(url.into()))
         .title("Nortch")
         .inner_size(820.0, 680.0)
         .min_inner_size(680.0, 520.0)
@@ -113,8 +269,8 @@ pub fn open_settings(app: &AppHandle) {
 }
 
 #[tauri::command]
-async fn show_settings(app: AppHandle) {
-    open_settings(&app);
+async fn show_settings(app: AppHandle, page: Option<String>) {
+    open_settings_at(&app, page.as_deref());
 }
 
 #[tauri::command]
@@ -141,67 +297,239 @@ fn open_config_file(state: State<'_, ConfigState>) {
     let _ = launcher::open(&path.display().to_string(), None);
 }
 
+fn note_path(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("notes.txt"))
+}
+
+/// The Notes widget's text (its own file, so typing doesn't rewrite config.json).
+#[tauri::command]
+fn load_note(app: AppHandle) -> String {
+    note_path(&app).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn save_note(app: AppHandle, text: String) {
+    if let Some(p) = note_path(&app) {
+        let _ = std::fs::write(p, text);
+    }
+}
+
 #[tauri::command]
 fn quit_app(app: AppHandle) {
     app.exit(0);
 }
 
-/* ---------- dock right-click menu ---------- */
+/* ---------- dock & widget right-click menus ---------- */
+
+/// The open-but-unpinned app a dock menu was shown for (menu events only carry an id).
+#[derive(Default)]
+struct MenuContext {
+    running: Mutex<Option<launcher::OpenApp>>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RunningArg {
+    exe: String,
+    path: String,
+    name: String,
+}
+
+fn is_running(process: &Option<String>) -> bool {
+    #[cfg(windows)]
+    {
+        let names: Vec<String> = process.as_deref().unwrap_or("").split('|').map(|n| n.trim().to_lowercase()).collect();
+        win::app_windows().iter().any(|w| names.contains(&w.exe))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = process;
+        false
+    }
+}
 
 #[tauri::command]
-async fn dock_menu(window: WebviewWindow, index: usize, state: State<'_, ConfigState>) -> Result<(), String> {
-    let apps = state.get().dock.apps;
-    let Some(entry) = apps.get(index) else { return Ok(()) };
+async fn dock_menu(
+    window: WebviewWindow,
+    index: Option<usize>,
+    running: Option<RunningArg>,
+    state: State<'_, ConfigState>,
+    ctx: State<'_, MenuContext>,
+) -> Result<(), String> {
     let app = window.app_handle();
-    let is_sep = entry.kind.as_deref() == Some("separator");
-    let build = || -> tauri::Result<Menu<Wry>> {
+    let apps = state.get().dock.apps;
+    let build = || -> tauri::Result<Option<Menu<Wry>>> {
         let menu = Menu::new(app)?;
-        if !is_sep {
-            menu.append(&MenuItem::with_id(app, format!("dock:open:{index}"), format!("Open {}", entry.name), true, None::<&str>)?)?;
-            menu.append(&PredefinedMenuItem::separator(app)?)?;
+        let item = |id: String, text: &str, enabled: bool| MenuItem::with_id(app, id, text, enabled, None::<&str>);
+        let sep = || PredefinedMenuItem::separator(app);
+        if let Some(r) = &running {
+            *ctx.running.lock().unwrap() = Some(launcher::OpenApp { exe: r.exe.clone(), path: r.path.clone(), name: r.name.clone() });
+            menu.append(&item("run:keep".into(), "Keep in Dock", true)?)?;
+            menu.append(&item("run:quit".into(), "Quit", true)?)?;
+        } else {
+            let Some(i) = index else { return Ok(None) };
+            let Some(entry) = apps.get(i) else { return Ok(None) };
+            let kind = entry.kind.as_deref().unwrap_or("app");
+            if kind != "separator" {
+                menu.append(&item(format!("dock:open:{i}"), "Open", true)?)?;
+                if kind == "app" && entry.process.is_some() && is_running(&entry.process) {
+                    menu.append(&item(format!("dock:quit:{i}"), "Quit", true)?)?;
+                }
+                menu.append(&sep()?)?;
+            }
+            menu.append(&item(format!("dock:left:{i}"), "Move Left", i > 0)?)?;
+            menu.append(&item(format!("dock:right:{i}"), "Move Right", i + 1 < apps.len())?)?;
+            if kind == "app" && !entry.target.starts_with("nortch:") {
+                let folders = Submenu::new(app, "Move to Folder", true)?;
+                for (fi, f) in apps.iter().enumerate().filter(|(_, a)| a.kind.as_deref() == Some("folder")) {
+                    folders.append(&item(format!("dock:tofolder:{i}:{fi}"), &f.name, true)?)?;
+                }
+                folders.append(&item(format!("dock:newfolder:{i}"), "New Folder", true)?)?;
+                menu.append(&folders)?;
+            }
+            if kind == "folder" {
+                menu.append(&item(format!("dock:ungroup:{i}"), "Ungroup Folder", true)?)?;
+            }
+            menu.append(&item(format!("dock:remove:{i}"), "Remove from Dock", true)?)?;
         }
-        menu.append(&MenuItem::with_id(app, format!("dock:left:{index}"), "Move Left", index > 0, None::<&str>)?)?;
-        menu.append(&MenuItem::with_id(app, format!("dock:right:{index}"), "Move Right", index + 1 < apps.len(), None::<&str>)?)?;
-        menu.append(&MenuItem::with_id(app, format!("dock:remove:{index}"), "Remove from Dock", true, None::<&str>)?)?;
-        menu.append(&PredefinedMenuItem::separator(app)?)?;
-        menu.append(&MenuItem::with_id(app, "dock:settings", "Dock Settings…", true, None::<&str>)?)?;
-        Ok(menu)
+        menu.append(&sep()?)?;
+        menu.append(&item("dock:settings".into(), "Dock Settings…", true)?)?;
+        Ok(Some(menu))
     };
-    let menu = build().map_err(|e| e.to_string())?;
+    match build().map_err(|e| e.to_string())? {
+        Some(menu) => window.popup_menu(&menu).map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
+}
+
+#[tauri::command]
+async fn widget_menu(window: WebviewWindow, id: String) -> Result<(), String> {
+    let app = window.app_handle();
+    let menu = (|| -> tauri::Result<Menu<Wry>> {
+        let menu = Menu::new(app)?;
+        menu.append(&MenuItem::with_id(app, format!("widget:remove:{id}"), "Remove Widget", true, None::<&str>)?)?;
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+        menu.append(&MenuItem::with_id(app, "widget:settings", "Edit Widgets…", true, None::<&str>)?)?;
+        Ok(menu)
+    })()
+    .map_err(|e| e.to_string())?;
     window.popup_menu(&menu).map_err(|e| e.to_string())
 }
 
-fn on_dock_menu(app: &AppHandle, event: &MenuEvent) {
+fn on_menu(app: &AppHandle, event: &MenuEvent) {
     let id = event.id().as_ref();
-    let Some(rest) = id.strip_prefix("dock:") else { return };
-    if rest == "settings" {
-        open_settings(app);
-        return;
-    }
-    let (action, index) = match rest.split_once(':') {
-        Some((a, i)) => (a, i.parse::<usize>().unwrap_or(usize::MAX)),
-        None => return,
-    };
     let state = app.state::<ConfigState>();
-    match action {
-        "open" => {
-            if let Some(a) = state.get().dock.apps.get(index) {
-                let _ = launcher::launch_app(a.target.clone(), a.args.clone(), a.fallback.clone(), a.process.clone());
-            }
-        }
-        "remove" => {
-            state.update(|c| {
-                if index < c.dock.apps.len() {
-                    c.dock.apps.remove(index);
-                }
-            });
+    if let Some(rest) = id.strip_prefix("widget:") {
+        if rest == "settings" {
+            open_settings_at(app, Some("widgets"));
+        } else if let Some(wid) = rest.strip_prefix("remove:") {
+            state.update(|c| c.widgets.items.retain(|w| w.id != wid));
             apply_config(app);
         }
-        "left" | "right" => {
+        return;
+    }
+    if let Some(rest) = id.strip_prefix("run:") {
+        let Some(r) = app.state::<MenuContext>().running.lock().unwrap().take() else { return };
+        match rest {
+            "keep" => {
+                state.update(|c| {
+                    let mut entry = config::DockApp {
+                        id: format!("app-{}", r.exe.trim_end_matches(".exe")),
+                        name: r.name.clone(),
+                        icon: "auto".into(),
+                        symbol: Some("app".into()),
+                        target: r.path.clone(),
+                        process: Some(r.exe.clone()),
+                        ..Default::default()
+                    };
+                    while c.dock.apps.iter().any(|a| a.id == entry.id) {
+                        entry.id.push('+');
+                    }
+                    let at = c.dock.apps.iter().position(|a| a.kind.as_deref() == Some("separator")).unwrap_or(c.dock.apps.len());
+                    c.dock.apps.insert(at, entry);
+                });
+                apply_config(app);
+            }
+            "quit" => {
+                let _ = launcher::quit_process(r.exe);
+            }
+            _ => {}
+        }
+        return;
+    }
+    let Some(rest) = id.strip_prefix("dock:") else { return };
+    if rest == "settings" {
+        open_settings_at(app, Some("dock"));
+        return;
+    }
+    let mut parts = rest.split(':');
+    let action = parts.next().unwrap_or("");
+    let index = parts.next().and_then(|i| i.parse::<usize>().ok()).unwrap_or(usize::MAX);
+    let extra = parts.next().and_then(|i| i.parse::<usize>().ok());
+    let entry = state.get().dock.apps.get(index).cloned();
+    match action {
+        "open" => {
+            if let Some(a) = entry {
+                if a.kind.as_deref() == Some("folder") {
+                    open_library(app, Some(serde_json::json!({ "folder": a.id })));
+                } else {
+                    let _ = launcher::launch_app(app.clone(), a.target, a.args, a.fallback, a.process);
+                }
+            }
+        }
+        "quit" => {
+            if let Some(p) = entry.and_then(|a| a.process) {
+                let _ = launcher::quit_process(p);
+            }
+        }
+        "remove" | "left" | "right" | "tofolder" | "newfolder" | "ungroup" => {
             state.update(|c| {
-                let other = if action == "left" { index.wrapping_sub(1) } else { index + 1 };
-                if index < c.dock.apps.len() && other < c.dock.apps.len() {
-                    c.dock.apps.swap(index, other);
+                let apps = &mut c.dock.apps;
+                if index >= apps.len() {
+                    return;
+                }
+                match action {
+                    "remove" => {
+                        apps.remove(index);
+                    }
+                    "left" | "right" => {
+                        let other = if action == "left" { index.wrapping_sub(1) } else { index + 1 };
+                        if other < apps.len() {
+                            apps.swap(index, other);
+                        }
+                    }
+                    "tofolder" => {
+                        if let Some(fi) = extra.filter(|&f| f < apps.len() && f != index) {
+                            let item = apps.remove(index);
+                            let fi = if fi > index { fi - 1 } else { fi };
+                            apps[fi].apps.push(item);
+                        }
+                    }
+                    "newfolder" => {
+                        let item = apps.remove(index);
+                        let mut id = "folder".to_string();
+                        while apps.iter().any(|a| a.id == id) {
+                            id.push('+');
+                        }
+                        apps.insert(
+                            index,
+                            config::DockApp {
+                                id,
+                                kind: Some("folder".into()),
+                                name: "Folder".into(),
+                                symbol: Some("folder".into()),
+                                apps: vec![item],
+                                ..Default::default()
+                            },
+                        );
+                    }
+                    "ungroup" => {
+                        let folder = apps.remove(index);
+                        for (k, child) in folder.apps.into_iter().enumerate() {
+                            apps.insert(index + k, child);
+                        }
+                    }
+                    _ => {}
                 }
             });
             apply_config(app);
@@ -217,6 +545,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let island = CheckMenuItem::with_id(app, "island", "Show Island", true, cfg.show_island, None::<&str>)?;
     let dock = CheckMenuItem::with_id(app, "dock", "Show Dock", true, cfg.show_dock, None::<&str>)?;
+    let widgets = CheckMenuItem::with_id(app, "widgets", "Show Widgets", true, cfg.widgets.enabled, None::<&str>)?;
+    let library = MenuItem::with_id(app, "library", "App Library", true, None::<&str>)?;
     let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
     let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, autostart_on, None::<&str>)?;
     let mut themes = Vec::new();
@@ -230,9 +560,15 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
     let menu = Menu::with_items(
         app,
-        &[&settings, &sep()?, &island, &dock, &appearance, &sep()?, &autostart, &reload_item, &sep()?, &quit],
+        &[&settings, &library, &sep()?, &island, &dock, &widgets, &appearance, &sep()?, &autostart, &reload_item, &sep()?, &quit],
     )?;
-    app.manage(TrayItems { island: island.clone(), dock: dock.clone(), autostart: autostart.clone(), themes });
+    app.manage(TrayItems {
+        island: island.clone(),
+        dock: dock.clone(),
+        widgets: widgets.clone(),
+        autostart: autostart.clone(),
+        themes,
+    });
 
     let mut tray = TrayIconBuilder::with_id("nortch")
         .tooltip("Nortch")
@@ -242,6 +578,12 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             let state = app.state::<ConfigState>();
             match event.id().as_ref() {
                 "settings" => open_settings(app),
+                "library" => open_library(app, None),
+                "widgets" => {
+                    let on = widgets.is_checked().unwrap_or(true);
+                    state.update(|c| c.widgets.enabled = on);
+                    apply_config(app);
+                }
                 "island" => {
                     let on = island.is_checked().unwrap_or(true);
                     state.update(|c| c.show_island = on);
@@ -287,8 +629,10 @@ pub fn run() {
         .manage(icons::IconCache::default())
         .manage(apps::AppsState::default())
         .manage(apps::IconWorker::start())
+        .manage(shelf::ShelfState::default())
+        .manage(MenuContext::default())
         .register_asynchronous_uri_scheme_protocol("nortch", assets::handle_async)
-        .on_menu_event(|app, event| on_dock_menu(app, &event))
+        .on_menu_event(|app, event| on_menu(app, &event))
         .invoke_handler(tauri::generate_handler![
             hit_test::set_hit_rect,
             hit_test::set_hit_pinned,
@@ -303,7 +647,25 @@ pub fn run() {
             icons::dock_icons,
             apps::installed_apps,
             dock_menu,
+            widget_menu,
             show_settings,
+            show_library,
+            hide_library,
+            launcher::open_apps,
+            launcher::quit_process,
+            hit_test::set_hit_rects,
+            genie::set_dock_targets,
+            system::system_stats,
+            shelf::shelf_list,
+            shelf::shelf_add,
+            shelf::shelf_remove,
+            shelf::shelf_clear,
+            shelf::shelf_open,
+            shelf::shelf_reveal,
+            shelf::shelf_copy,
+            shelf::shelf_drag,
+            save_note,
+            load_note,
             get_autostart,
             set_autostart,
             open_config_file,
@@ -326,9 +688,15 @@ pub fn run() {
             placement::place_all(&handle);
 
             let windows: Vec<WebviewWindow> = SURFACES.iter().filter_map(|l| handle.get_webview_window(l)).collect();
-            hit_test::spawn(handle.clone(), windows.clone());
+            let others: Vec<WebviewWindow> = ["library"].iter().filter_map(|l| handle.get_webview_window(l)).collect();
+            handle.state::<HitZones>().set_dock_on_top(cfg.dock.always_on_top);
+            hit_test::spawn(handle.clone(), windows, others);
             set_visible(&handle, "island", cfg.show_island);
             set_visible(&handle, "dock", cfg.show_dock);
+            set_visible(&handle, "widgets", cfg.widgets.enabled);
+            genie::spawn();
+            apply_system(&handle);
+            spawn_taskbar_keeper();
 
             media::spawn(handle.clone());
             build_tray(&handle)?;
@@ -350,6 +718,11 @@ pub fn run() {
                 }
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Nortch");
+        .build(tauri::generate_context!())
+        .expect("error while starting Nortch")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                restore_system(app);
+            }
+        });
 }

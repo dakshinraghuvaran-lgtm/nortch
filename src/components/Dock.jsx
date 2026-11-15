@@ -1,72 +1,178 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { GlassBackdrop } from "./GlassBackdrop";
-import DockIcon from "./DockIcon";
+import DockIcon, { FolderTile } from "./DockIcon";
 import { useHitArea } from "../hooks/useHitArea";
 import { assetUrl, invoke, isTauri } from "../lib/tauri";
 
 /*
- * The macOS dock: frosted bar, real app icons, magnification, label above the
- * hovered icon, a dot under running apps, bounce on launch.
+ * The macOS dock, with a Dynamic-Island twist.
  *
- * Magnification is the macOS cosine curve from dock/MacOSDock.tsx: icons
- * within R of the cursor grow by
- *     scale = 1 + (max - 1) · (1 + cos(π · d / R)) / 2
- * where d is measured against the *unscaled* layout (so the growing bar never
- * feeds back into the curve), and each frame eases toward that target.
+ *  - Rests as a small pill: Start + a few apps. When the pointer comes near it
+ *    grows into the full dock; when the pointer leaves it shrinks back.
+ *  - Lives on the desktop layer (Rust, hit_test.rs): app windows cover it, and
+ *    pushing the pointer to the bottom edge brings it up over everything.
+ *  - Magnification is the macOS cosine curve from dock/MacOSDock.tsx:
+ *        scale = 1 + (max - 1) · (1 + cos(π · d / R)) / 2
+ *    measured against the unscaled layout (so the growing bar never feeds back).
+ *  - Folders open as a grid; the App Library button opens all apps; open apps
+ *    that aren't pinned show after a divider; right-click for Quit / Keep in Dock
+ *    / Move to Folder / Remove.
  */
 
 const SEP_WIDTH = 17;
 const BOTTOM_GAP = 6; // between the bar and the bottom of the window/screen
 const LABEL_ROOM = 44; // reserved above the tallest icon for its label
+const PILL_ZOOM = 0.84; // icon size of the resting pill, relative to the full dock
 export const DOCK_GAP = 0.08; // × icon size, between icons
 export const DOCK_PAD = 0.11; // × icon size, inside the bar
 
 const MemoIcon = memo(DockIcon);
+const MemoFolder = memo(FolderTile);
 const isFile = (icon) => typeof icon === "string" && /[\\/]|\.(png|svg|ico|jpe?g|webp)$/i.test(icon);
+const isSystem = (a) => (a.target ?? "").toLowerCase().startsWith("nortch:");
+const procs = (p) => (p ?? "").split("|").map((s) => s.trim().toLowerCase()).filter(Boolean);
 
 export default function Dock({ config }) {
-  const base = config.dock?.iconSize ?? 50;
-  const maxScale = config.dock?.magnification ?? 1.75;
+  const d = config.dock ?? {};
+  const base = d.iconSize ?? 50;
+  const maxScale = d.magnification ?? 1.75;
   const effectR = base * 2.9;
   const gap = Math.round(base * DOCK_GAP);
   const pad = Math.round(base * DOCK_PAD);
-  const items = config.dock?.apps ?? [];
+  const pinned = useMemo(() => d.apps ?? [], [d.apps]);
+
+  /* ---------- running / open apps ---------- */
+
+  const [running, setRunning] = useState(() => new Set());
+  const [openApps, setOpenApps] = useState([]);
+  useEffect(() => {
+    if (!isTauri) return;
+    const poll = () => {
+      invoke("running_processes", {}, []).then((l) => setRunning(new Set(l ?? [])));
+      if (d.showRunning !== false) invoke("open_apps", {}, []).then((l) => setOpenApps(l ?? []));
+    };
+    poll();
+    const id = setInterval(poll, 2500);
+    return () => clearInterval(id);
+  }, [d.showRunning]);
+
+  // Full list: pinned apps, then open-but-unpinned apps before the right-hand section.
+  const items = useMemo(() => {
+    const pinnedExes = new Set(
+      pinned.flatMap((a) => [...procs(a.process), ...(a.apps ?? []).flatMap((c) => procs(c.process))])
+    );
+    const extra =
+      d.showRunning === false
+        ? []
+        : openApps
+            .filter((o) => !pinnedExes.has(o.exe))
+            .slice(0, 6)
+            .map((o) => ({
+              id: `run:${o.exe}`,
+              name: o.name,
+              target: o.path,
+              process: o.exe,
+              running: o,
+              symbol: "app",
+            }));
+    if (!extra.length) return pinned;
+    const sepAt = pinned.findIndex((a) => a.kind === "separator");
+    const at = sepAt >= 0 ? sepAt : pinned.length;
+    return [...pinned.slice(0, at), { id: "sep:running", kind: "separator" }, ...extra, ...pinned.slice(at)];
+  }, [pinned, openApps, d.showRunning]);
+
+  const isRunning = useCallback(
+    (a) =>
+      !!a.running ||
+      procs(a.process).some((p) => running.has(p)) ||
+      (a.apps ?? []).some((c) => procs(c.process).some((p) => running.has(p))),
+    [running]
+  );
+
+  /* ---------- icons ---------- */
+
+  const [iconIds, setIconIds] = useState(() => new Set());
+  const [iconVer, setIconVer] = useState(0);
+  useEffect(() => {
+    if (!isTauri) return;
+    let alive = true;
+    invoke("dock_icons", {}, []).then((ids) => {
+      if (!alive || !ids) return;
+      setIconIds(new Set(ids));
+      setIconVer(Date.now());
+    });
+    return () => {
+      alive = false;
+    };
+  }, [pinned]);
+
+  const iconFor = useCallback(
+    (a) => {
+      if (!isTauri) return null;
+      if (a.running) return assetUrl(`/fileicon/${encodeURIComponent(a.running.path)}?s=256`);
+      if (isFile(a.icon) || iconIds.has(a.id)) return assetUrl(`/icon/${encodeURIComponent(a.id)}?v=${iconVer}`);
+      return null;
+    },
+    [iconIds, iconVer]
+  );
+
+  /* ---------- pointer: near → open, away → pill ---------- */
 
   const barRef = useRef(null);
   const hoveredRef = useRef(false);
-
-  // Click-through zone: the bar, plus room for grown icons + label while hovered.
-  const { hovered, domHandlers } = useHitArea(() => {
+  const expandedRef = useRef(false);
+  const { hovered, near, domHandlers } = useHitArea(() => {
     const el = barRef.current;
     if (!el) return null;
     const r = el.getBoundingClientRect();
-    if (!hoveredRef.current) return r;
+    if (!hoveredRef.current || !expandedRef.current) return r;
     const extra = base * (maxScale - 1) + LABEL_ROOM;
     return { x: r.left, y: r.top - extra, width: r.width, height: r.height + extra };
   });
   hoveredRef.current = hovered;
 
-  /* ---------- icons ---------- */
-
-  const [icons, setIcons] = useState([]); // index → url | null
+  // Browser preview: approaching the bar counts as "near" (Rust does this in the app).
+  const [previewNear, setPreviewNear] = useState(false);
   useEffect(() => {
-    let alive = true;
-    const url = (a, v) => assetUrl(`/icon/${encodeURIComponent(a.id)}${v ? `?v=${v}` : ""}`);
-    const fileIcons = items.map((a) => (isFile(a.icon) ? url(a) : null));
-    setIcons(fileIcons);
-    if (!isTauri) return;
-    invoke("dock_icons", {}, []).then((has) => {
-      if (!alive || !has) return;
-      const v = Date.now();
-      setIcons(items.map((a, i) => fileIcons[i] ?? (has[i] ? url(a, v) : null)));
-    });
-    return () => {
-      alive = false;
+    if (isTauri) return;
+    const onMove = (e) => {
+      const r = barRef.current?.getBoundingClientRect();
+      if (!r) return;
+      const dx = Math.max(r.left - e.clientX, 0, e.clientX - r.right);
+      const dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom);
+      setPreviewNear(Math.hypot(dx, dy) < 90);
     };
-  }, [items]);
+    window.addEventListener("pointermove", onMove);
+    return () => window.removeEventListener("pointermove", onMove);
+  }, []);
 
-  /* ---------- magnification ---------- */
+  const [open, setOpen] = useState(false);
+  const wantOpen = d.shrink === false || near || hovered || previewNear;
+  useEffect(() => {
+    if (wantOpen) {
+      setOpen(true);
+      return;
+    }
+    const t = setTimeout(() => setOpen(false), 450);
+    return () => clearTimeout(t);
+  }, [wantOpen]);
+  expandedRef.current = open;
+
+  // Which items the resting pill keeps: Start + the first few apps.
+  const pillIds = useMemo(() => {
+    const keep = new Set();
+    const start = items.find((a) => a.target === "nortch:start");
+    if (start) keep.add(start.id);
+    items
+      .filter((a) => !a.kind || a.kind === "folder")
+      .filter((a) => !isSystem(a) && !a.running)
+      .slice(0, Math.max(0, d.collapsedApps ?? 3))
+      .forEach((a) => keep.add(a.id));
+    return keep;
+  }, [items, d.collapsedApps]);
+
+  /* ---------- animation: magnification + pill ⇄ dock ---------- */
 
   const layout = useMemo(() => {
     let x = 0;
@@ -80,56 +186,67 @@ export default function Dock({ config }) {
   }, [items, base, gap]);
 
   const mouseX = useRef(null);
-  const scales = useRef([]);
+  const anim = useRef({ scales: new Map(), presence: new Map(), zoom: PILL_ZOOM });
   const [, setFrame] = useState(0);
   const raf = useRef(0);
+  const settled = useRef(null);
 
-  const targetFor = useCallback(
-    (i, mx) => {
-      if (mx === null || items[i]?.kind === "separator" || maxScale <= 1) return 1;
-      const d = Math.abs(mx - layout.centers[i]);
-      if (d >= effectR) return 1;
-      return 1 + (maxScale - 1) * ((1 + Math.cos((Math.PI * d) / effectR)) / 2);
-    },
-    [items, layout, effectR, maxScale]
+  const targets = useCallback(
+    (mx) =>
+      items.map((it, i) => {
+        const shown = open || pillIds.has(it.id) ? 1 : 0;
+        let scale = 1;
+        if (open && mx !== null && it.kind !== "separator" && maxScale > 1) {
+          const dist = Math.abs(mx - layout.centers[i]);
+          if (dist < effectR) scale = 1 + (maxScale - 1) * ((1 + Math.cos((Math.PI * dist) / effectR)) / 2);
+        }
+        return { id: it.id, scale, shown };
+      }),
+    [items, open, pillIds, layout, effectR, maxScale]
   );
 
-  const animate = useCallback(() => {
+  const step = useCallback(() => {
+    const a = anim.current;
     const mx = mouseX.current;
-    const k = mx === null ? 0.16 : 0.26;
     let moving = false;
-    const cur = scales.current;
-    for (let i = 0; i < items.length; i++) {
-      const t = targetFor(i, mx);
-      const s = cur[i] ?? 1;
-      const n = s + (t - s) * k;
-      const done = Math.abs(t - n) < 0.0015;
-      cur[i] = done ? t : n;
-      if (!done) moving = true;
+    const ease = (cur, to, k) => {
+      const n = cur + (to - cur) * k;
+      if (Math.abs(to - n) < 0.002) return to;
+      moving = true;
+      return n;
+    };
+    for (const t of targets(mx)) {
+      a.scales.set(t.id, ease(a.scales.get(t.id) ?? 1, t.scale, mx === null ? 0.16 : 0.26));
+      a.presence.set(t.id, ease(a.presence.get(t.id) ?? t.shown, t.shown, 0.2));
     }
+    a.zoom = ease(a.zoom, open ? 1 : PILL_ZOOM, 0.2);
     setFrame((f) => (f + 1) & 0xffff);
-    raf.current = moving ? requestAnimationFrame(animate) : 0;
-  }, [items.length, targetFor]);
+    if (moving) raf.current = requestAnimationFrame(step);
+    else {
+      raf.current = 0;
+      settled.current?.();
+    }
+  }, [targets, open]);
 
   const kick = useCallback(() => {
-    if (!raf.current) raf.current = requestAnimationFrame(animate);
-  }, [animate]);
-
+    if (!raf.current) raf.current = requestAnimationFrame(step);
+  }, [step]);
   useEffect(() => {
-    scales.current = items.map((_, i) => scales.current[i] ?? 1);
+    cancelAnimationFrame(raf.current);
+    raf.current = 0;
     kick();
-  }, [items, kick]);
+  }, [kick]);
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
 
-  // Rust reports the pointer left (a click-through window gets no mouseleave).
   useEffect(() => {
-    if (!hovered) {
+    if (!hovered || !open) {
       mouseX.current = null;
       kick();
     }
-  }, [hovered, kick]);
+  }, [hovered, open, kick]);
 
   const onMouseMove = (e) => {
+    if (!open) return;
     mouseX.current = e.clientX - (window.innerWidth / 2 - layout.width / 2);
     kick();
   };
@@ -138,24 +255,30 @@ export default function Dock({ config }) {
     kick();
   };
 
-  /* ---------- running apps + launching ---------- */
+  /* ---------- where each icon is, for "minimize into the Dock" ---------- */
 
-  const [running, setRunning] = useState(() => new Set());
+  const iconEls = useRef(new Map());
+  settled.current = () => {
+    if (!isTauri || !d.minimizeEffect) return;
+    const list = [];
+    for (const it of items) {
+      const el = iconEls.current.get(it.id);
+      if (!el || !(anim.current.presence.get(it.id) > 0.5)) continue;
+      const r = el.getBoundingClientRect();
+      const process = [it.process, ...(it.apps ?? []).map((c) => c.process)].filter(Boolean).join("|");
+      if (process) list.push({ process, x: r.left, y: r.top, w: r.width, h: r.height });
+    }
+    const b = barRef.current?.getBoundingClientRect();
+    invoke("set_dock_targets", {
+      targets: list,
+      fallback: b ? { x: b.left + b.width / 2 - base / 2, y: b.top, w: base, h: base } : null,
+    });
+  };
+
+  /* ---------- clicks ---------- */
+
   const [bouncing, setBouncing] = useState(() => new Set());
   const [failed, setFailed] = useState(() => new Set());
-
-  useEffect(() => {
-    if (!isTauri) return;
-    const poll = () =>
-      invoke("running_processes", {}, []).then((list) => setRunning(new Set(list ?? [])));
-    poll();
-    const id = setInterval(poll, 2500);
-    return () => clearInterval(id);
-  }, []);
-
-  const isRunning = (app) =>
-    !!app.process && app.process.split("|").some((p) => running.has(p.trim().toLowerCase()));
-
   const flash = (setter, id, ms) => {
     setter((s) => new Set(s).add(id));
     setTimeout(
@@ -169,7 +292,16 @@ export default function Dock({ config }) {
     );
   };
 
+  const anchorOf = (id) => {
+    const r = iconEls.current.get(id)?.getBoundingClientRect();
+    return r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
+  };
+
   const onClick = async (app) => {
+    if (app.kind === "folder" || app.target === "nortch:library") {
+      invoke("show_library", { folder: app.kind === "folder" ? app.id : null, anchor: anchorOf(app.id) });
+      return;
+    }
     if (!isTauri) return flash(setBouncing, app.id, 1100);
     const what = await invoke("launch_app", {
       target: app.target ?? "",
@@ -178,30 +310,41 @@ export default function Dock({ config }) {
       process: app.process ?? null,
     });
     if (what === "launched") flash(setBouncing, app.id, 1100);
-    else if (!what) flash(setFailed, app.id, 600); // couldn't open: shake (details in nortch.log)
+    else if (!what) flash(setFailed, app.id, 600); // couldn't open: shake (reason in nortch.log)
   };
 
-  // Right-click: Open / Move / Remove from Dock / Dock Settings… (native menu from Rust).
-  const onContextMenu = (e, index) => {
+  const onContextMenu = (e, app) => {
     e.preventDefault();
     mouseX.current = null;
     kick();
-    invoke("dock_menu", { index });
+    if (app.running) invoke("dock_menu", { running: app.running });
+    else {
+      const index = pinned.findIndex((p) => p.id === app.id);
+      if (index >= 0) invoke("dock_menu", { index });
+    }
   };
 
   /* ---------- render ---------- */
 
-  const sizes = items.map((it, i) => (it.kind === "separator" ? SEP_WIDTH : base * (scales.current[i] ?? 1)));
-  const contentWidth = sizes.reduce((a, b) => a + b, 0) + gap * Math.max(0, items.length - 1);
+  const a = anim.current;
+  const z = a.zoom;
+  const sizeOf = (it) => {
+    const p = a.presence.get(it.id) ?? (open || pillIds.has(it.id) ? 1 : 0);
+    const w = it.kind === "separator" ? SEP_WIDTH : base * (a.scales.get(it.id) ?? 1);
+    return { p, w: w * z * p };
+  };
+  const sized = items.map(sizeOf);
+  const contentWidth = sized.reduce((s, x) => s + x.w + gap * z * x.p, 0) - gap * z;
+  const padZ = pad * z;
 
   let focused = -1;
-  if (mouseX.current !== null) {
+  if (open && mouseX.current !== null) {
     let best = Infinity;
     items.forEach((it, i) => {
       if (it.kind === "separator") return;
-      const d = Math.abs(mouseX.current - layout.centers[i]);
-      if (d < best && d < base / 2 + gap) {
-        best = d;
+      const dist = Math.abs(mouseX.current - layout.centers[i]);
+      if (dist < best && dist < base / 2 + gap) {
+        best = dist;
         focused = i;
       }
     });
@@ -215,7 +358,11 @@ export default function Dock({ config }) {
         onMouseMove={onMouseMove}
         onMouseLeave={onMouseLeave}
         className="pointer-events-auto relative"
-        style={{ width: contentWidth + pad * 2, height: base + pad * 2, borderRadius: Math.round(base * 0.36) }}
+        style={{
+          width: Math.max(contentWidth, 0) + padZ * 2,
+          height: base * z + padZ * 2,
+          borderRadius: Math.round(base * z * 0.36 + padZ * 0.4),
+        }}
       >
         {/* frosted bar */}
         <div className="absolute inset-0 overflow-hidden" style={{ borderRadius: "inherit" }}>
@@ -224,23 +371,29 @@ export default function Dock({ config }) {
         </div>
 
         {/* icons rise out of the bar, so they are not clipped */}
-        <div className="absolute flex items-end" style={{ left: pad, right: pad, bottom: pad, gap }}>
+        <div className="absolute flex items-end" style={{ left: padZ, bottom: padZ }}>
           {items.map((app, i) => {
+            const { p, w } = sized[i];
+            const margin = i > 0 ? gap * z * p : 0;
             if (app.kind === "separator") {
               return (
                 <div
-                  key={app.id ?? `sep-${i}`}
-                  onContextMenu={(e) => onContextMenu(e, i)}
-                  className="flex shrink-0 justify-center"
-                  style={{ width: SEP_WIDTH, height: base }}
+                  key={app.id}
+                  onContextMenu={(e) => onContextMenu(e, app)}
+                  className="flex shrink-0 justify-center overflow-hidden"
+                  style={{ width: w, height: base * z, marginLeft: margin, opacity: p }}
                 >
                   <div className="my-[12%] w-px bg-black/20 dark:bg-white/25" />
                 </div>
               );
             }
-            const size = sizes[i];
             return (
-              <div key={app.id ?? i} className="relative shrink-0" style={{ width: size, height: size }}>
+              <div
+                key={app.id}
+                ref={(el) => (el ? iconEls.current.set(app.id, el) : iconEls.current.delete(app.id))}
+                className="relative shrink-0"
+                style={{ width: w, height: w, marginLeft: margin, opacity: Math.min(1, p * 1.4) }}
+              >
                 <AnimatePresence>
                   {focused === i && (
                     <motion.div
@@ -249,7 +402,7 @@ export default function Dock({ config }) {
                       exit={{ opacity: 0, transition: { duration: 0.08 } }}
                       transition={{ duration: 0.12 }}
                       className="pointer-events-none absolute left-1/2 -translate-x-1/2 whitespace-nowrap"
-                      style={{ bottom: size + 10 }}
+                      style={{ bottom: w + 10 }}
                     >
                       <Label text={app.name} />
                     </motion.div>
@@ -258,19 +411,24 @@ export default function Dock({ config }) {
 
                 <button
                   aria-label={app.name}
+                  tabIndex={-1}
                   onClick={() => onClick(app)}
-                  onContextMenu={(e) => onContextMenu(e, i)}
+                  onContextMenu={(e) => onContextMenu(e, app)}
                   className={`block h-full w-full outline-none transition-[filter] duration-100 active:brightness-[0.6] ${
                     bouncing.has(app.id) ? "dock-bounce" : failed.has(app.id) ? "dock-shake" : ""
                   }`}
                 >
-                  <MemoIcon src={icons[i]} symbol={app.symbol ?? (isFile(app.icon) || app.icon === "auto" ? "app" : app.icon)} />
+                  {app.kind === "folder" ? (
+                    <MemoFolder children={app.apps} iconFor={iconFor} />
+                  ) : (
+                    <MemoIcon src={iconFor(app)} symbol={app.symbol ?? (isFile(app.icon) || app.icon === "auto" ? "app" : app.icon)} />
+                  )}
                 </button>
 
                 {isRunning(app) && (
                   <span
                     className="absolute left-1/2 h-[4px] w-[4px] -translate-x-1/2 rounded-full bg-black/60 dark:bg-white/75"
-                    style={{ bottom: -pad * 0.72 }}
+                    style={{ bottom: -padZ * 0.72, opacity: p }}
                   />
                 )}
               </div>

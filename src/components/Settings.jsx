@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, Reorder, motion, useDragControls } from "framer-motion";
 import {
+  RectangleHorizontal,
+  ChevronDown,
+  FolderPlus,
+  LayoutDashboard,
   GripVertical,
   Globe,
   LayoutGrid,
@@ -14,9 +18,10 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import DockIcon from "./DockIcon";
+import DockIcon, { FolderTile } from "./DockIcon";
+import { WIDGET_KINDS } from "./Widgets";
 import { DEFAULT_CONFIG, useConfig } from "../lib/config";
-import { assetUrl, invoke, isTauri } from "../lib/tauri";
+import { assetUrl, invoke, isTauri, listenHere } from "../lib/tauri";
 
 /*
  * Settings window (opens when Nortch is started from the Start menu, and from
@@ -26,13 +31,15 @@ import { assetUrl, invoke, isTauri } from "../lib/tauri";
 const PAGES = [
   { id: "general", label: "General", Icon: Monitor },
   { id: "dock", label: "Dock", Icon: PanelBottom },
-  { id: "island", label: "Dynamic Island", Icon: LayoutGrid },
+  { id: "island", label: "Dynamic Island", Icon: RectangleHorizontal },
+  { id: "widgets", label: "Widgets", Icon: LayoutDashboard },
 ];
 
 export default function Settings({ theme }) {
   const loaded = useConfig();
   const [cfg, setCfg] = useState(loaded);
-  const [page, setPage] = useState("general");
+  const [page, setPage] = useState(() => new URLSearchParams(location.search).get("page") ?? "general");
+  useEffect(() => listenHere("settings://page", (p) => p && setPage(p)), []);
   const saveTimer = useRef(0);
   const dirty = useRef(false);
 
@@ -44,7 +51,12 @@ export default function Settings({ theme }) {
   const update = useCallback((change) => {
     setCfg((prev) => {
       // Shallow copies: dock items keep their identity, which drag-to-reorder relies on.
-      const next = { ...prev, island: { ...prev.island }, dock: { ...prev.dock, apps: [...prev.dock.apps] } };
+      const next = {
+        ...prev,
+        island: { ...prev.island },
+        dock: { ...prev.dock, apps: [...prev.dock.apps] },
+        widgets: { ...prev.widgets, items: [...(prev.widgets?.items ?? [])] },
+      };
       change(next);
       dirty.current = true;
       clearTimeout(saveTimer.current);
@@ -82,7 +94,7 @@ export default function Settings({ theme }) {
             <span className="relative font-medium">{label}</span>
           </button>
         ))}
-        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.1</div>
+        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.2</div>
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
@@ -98,6 +110,7 @@ export default function Settings({ theme }) {
             {page === "general" && <GeneralPage cfg={cfg} update={update} theme={theme} />}
             {page === "dock" && <DockPage cfg={cfg} update={update} />}
             {page === "island" && <IslandPage cfg={cfg} update={update} />}
+            {page === "widgets" && <WidgetsPage cfg={cfg} update={update} />}
           </motion.div>
         </AnimatePresence>
       </main>
@@ -209,9 +222,44 @@ function DockPage({ cfg, update }) {
         </Row>
       </Group>
 
+      <Group label="Behaviour">
+        <Row label="Shrink when not in use" hint="Rest as a small pill and open when the pointer comes near">
+          <Toggle on={cfg.dock.shrink !== false} onChange={(v) => update((c) => (c.dock.shrink = v))} />
+        </Row>
+        {cfg.dock.shrink !== false && (
+          <Row label="Apps in the small pill" hint="Shown next to Start while the Dock rests">
+            <Stepper value={cfg.dock.collapsedApps ?? 3} min={0} max={8} onChange={(v) => update((c) => (c.dock.collapsedApps = v))} />
+          </Row>
+        )}
+        <Row
+          label="Stay on top of windows"
+          hint="Off: windows cover the Dock like the desktop. Push the pointer to the bottom edge to bring it up."
+        >
+          <Toggle on={!!cfg.dock.alwaysOnTop} onChange={(v) => update((c) => (c.dock.alwaysOnTop = v))} />
+        </Row>
+        <Row label="Show open apps" hint="Apps you have open but haven't pinned appear after the divider">
+          <Toggle on={cfg.dock.showRunning !== false} onChange={(v) => update((c) => (c.dock.showRunning = v))} />
+        </Row>
+        <Row label="Open websites as apps" hint="Websites in the Dock open in their own window, without tabs">
+          <Toggle on={cfg.dock.webAppWindows !== false} onChange={(v) => update((c) => (c.dock.webAppWindows = v))} />
+        </Row>
+        <Row
+          label="Minimize windows into the Dock (beta)"
+          hint="Windows shrink into their Dock icon. Turns off Windows' own minimize animation while on."
+        >
+          <Toggle on={!!cfg.dock.minimizeEffect} onChange={(v) => update((c) => (c.dock.minimizeEffect = v))} />
+        </Row>
+        <Row
+          label="Hide the Windows taskbar"
+          hint="The Dock and its Start button replace it. It comes back when you turn this off or quit Nortch."
+        >
+          <Toggle on={!!cfg.dock.hideTaskbar} onChange={(v) => update((c) => (c.dock.hideTaskbar = v))} />
+        </Row>
+      </Group>
+
       <Group
         label="Apps in the Dock"
-        hint="Drag to reorder. You can also right-click an icon in the Dock to move or remove it."
+        hint="Drag to reorder. Put apps in folders with the folder menu on each row, or right-click an icon in the Dock."
       >
         <Reorder.Group
           axis="y"
@@ -220,7 +268,37 @@ function DockPage({ cfg, update }) {
           className="divide-y divide-black/[0.06] dark:divide-white/[0.06]"
         >
           {apps.map((app, i) => (
-            <DockRow key={app.id} app={app} onRemove={() => update((c) => c.dock.apps.splice(i, 1))} />
+            <DockRow
+              key={app.id}
+              app={app}
+              folders={apps.filter((a) => a.kind === "folder")}
+              onRemove={() => update((c) => c.dock.apps.splice(i, 1))}
+              onRename={(name) => update((c) => (c.dock.apps[i] = { ...c.dock.apps[i], name }))}
+              onMoveToFolder={(folderId) =>
+                update((c) => {
+                  const fi = c.dock.apps.findIndex((a) => a.id === folderId);
+                  if (fi < 0) return;
+                  const [item] = c.dock.apps.splice(i, 1);
+                  const f = c.dock.apps[fi > i ? fi - 1 : fi];
+                  c.dock.apps[fi > i ? fi - 1 : fi] = { ...f, apps: [...(f.apps ?? []), item] };
+                })
+              }
+              onChildOut={(ci) =>
+                update((c) => {
+                  const f = c.dock.apps[i];
+                  const kids = [...(f.apps ?? [])];
+                  const [child] = kids.splice(ci, 1);
+                  c.dock.apps[i] = { ...f, apps: kids };
+                  c.dock.apps.splice(i + 1, 0, child);
+                })
+              }
+              onChildRemove={(ci) =>
+                update((c) => {
+                  const f = c.dock.apps[i];
+                  c.dock.apps[i] = { ...f, apps: (f.apps ?? []).filter((_, k) => k !== ci) };
+                })
+              }
+            />
           ))}
         </Reorder.Group>
         <div className="flex flex-wrap gap-2 border-t border-black/[0.06] p-3 dark:border-white/[0.06]">
@@ -235,6 +313,9 @@ function DockPage({ cfg, update }) {
               <LayoutGrid size={14} /> Add Start Button
             </Button>
           )}
+          <Button onClick={() => add({ id: "folder", kind: "folder", name: "New Folder", symbol: "folder", apps: [] })}>
+            <FolderPlus size={14} /> New Folder
+          </Button>
           <Button onClick={() => add({ id: "sep", kind: "separator" })}>
             <SeparatorVertical size={14} /> Add Divider
           </Button>
@@ -280,6 +361,95 @@ function IslandPage({ cfg, update }) {
   );
 }
 
+function WidgetsPage({ cfg, update }) {
+  const w = cfg.widgets ?? { enabled: true, items: [] };
+  const [city, setCity] = useState(w.city ?? "");
+  const has = (kind) => w.items.some((i) => i.kind === kind);
+  const toggle = (kind) =>
+    update((c) => {
+      if (has(kind)) {
+        c.widgets.items = c.widgets.items.filter((i) => i.kind !== kind);
+        return;
+      }
+      // Next free spot in a 186 px grid, top-left first.
+      const taken = (x, y) =>
+        c.widgets.items.some((i) => {
+          const k = WIDGET_KINDS[i.kind] ?? { w: 170, h: 170 };
+          const n = WIDGET_KINDS[kind];
+          return x < i.x + k.w && x + n.w > i.x && y < i.y + k.h && y + n.h > i.y;
+        });
+      let spot = { x: 28, y: 28 };
+      search: for (let y = 28; y < 900; y += 186)
+        for (let x = 28; x < 1200; x += 186)
+          if (!taken(x, y)) {
+            spot = { x, y };
+            break search;
+          }
+      c.widgets.items = [...c.widgets.items, { id: kind, kind, ...spot }];
+    });
+
+  return (
+    <>
+      <Title>Widgets</Title>
+      <Group>
+        <Row label="Show widgets on the desktop" hint="Drag them to move · right-click to remove">
+          <Toggle on={w.enabled !== false} onChange={(v) => update((c) => (c.widgets.enabled = v))} />
+        </Row>
+      </Group>
+      <Group label="Widgets">
+        {Object.entries(WIDGET_KINDS).map(([kind, meta]) => (
+          <Row key={kind} label={meta.name} hint={meta.w > 200 ? "Medium" : "Small"}>
+            <Button tone={has(kind) ? "default" : "primary"} small onClick={() => toggle(kind)}>
+              {has(kind) ? "Remove" : "Add"}
+            </Button>
+          </Row>
+        ))}
+      </Group>
+      <Group label="Weather" hint="Uses Open-Meteo (free, no account). Only the city name is sent.">
+        <Row label="City">
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              update((c) => (c.widgets.city = city.trim() || null));
+            }}
+          >
+            <input
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              placeholder="e.g. Chennai"
+              className="h-7 w-44 rounded-md bg-black/[0.05] px-2 outline-none ring-[#007aff] focus:ring-2 dark:bg-white/[0.08]"
+            />
+            <Button tone="primary" small>
+              Save
+            </Button>
+          </form>
+        </Row>
+        <Row label="Fahrenheit">
+          <Toggle on={!!w.fahrenheit} onChange={(v) => update((c) => (c.widgets.fahrenheit = v))} />
+        </Row>
+      </Group>
+      <Button onClick={() => update((c) => (c.widgets.items = structuredClone(DEFAULT_CONFIG.widgets.items)))} tone="subtle">
+        Reset widgets
+      </Button>
+    </>
+  );
+}
+
+function Stepper({ value, min, max, onChange }) {
+  return (
+    <div className="flex items-center gap-1">
+      <Button small onClick={() => onChange(Math.max(min, value - 1))}>
+        <Minus size={12} />
+      </Button>
+      <span className="w-6 text-center tabular-nums">{value}</span>
+      <Button small onClick={() => onChange(Math.min(max, value + 1))}>
+        <Plus size={12} />
+      </Button>
+    </div>
+  );
+}
+
 /* ================= dock rows & sheets ================= */
 
 const START_ITEM = { id: "start", name: "Start", icon: "auto", symbol: "windows", target: "nortch:start" };
@@ -290,60 +460,128 @@ function rowIcon(app) {
   return assetUrl(`/icon/${encodeURIComponent(app.id)}`);
 }
 
-function DockRow({ app, onRemove }) {
+function DockRow({ app, folders, onRemove, onRename, onMoveToFolder, onChildOut, onChildRemove }) {
   const controls = useDragControls();
+  const [openKids, setOpenKids] = useState(false);
   const sep = app.kind === "separator";
+  const folder = app.kind === "folder";
+  const canFolder = !sep && !folder && !(app.target ?? "").startsWith("nortch:") && folders.length > 0;
   return (
     <Reorder.Item
       value={app}
       dragListener={false}
       dragControls={controls}
-      className="relative flex h-12 items-center gap-3 bg-white px-3 dark:bg-[#2b2b2d]"
+      className="relative bg-white dark:bg-[#2b2b2d]"
       whileDrag={{ scale: 1.02, boxShadow: "0 8px 24px rgb(0 0 0 / .18)", zIndex: 10 }}
     >
-      <button
-        onPointerDown={(e) => controls.start(e)}
-        className="cursor-grab touch-none text-black/30 active:cursor-grabbing dark:text-white/30"
-        aria-label="Drag to reorder"
-      >
-        <GripVertical size={16} />
-      </button>
-      {sep ? (
-        <div className="flex flex-1 items-center gap-3 text-black/45 dark:text-white/45">
-          <div className="h-6 w-px bg-current" />
-          <span>Divider</span>
+      <div className="flex h-12 items-center gap-3 px-3">
+        <button
+          onPointerDown={(e) => controls.start(e)}
+          className="cursor-grab touch-none text-black/30 active:cursor-grabbing dark:text-white/30"
+          aria-label="Drag to reorder"
+        >
+          <GripVertical size={16} />
+        </button>
+        {sep ? (
+          <div className="flex flex-1 items-center gap-3 text-black/45 dark:text-white/45">
+            <div className="h-6 w-px bg-current" />
+            <span>Divider</span>
+          </div>
+        ) : folder ? (
+          <>
+            <div className="h-8 w-8 shrink-0">
+              <FolderTile children={app.apps ?? []} iconFor={(c) => (isTauri ? rowIcon(c) : null)} />
+            </div>
+            <input
+              value={app.name}
+              onChange={(e) => onRename(e.target.value)}
+              className="min-w-0 flex-1 rounded bg-transparent px-1 font-medium outline-none ring-[#007aff] focus:ring-2"
+              aria-label="Folder name"
+            />
+            <button
+              onClick={() => setOpenKids((v) => !v)}
+              className="flex items-center gap-1 text-[12px] text-black/50 dark:text-white/50"
+            >
+              {(app.apps ?? []).length} apps
+              <ChevronDown size={14} className={`transition-transform ${openKids ? "rotate-180" : ""}`} />
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="h-8 w-8 shrink-0">
+              <RowIcon app={app} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-medium">{app.name}</div>
+              <div className="truncate text-[11px] text-black/40 dark:text-white/40">{describe(app.target)}</div>
+            </div>
+            {canFolder && (
+              <select
+                value=""
+                onChange={(e) => e.target.value && onMoveToFolder(e.target.value)}
+                className="h-6 max-w-[120px] rounded bg-black/[0.05] px-1 text-[11.5px] outline-none dark:bg-white/[0.08]"
+                aria-label="Move to folder"
+              >
+                <option value="">Move to folder…</option>
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </>
+        )}
+        <button
+          onClick={onRemove}
+          aria-label={`Remove ${app.name ?? "divider"}`}
+          className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#ff3b30] text-white opacity-80 transition-opacity hover:opacity-100"
+        >
+          <Minus size={14} strokeWidth={3} />
+        </button>
+      </div>
+      {folder && openKids && (
+        <div className="border-t border-black/[0.05] bg-black/[0.02] py-1 pl-14 pr-3 dark:border-white/[0.05] dark:bg-white/[0.02]">
+          {(app.apps ?? []).length === 0 && (
+            <div className="py-2 text-[12px] text-black/45 dark:text-white/45">Empty — use "Move to folder…" on an app.</div>
+          )}
+          {(app.apps ?? []).map((c, ci) => (
+            <div key={c.id} className="flex h-10 items-center gap-3">
+              <div className="h-7 w-7 shrink-0">
+                <RowIcon app={c} />
+              </div>
+              <div className="min-w-0 flex-1 truncate">{c.name}</div>
+              <button onClick={() => onChildOut(ci)} className="text-[11.5px] text-[#007aff] hover:underline">
+                Move out
+              </button>
+              <button
+                onClick={() => onChildRemove(ci)}
+                aria-label={`Remove ${c.name}`}
+                className="grid h-5 w-5 place-items-center rounded-full bg-[#ff3b30] text-white opacity-80 hover:opacity-100"
+              >
+                <Minus size={12} strokeWidth={3} />
+              </button>
+            </div>
+          ))}
         </div>
-      ) : (
-        <>
-          <div className="h-8 w-8 shrink-0">
-            <RowIcon app={app} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-medium">{app.name}</div>
-            <div className="truncate text-[11px] text-black/40 dark:text-white/40">{describe(app.target)}</div>
-          </div>
-        </>
       )}
-      <button
-        onClick={onRemove}
-        aria-label={`Remove ${app.name ?? "divider"}`}
-        className="grid h-6 w-6 place-items-center rounded-full bg-[#ff3b30] text-white opacity-80 transition-opacity hover:opacity-100"
-      >
-        <Minus size={14} strokeWidth={3} />
-      </button>
     </Reorder.Item>
   );
 }
 
 function RowIcon({ app }) {
   const [broken, setBroken] = useState(false);
-  const src = !broken && app.symbol !== "windows" ? rowIcon(app) : null;
+  const system = (app.target ?? "").startsWith("nortch:");
+  const src = isTauri && !broken && !system ? rowIcon(app) : null;
   if (src) return <img src={src} alt="" className="h-full w-full object-contain" onError={() => setBroken(true)} draggable={false} />;
   return <DockIcon symbol={app.symbol ?? "app"} />;
 }
 
 function describe(target = "") {
   if (target === "nortch:start") return "Opens the Start menu";
+  if (target === "nortch:taskview") return "Shows all open windows";
+  if (target === "nortch:desktop") return "Shows the desktop";
+  if (target === "nortch:library") return "All your apps";
   if (/^shell:AppsFolder\\/i.test(target)) return "Installed app";
   if (/^https?:/i.test(target)) return target.replace(/^https?:\/\//, "");
   if (/[\\/]/.test(target)) return target.split(/[\\/]/).pop();

@@ -1,48 +1,48 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke, isTauri, listenHere } from "../lib/tauri";
 
-
 /**
  * Click-through, crest-style.
  *
  * Tauri can only make a *whole* window ignore the mouse. So every frame we
- * measure the interactive shape (pill / dock bar) and report its rect to Rust.
- * A Rust thread polls the global cursor and calls `set_ignore_cursor_events`
- * — `false` while the cursor is over the rect, `true` everywhere else — so the
- * transparent parts of the window pass clicks to the desktop.
+ * measure the interactive shapes (pill, dock bar, widgets) and report their
+ * rects to Rust. A Rust thread polls the global cursor and calls
+ * `set_ignore_cursor_events` — clickable only while the cursor is over a shape
+ * — so the transparent parts of the window pass clicks through.
  *
  * While the window ignores the mouse the WebView gets no pointer events, so
- * hover comes from Rust (`hit://hover`). In a plain browser we fall back to
- * DOM pointer events on the element.
+ * Rust also reports what the pointer is doing:
+ *   hovered   over a shape
+ *   near      close to the dock (it opens from its pill)
+ *   dragNear  files being dragged near the island
+ * In a plain browser, DOM pointer events stand in.
  *
- * @param {() => DOMRect | {x:number,y:number,width:number,height:number} | null} measure
- * @returns {{ hovered: boolean, domHandlers: object }}
+ * @param {() => (DOMRect | {x,y,width,height} | null | Array)} measure
  */
 export function useHitArea(measure) {
   const [hovered, setHovered] = useState(false);
+  const [near, setNear] = useState(false);
+  const [dragNear, setDragNear] = useState(false);
   const measureRef = useRef(measure);
   measureRef.current = measure;
 
-  // Report the rect whenever it changes (by more than half a pixel).
+  // Report the rects whenever they change (by more than half a pixel).
   useEffect(() => {
     if (!isTauri) return;
     let raf;
-    let last = null;
+    let last = "";
     const tick = () => {
-      const r = measureRef.current?.();
-      const next = r
-        ? { x: r.x ?? r.left, y: r.y ?? r.top, w: r.width, h: r.height }
-        : null;
-      const changed =
-        !last !== !next ||
-        (next &&
-          (Math.abs(next.x - last.x) > 0.5 ||
-            Math.abs(next.y - last.y) > 0.5 ||
-            Math.abs(next.w - last.w) > 0.5 ||
-            Math.abs(next.h - last.h) > 0.5));
-      if (changed) {
-        last = next;
-        invoke("set_hit_rect", { rect: next });
+      const m = measureRef.current?.();
+      const list = (Array.isArray(m) ? m : m ? [m] : []).map((r) => ({
+        x: Math.round((r.x ?? r.left) * 2) / 2,
+        y: Math.round((r.y ?? r.top) * 2) / 2,
+        w: Math.round(r.width * 2) / 2,
+        h: Math.round(r.height * 2) / 2,
+      }));
+      const key = JSON.stringify(list);
+      if (key !== last) {
+        last = key;
+        invoke("set_hit_rects", { rects: list });
       }
       raf = requestAnimationFrame(tick);
     };
@@ -50,20 +50,27 @@ export function useHitArea(measure) {
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  // Rust is the source of truth for "pointer arrived" (a click-through window
-  // gets no DOM events). Leaving is taken from either side, whichever is first,
-  // so the surface can never stay stuck open.
-  useEffect(() => listenHere("hit://hover", (inside) => setHovered(!!inside)), []);
+  // Rust is the source of truth for "pointer arrived"; leaving is taken from
+  // either side, whichever is first, so a surface can never stay stuck open.
+  useEffect(() => listenHere("hit://hover", (v) => setHovered(!!v)), []);
+  useEffect(() => listenHere("hit://near", (v) => setNear(!!v)), []);
+  useEffect(() => listenHere("hit://drag", (v) => setDragNear(!!v)), []);
 
   const domHandlers = {
-    onPointerEnter: () => setHovered(true),
-    onPointerLeave: () => setHovered(false),
+    onPointerEnter: () => {
+      setHovered(true);
+      if (!isTauri) setNear(true);
+    },
+    onPointerLeave: () => {
+      setHovered(false);
+      if (!isTauri) setNear(false);
+    },
   };
 
-  return { hovered, domHandlers };
+  return { hovered, near: near || hovered, dragNear, domHandlers };
 }
 
-/** Keep the window clickable even outside the rect (e.g. while dragging a slider). */
+/** Keep the window clickable even outside its shapes (e.g. while dragging). */
 export function setHitPinned(pinned) {
   return invoke("set_hit_pinned", { pinned });
 }

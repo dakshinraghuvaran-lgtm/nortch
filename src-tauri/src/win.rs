@@ -1,4 +1,9 @@
-//! Small Win32 helpers shared by several modules.
+//! Win32 helpers shared by several modules.
+
+use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+/* ---------------- registry ---------------- */
 
 #[derive(Clone, Copy)]
 pub enum Root {
@@ -13,7 +18,6 @@ pub fn reg_string(root: Root, key: &str, value: Option<&str>) -> Option<String> 
         RegGetValueW, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ,
         RRF_RT_REG_SZ,
     };
-    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
     let hkey = match root {
         Root::CurrentUser => HKEY_CURRENT_USER,
         Root::LocalMachine => HKEY_LOCAL_MACHINE,
@@ -34,9 +38,331 @@ pub fn reg_string(root: Root, key: &str, value: Option<&str>) -> Option<String> 
             &mut size,
         )
     };
-    if rc != 0 {
-        return None;
-    }
+    (rc == 0).then(|| from_wide(&buf))
+}
+
+pub fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+pub fn from_wide(buf: &[u16]) -> String {
     let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    Some(String::from_utf16_lossy(&buf[..len]))
+    String::from_utf16_lossy(&buf[..len])
+}
+
+/* ---------------- keyboard ---------------- */
+
+/// Presses `keys` together (in order) and releases them (in reverse), e.g. Win+D.
+pub fn press_keys(keys: &[u16]) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP};
+    let key = |vk: u16, flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+    };
+    let mut inputs: Vec<INPUT> = keys.iter().map(|&k| key(k, 0)).collect();
+    inputs.extend(keys.iter().rev().map(|&k| key(k, KEYEVENTF_KEYUP)));
+    unsafe {
+        SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+/* ---------------- windows & processes ---------------- */
+
+fn class_of(hwnd: HWND) -> String {
+    let mut buf = [0u16; 128];
+    let n = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+pub fn is_cloaked(hwnd: HWND) -> bool {
+    use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    let mut cloaked: u32 = 0;
+    let hr = unsafe {
+        DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, &mut cloaked as *mut u32 as *mut _, std::mem::size_of::<u32>() as u32)
+    };
+    hr == 0 && cloaked != 0
+}
+
+/// Shell windows that look like app windows but aren't.
+const NOT_APPS: &[&str] = &[
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+    "Windows.UI.Core.CoreWindow",
+    "TopLevelWindowForOverflowXamlIsland",
+    "XamlExplorerHostIslandWindow",
+    "Windows.Internal.Shell.TabProxyWindow",
+    "ApplicationManager_ImmersiveShellWindow",
+    "EdgeUiInputTopWndClass",
+    "NotifyIconOverflowWindow",
+    "Xaml_WindowedPopupClass",
+];
+
+/// A window the user would call "an app's window": visible, titled, not a tool or
+/// shell window, not cloaked (suspended Store apps keep invisible cloaked windows).
+pub fn is_app_window(hwnd: HWND) -> bool {
+    unsafe {
+        if IsWindowVisible(hwnd) == 0
+            || !GetWindow(hwnd, GW_OWNER).is_null()
+            || GetWindowTextLengthW(hwnd) == 0
+            || (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW) != 0
+            || is_cloaked(hwnd)
+        {
+            return false;
+        }
+        if NOT_APPS.contains(&class_of(hwnd).as_str()) {
+            return false;
+        }
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        GetWindowRect(hwnd, &mut r);
+        IsIconic(hwnd) != 0 || (r.right - r.left > 0 && r.bottom - r.top > 0)
+    }
+}
+
+/// (lower-case exe name, full path) of a process.
+pub fn process_of_pid(pid: u32) -> Option<(String, String)> {
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len);
+        CloseHandle(h);
+        (ok != 0).then(|| {
+            let path = String::from_utf16_lossy(&buf[..len as usize]);
+            (path.rsplit('\\').next().unwrap_or(&path).to_lowercase(), path)
+        })
+    }
+}
+
+/// The process behind a window. Store apps live in ApplicationFrameHost's frame;
+/// the real app is the process of the CoreWindow inside it.
+pub fn process_of_window(hwnd: HWND) -> Option<(String, String)> {
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+    let (name, path) = process_of_pid(pid)?;
+    if name == "applicationframehost.exe" {
+        let class = wide("Windows.UI.Core.CoreWindow");
+        let core = unsafe { FindWindowExW(hwnd, std::ptr::null_mut(), class.as_ptr(), std::ptr::null()) };
+        if !core.is_null() {
+            let mut cpid = 0u32;
+            unsafe { GetWindowThreadProcessId(core, &mut cpid) };
+            if let Some(p) = process_of_pid(cpid) {
+                return Some(p);
+            }
+        }
+    }
+    Some((name, path))
+}
+
+pub struct AppWindow {
+    pub hwnd: HWND,
+    pub exe: String,
+    pub path: String,
+}
+
+/// App windows of other processes, front to back.
+pub fn app_windows() -> Vec<AppWindow> {
+    unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let out = &mut *(lparam as *mut Vec<AppWindow>);
+        if is_app_window(hwnd) {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if pid != std::process::id() {
+                if let Some((exe, path)) = process_of_window(hwnd) {
+                    out.push(AppWindow { hwnd, exe, path });
+                }
+            }
+        }
+        1
+    }
+    let mut out: Vec<AppWindow> = Vec::new();
+    unsafe { EnumWindows(Some(visit), &mut out as *mut _ as LPARAM) };
+    out
+}
+
+/// Brings a window to the front (restoring it if minimized). True if it got there.
+pub fn activate(hwnd: HWND) -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_MENU;
+    unsafe {
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        } else {
+            ShowWindow(hwnd, SW_SHOW);
+        }
+        if SetForegroundWindow(hwnd) == 0 || GetForegroundWindow() != hwnd {
+            // Windows only lets the app that got the last input change the foreground;
+            // a tap of Alt counts as input and lifts that lock.
+            press_keys(&[VK_MENU]);
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+        }
+        GetForegroundWindow() == hwnd
+    }
+}
+
+/// Asks every window of the named processes to close (like File → Exit).
+pub fn close_windows_of(names: &[String]) -> usize {
+    let wins: Vec<HWND> = app_windows().into_iter().filter(|w| names.contains(&w.exe)).map(|w| w.hwnd).collect();
+    for &h in &wins {
+        unsafe { PostMessageW(h, WM_CLOSE, 0, 0) };
+    }
+    wins.len()
+}
+
+/* ---------------- z-order: "on the desktop" ---------------- */
+
+/// The window holding the desktop icons (the desktop surface windows sit just above).
+fn desktop_host() -> HWND {
+    unsafe {
+        let progman = FindWindowW(wide("Progman").as_ptr(), std::ptr::null());
+        let defview = wide("SHELLDLL_DefView");
+        if !progman.is_null() && !FindWindowExW(progman, std::ptr::null_mut(), defview.as_ptr(), std::ptr::null()).is_null() {
+            return progman;
+        }
+        let mut found: HWND = std::ptr::null_mut();
+        unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let defview = wide("SHELLDLL_DefView");
+            if class_of(hwnd) == "WorkerW"
+                && !FindWindowExW(hwnd, std::ptr::null_mut(), defview.as_ptr(), std::ptr::null()).is_null()
+            {
+                *(lparam as *mut HWND) = hwnd;
+                return 0;
+            }
+            1
+        }
+        EnumWindows(Some(visit), &mut found as *mut HWND as LPARAM);
+        if found.is_null() {
+            progman
+        } else {
+            found
+        }
+    }
+}
+
+const SWP_QUIET: SET_WINDOW_POS_FLAGS = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+
+/// Keeps `hwnd` just above the desktop: every app window covers it (fully or partly),
+/// and it shows wherever the desktop shows. `ours` are Nortch's other windows, which
+/// don't count as "something in between".
+pub fn pin_above_desktop(hwnd: HWND, ours: &[isize]) {
+    unsafe {
+        let desk = desktop_host();
+        if desk.is_null() {
+            return;
+        }
+        if GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 {
+            SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_QUIET);
+        }
+        // Already in place? (only invisible windows or our own between us and the desktop)
+        let mut next = GetWindow(hwnd, GW_HWNDNEXT);
+        while !next.is_null() && next != desk && (IsWindowVisible(next) == 0 || ours.contains(&(next as isize))) {
+            next = GetWindow(next, GW_HWNDNEXT);
+        }
+        if next == desk {
+            return;
+        }
+        let mut above = GetWindow(desk, GW_HWNDPREV);
+        while !above.is_null() && (above == hwnd || ours.contains(&(above as isize))) {
+            above = GetWindow(above, GW_HWNDPREV);
+        }
+        let after = if above.is_null() { HWND_TOP } else { above };
+        SetWindowPos(hwnd, after, 0, 0, 0, 0, SWP_QUIET);
+    }
+}
+
+pub fn set_topmost(hwnd: HWND, on: bool) {
+    unsafe { SetWindowPos(hwnd, if on { HWND_TOPMOST } else { HWND_NOTOPMOST }, 0, 0, 0, 0, SWP_QUIET) };
+}
+
+/// Is screen point (x, y) covered by another app's window lying above `hwnd`?
+pub fn occluded(hwnd: HWND, x: i32, y: i32, ours: &[isize]) -> bool {
+    unsafe {
+        let mut w = GetWindow(hwnd, GW_HWNDPREV);
+        let pt = POINT { x, y };
+        while !w.is_null() {
+            if !ours.contains(&(w as isize))
+                && IsWindowVisible(w) != 0
+                && (GetWindowLongPtrW(w, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT) == 0
+                && !is_cloaked(w)
+            {
+                let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                GetWindowRect(w, &mut r);
+                if pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom && IsIconic(w) == 0 {
+                    return true;
+                }
+            }
+            w = GetWindow(w, GW_HWNDPREV);
+        }
+        false
+    }
+}
+
+/* ---------------- taskbar ---------------- */
+
+fn taskbars() -> Vec<HWND> {
+    let mut out = Vec::new();
+    unsafe {
+        let main = FindWindowW(wide("Shell_TrayWnd").as_ptr(), std::ptr::null());
+        if !main.is_null() {
+            out.push(main);
+        }
+        let class = wide("Shell_SecondaryTrayWnd");
+        let mut after: HWND = std::ptr::null_mut();
+        loop {
+            after = FindWindowExW(std::ptr::null_mut(), after, class.as_ptr(), std::ptr::null());
+            if after.is_null() {
+                break;
+            }
+            out.push(after);
+        }
+    }
+    out
+}
+
+pub fn taskbar_visible() -> bool {
+    taskbars().first().is_some_and(|&h| unsafe { IsWindowVisible(h) } != 0)
+}
+
+pub fn show_taskbar(show: bool) {
+    for h in taskbars() {
+        unsafe { ShowWindow(h, if show { SW_SHOWNA } else { SW_HIDE }) };
+    }
+}
+
+pub fn taskbar_autohide() -> bool {
+    use windows_sys::Win32::UI::Shell::{SHAppBarMessage, ABM_GETSTATE, ABS_AUTOHIDE, APPBARDATA};
+    let mut abd: APPBARDATA = unsafe { std::mem::zeroed() };
+    abd.cbSize = std::mem::size_of::<APPBARDATA>() as u32;
+    (unsafe { SHAppBarMessage(ABM_GETSTATE, &mut abd) } as u32 & ABS_AUTOHIDE) != 0
+}
+
+pub fn set_taskbar_autohide(on: bool) {
+    use windows_sys::Win32::UI::Shell::{SHAppBarMessage, ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE, APPBARDATA};
+    let mut abd: APPBARDATA = unsafe { std::mem::zeroed() };
+    abd.cbSize = std::mem::size_of::<APPBARDATA>() as u32;
+    abd.hWnd = unsafe { FindWindowW(wide("Shell_TrayWnd").as_ptr(), std::ptr::null()) };
+    abd.lParam = if on { ABS_AUTOHIDE } else { ABS_ALWAYSONTOP } as LPARAM;
+    unsafe { SHAppBarMessage(ABM_SETSTATE, &mut abd) };
+}
+
+/* ---------------- minimize animation setting ---------------- */
+
+pub fn min_animate() -> Option<i32> {
+    let mut ai = ANIMATIONINFO { cbSize: std::mem::size_of::<ANIMATIONINFO>() as u32, iMinAnimate: 0 };
+    let ok = unsafe { SystemParametersInfoW(SPI_GETANIMATION, ai.cbSize, &mut ai as *mut _ as *mut _, 0) };
+    (ok != 0).then_some(ai.iMinAnimate)
+}
+
+pub fn set_min_animate(value: i32) {
+    let mut ai = ANIMATIONINFO { cbSize: std::mem::size_of::<ANIMATIONINFO>() as u32, iMinAnimate: value };
+    unsafe {
+        SystemParametersInfoW(SPI_SETANIMATION, ai.cbSize, &mut ai as *mut _ as *mut _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE)
+    };
 }

@@ -45,7 +45,15 @@ pub async fn installed_apps(refresh: Option<bool>, state: tauri::State<'_, AppsS
 
 /* ---------- icon worker ---------- */
 
-type Job = (String, UriSchemeResponder);
+/// What to draw: a shell item (path, `shell:` folder, `shell:AppsFolder\<id>`),
+/// at what size, and whether to show a thumbnail (images, videos) or just the icon.
+pub struct IconJob {
+    pub parsing_name: String,
+    pub size: i32,
+    pub icon_only: bool,
+}
+
+type Job = (IconJob, UriSchemeResponder);
 
 pub struct IconWorker {
     tx: Mutex<Sender<Job>>,
@@ -61,16 +69,17 @@ impl IconWorker {
                 let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             }
             let mut cache: HashMap<String, Option<Vec<u8>>> = HashMap::new();
-            for (id, responder) in rx {
+            for (job, responder) in rx {
+                let key = format!("{}|{}|{}", job.size, job.icon_only, job.parsing_name);
                 let png = cache
-                    .entry(id.clone())
-                    .or_insert_with(|| crate::icons::imp::extract(&format!(r"shell:AppsFolder\{id}"), 64))
+                    .entry(key)
+                    .or_insert_with(|| crate::icons::imp::extract_with(&job.parsing_name, job.size, job.icon_only))
                     .clone();
                 let response = match png {
                     Some(bytes) => Response::builder()
                         .status(StatusCode::OK)
                         .header("Content-Type", "image/png")
-                        .header("Cache-Control", "max-age=86400")
+                        .header("Cache-Control", "max-age=600")
                         .body(bytes)
                         .unwrap(),
                     None => Response::builder().status(StatusCode::NOT_FOUND).body(Vec::new()).unwrap(),
@@ -81,8 +90,8 @@ impl IconWorker {
         Self { tx: Mutex::new(tx) }
     }
 
-    pub fn request(&self, id: String, responder: UriSchemeResponder) {
-        let _ = self.tx.lock().unwrap().send((id, responder));
+    pub fn request(&self, job: IconJob, responder: UriSchemeResponder) {
+        let _ = self.tx.lock().unwrap().send((job, responder));
     }
 }
 

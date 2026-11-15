@@ -2,17 +2,20 @@ import { useState } from "react";
 import Island from "./components/Island";
 import Dock from "./components/Dock";
 import Settings from "./components/Settings";
+import Library from "./components/Library";
+import Widgets from "./components/Widgets";
 import { WallpaperProvider } from "./components/GlassBackdrop";
 import { useConfig } from "./lib/config";
 import { DEMO_LAYOUT, demoWallpaper } from "./lib/demoWallpaper";
-import { surfaceLabel } from "./lib/tauri";
+import { isTauri, surfaceLabel } from "./lib/tauri";
 import { useTheme } from "./hooks/useTheme";
 
 /*
  * One bundle, three windows: the transparent "island" and "dock" surfaces
  * (tauri.conf.json) and the "settings" window (opened from Rust). Each renders
- * only its own part. In a normal browser (`npm run dev`) the island and dock
- * render over a demo wallpaper; add ?surface=settings for the settings window.
+ * only its own part. Also "widgets" (desktop widgets) and "library" (App Library).
+ * In a normal browser (`npm run dev`) the island, dock and widgets render over a
+ * demo wallpaper; add ?surface=settings or ?surface=library to see those.
  */
 export default function App() {
   const surface = surfaceLabel();
@@ -21,13 +24,13 @@ export default function App() {
   const [previewTheme, setPreviewTheme] = useState(
     () => new URLSearchParams(location.search).get("theme") ?? "system"
   );
-  const theme = useTheme(preview ? previewTheme : config.theme);
+  const theme = useTheme(!isTauri ? previewTheme : config.theme);
 
   if (surface === "settings") return <Settings theme={theme} />;
 
   return (
     <WallpaperProvider>
-      {preview && (
+      {(preview || (!isTauri && surface !== "settings")) && (
         <>
           <div
             className="fixed inset-0 bg-contain bg-center bg-no-repeat"
@@ -46,8 +49,10 @@ export default function App() {
           </div>
         </>
       )}
+      {(surface === "widgets" || preview) && <Widgets config={config} />}
       {(surface === "island" || preview) && <Island config={config} theme={theme} />}
       {(surface === "dock" || preview) && <Dock config={config} />}
+      {surface === "library" && <Library config={config} theme={theme} />}
     </WallpaperProvider>
   );
 }

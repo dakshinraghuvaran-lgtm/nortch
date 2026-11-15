@@ -4,7 +4,8 @@
 //!   the current Windows wallpaper)
 //! * `/icon/<id>`  – a dock entry's icon (extracted from Windows, or the user's image file)
 //! * `/media/art`  – album art of what's playing (media.rs)
-//! * `/appicon/<id>` – icon of an installed app, for the settings window (apps.rs)
+//! * `/appicon/<id>` – icon of an installed app (settings, App Library)
+//! * `/fileicon/<path>?s=<px>&thumb=1` – a file's icon or thumbnail (Shelf, open apps)
 //!
 //! Nothing else is ever served.
 
@@ -22,9 +23,23 @@ use crate::media::MediaState;
 /// Async protocol handler: app icons for the settings list are made on a worker
 /// thread; everything else is answered right away.
 pub fn handle_async<R: Runtime>(ctx: UriSchemeContext<'_, R>, req: Request<Vec<u8>>, responder: UriSchemeResponder) {
-    if let Some(id) = req.uri().path().strip_prefix("/appicon/") {
-        let id = crate::apps::percent_decode(id);
-        ctx.app_handle().state::<crate::apps::IconWorker>().request(id, responder);
+    use crate::apps::{percent_decode, IconJob, IconWorker};
+    let path = req.uri().path();
+    let query = req.uri().query().unwrap_or("");
+    let param = |k: &str| query.split('&').find_map(|kv| kv.strip_prefix(k).and_then(|v| v.strip_prefix('=')));
+    let job = if let Some(id) = path.strip_prefix("/appicon/") {
+        Some(IconJob { parsing_name: format!(r"shell:AppsFolder\{}", percent_decode(id)), size: 64, icon_only: true })
+    } else if let Some(p) = path.strip_prefix("/fileicon/") {
+        Some(IconJob {
+            parsing_name: percent_decode(p),
+            size: param("s").and_then(|v| v.parse().ok()).unwrap_or(96).clamp(16, 256),
+            icon_only: param("thumb") != Some("1"),
+        })
+    } else {
+        None
+    };
+    if let Some(job) = job {
+        ctx.app_handle().state::<IconWorker>().request(job, responder);
         return;
     }
     responder.respond(handle(ctx, req));
@@ -53,6 +68,7 @@ fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, req: Request<Vec<u8>>) -> Re
             .dock
             .apps
             .iter()
+            .flat_map(|a| std::iter::once(a).chain(a.apps.iter()))
             .find(|a| a.id == id)
             .map(|a| PathBuf::from(expand_env(&a.icon)))
             .filter(|p| p.is_file())

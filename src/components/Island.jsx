@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, Clock3, Music2, Pause, Play, RotateCcw, Timer, X } from "lucide-react";
+import { BatteryCharging, BatteryLow, Bell, Clock3, Inbox, Music2, Pause, Play, RotateCcw, Timer, X } from "lucide-react";
 import { GlassBackdrop } from "./GlassBackdrop";
 import { CompactMedia, MediaPanel } from "./IslandMedia";
+import { DropZone, ShelfPanel, useFileDrop, useShelf } from "./IslandShelf";
+import { invoke, isTauri } from "../lib/tauri";
 import { useHitArea } from "../hooks/useHitArea";
 import { useClock } from "../hooks/useClock";
 import { useNowPlaying } from "../hooks/useNowPlaying";
@@ -16,8 +18,9 @@ import { TIMER_PRESETS, clock, useTimer } from "../hooks/useTimer";
  *   activity  grows sideways only while something is happening:
  *             music playing → art + waveform, timer running → countdown
  *             (both → the timer splits off into its own bubble)
- *   hover     opens into the full bar: Music / Timer / Clock
- *   alert     timer done
+ *   hover     opens into the full bar: Music / Shelf / Timer / Clock
+ *   drop      files dragged near it: drop them on the Shelf
+ *   alert     timer done, charger plugged in, battery low, files added
  *
  * Music that's paused stops counting as activity after a few seconds, so the
  * island goes back to its small resting size — it doesn't sit stretched forever.
@@ -27,11 +30,14 @@ const SPRING = { type: "spring", stiffness: 400, damping: 33, mass: 0.9 };
 
 const SIZE = {
   idle: { width: 128, height: 32, borderRadius: 16 },
+  idleShelf: { width: 156, height: 32, borderRadius: 16 },
+  drop: { width: 400, height: 96, borderRadius: 40 },
   compactMedia: { width: 272, height: 32, borderRadius: 16 },
   compactTimer: { width: 220, height: 32, borderRadius: 16 },
   alert: { width: 372, height: 76, borderRadius: 38 },
   // All panels share one size, so switching never moves the edge out from under the pointer.
   media: { width: 430, height: 222, borderRadius: 44 },
+  shelf: { width: 430, height: 222, borderRadius: 44 },
   timer: { width: 430, height: 222, borderRadius: 44 },
   clock: { width: 430, height: 222, borderRadius: 44 },
 };
@@ -44,25 +50,33 @@ const ORANGE = "text-sys-orange dark:text-sys-orange-dark";
 
 export default function Island({ config, theme }) {
   const wrapRef = useRef(null);
-  const { hovered, domHandlers } = useHitArea(() => wrapRef.current?.getBoundingClientRect());
+  const { hovered, dragNear, domHandlers } = useHitArea(() => wrapRef.current?.getBoundingClientRect());
 
   const media = useNowPlaying();
   const artRgb = useArtColor(config.island?.adaptiveColor === false ? null : media?.artUrl);
   const accent = accentFor(artRgb, theme);
   const musicActive = useMusicActivity(media);
 
-  const [alert, setAlert] = useState(false);
+  // Short-lived activities: { kind: "timer" | "charging" | "low" | "shelf", ... }
+  const [alert, setAlert] = useState(null);
   const chime = config.island?.chime !== false;
   const onDone = useCallback(() => {
-    setAlert(true);
+    setAlert({ kind: "timer" });
     if (chime) playChime();
   }, [chime]);
   const timer = useTimer(onDone);
   useEffect(() => {
     if (!alert) return;
-    const t = setTimeout(() => setAlert(false), 10_000);
+    const t = setTimeout(() => setAlert(null), alert.kind === "timer" ? 10_000 : 3200);
     return () => clearTimeout(t);
   }, [alert]);
+  useBatteryAlerts(setAlert);
+
+  const shelf = useShelf();
+  const drop = useFileDrop(async (paths) => {
+    const added = await shelf.add(paths);
+    setAlert({ kind: "shelf", count: added || paths.length });
+  });
 
   // Hover (debounced) → expanded. Which panel opens depends on what's going on.
   const [expanded, setExpanded] = useState(false);
@@ -81,9 +95,11 @@ export default function Island({ config, theme }) {
                 ? "media"
                 : timer.active
                   ? "timer"
-                  : media
-                    ? "media"
-                    : "clock"
+                  : shelf.files.length
+                    ? "shelf"
+                    : media
+                      ? "media"
+                      : "clock"
           );
         }
         setExpanded(openState);
@@ -93,17 +109,18 @@ export default function Island({ config, theme }) {
     return () => clearTimeout(t);
   }, [openState]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const panels = media ? ["media", "timer", "clock"] : ["timer", "clock"];
+  const panels = media ? ["media", "shelf", "timer", "clock"] : ["shelf", "timer", "clock"];
   const shownPanel = panels.includes(panel) ? panel : panels[0];
 
   let view;
-  if (alert) view = "alert";
+  if (dragNear || drop.over) view = "drop";
+  else if (alert) view = "alert";
   else if (expanded) view = shownPanel;
   else if (musicActive) view = "compactMedia";
   else if (timer.active) view = "compactTimer";
-  else view = "idle";
+  else view = shelf.files.length ? "idleShelf" : "idle";
   const showBubble = view === "compactMedia" && timer.active;
-  const isExpanded = view === "media" || view === "timer" || view === "clock";
+  const isExpanded = ["media", "shelf", "timer", "clock"].includes(view);
 
   const lastWheel = useRef(0);
   const onWheel = (e) => {
@@ -118,7 +135,7 @@ export default function Island({ config, theme }) {
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-0 flex justify-center pt-1.5">
-      <div ref={wrapRef} {...domHandlers} className="pointer-events-auto flex items-start gap-2">
+      <div ref={wrapRef} {...domHandlers} {...drop.dom} className="pointer-events-auto flex items-start gap-2">
         <motion.div
           initial={false}
           animate={SIZE[view]}
@@ -138,21 +155,24 @@ export default function Island({ config, theme }) {
               animate={{ opacity: 1, scale: 1, filter: "blur(0px)", transition: { ...SPRING, delay: 0.06 } }}
               exit={{ opacity: 0, scale: 0.94, filter: "blur(8px)", transition: { duration: 0.14 } }}
             >
-              {view === "idle" && <Idle config={config} />}
+              {(view === "idle" || view === "idleShelf") && <Idle config={config} shelfCount={shelf.files.length} />}
+              {view === "drop" && <DropZone active={drop.over} />}
+              {view === "shelf" && <ShelfPanel shelf={shelf} />}
               {view === "compactMedia" && <CompactMedia media={media} accent={accent} />}
               {view === "compactTimer" && <CompactTimer timer={timer} />}
               {view === "media" && <MediaPanel media={media} accent={accent} onHold={setHold} />}
               {view === "timer" && <TimerPanel timer={timer} />}
               {view === "clock" && <ClockPanel config={config} />}
-              {view === "alert" && (
+              {view === "alert" && alert.kind === "timer" && (
                 <TimerAlert
                   onRepeat={() => {
-                    setAlert(false);
+                    setAlert(null);
                     timer.start(timer.total / 60_000);
                   }}
-                  onDismiss={() => setAlert(false)}
+                  onDismiss={() => setAlert(null)}
                 />
               )}
+              {view === "alert" && alert.kind !== "timer" && <InfoAlert alert={alert} />}
             </motion.div>
           </AnimatePresence>
 
@@ -237,13 +257,71 @@ function Surface({ theme, tint = null }) {
 
 /* ---------------- compact ---------------- */
 
-function Idle({ config }) {
+function Idle({ config, shelfCount }) {
   const now = useClock();
   return (
-    <div className="flex h-full items-center justify-center">
+    <div className="flex h-full items-center justify-center gap-2.5">
+      {shelfCount > 0 && (
+        <span className="flex items-center gap-1 text-[11px] font-semibold text-sys-blue dark:text-sys-blue-dark">
+          <Inbox size={13} strokeWidth={2.4} />
+          {shelfCount}
+        </span>
+      )}
       <span className="text-[12.5px] font-semibold tabular-nums tracking-tight opacity-85">
         {timeString(now, config.island?.use24h)}
       </span>
+    </div>
+  );
+}
+
+/** Watches the battery: "Charging" when the charger goes in, a warning at 20 % and 10 %. */
+function useBatteryAlerts(setAlert) {
+  const last = useRef(null);
+  useEffect(() => {
+    if (!isTauri) return;
+    const poll = () =>
+      invoke("system_stats", {}, null).then((s) => {
+        const b = s?.battery;
+        if (!b) return;
+        const prev = last.current;
+        if (prev && !prev.pluggedIn && b.pluggedIn) setAlert({ kind: "charging", percent: b.percent });
+        if (prev && !b.pluggedIn && ((prev.percent > 20 && b.percent <= 20) || (prev.percent > 10 && b.percent <= 10)))
+          setAlert({ kind: "low", percent: b.percent });
+        last.current = b;
+      });
+    poll();
+    const id = setInterval(poll, 4000);
+    return () => clearInterval(id);
+  }, [setAlert]);
+}
+
+function InfoAlert({ alert }) {
+  const meta = {
+    charging: { Icon: BatteryCharging, tone: "text-[#34c759]", title: "Charging", body: `${alert.percent}%` },
+    low: { Icon: BatteryLow, tone: "text-[#ff3b30]", title: "Low Battery", body: `${alert.percent}% remaining` },
+    shelf: {
+      Icon: Inbox,
+      tone: "text-sys-blue dark:text-sys-blue-dark",
+      title: "Added to Shelf",
+      body: `${alert.count} item${alert.count === 1 ? "" : "s"} · point at the island to see them`,
+    },
+  }[alert.kind];
+  if (!meta) return null;
+  const { Icon } = meta;
+  return (
+    <div className="flex h-full items-center gap-3 px-5">
+      <motion.div
+        className={`grid h-11 w-11 place-items-center rounded-full bg-current/15 ${meta.tone}`}
+        initial={{ scale: 0.4, rotate: -20 }}
+        animate={{ scale: 1, rotate: 0 }}
+        transition={SPRING}
+      >
+        <Icon size={24} strokeWidth={2.2} />
+      </motion.div>
+      <div className="min-w-0">
+        <div className={`text-[13px] font-semibold ${meta.tone}`}>{meta.title}</div>
+        <div className="truncate text-[15px] font-semibold leading-tight">{meta.body}</div>
+      </div>
     </div>
   );
 }
@@ -389,6 +467,7 @@ function TimerAlert({ onRepeat, onDismiss }) {
 
 const PANEL_META = {
   media: { Icon: Music2, label: "Music" },
+  shelf: { Icon: Inbox, label: "Shelf" },
   timer: { Icon: Timer, label: "Timer" },
   clock: { Icon: Clock3, label: "Clock" },
 };

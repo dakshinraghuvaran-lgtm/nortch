@@ -20,8 +20,10 @@ fn dock_size(app: &AppHandle) -> (f64, f64) {
     let n_icons = cfg.apps.iter().filter(|a| a.kind.as_deref() != Some("separator")).count() as f64;
     let n_seps = cfg.apps.len() as f64 - n_icons;
     let rest = n_icons * base + n_seps * 17.0 + gap * (cfg.apps.len().max(1) - 1) as f64 + pad * 2.0;
-    // Under the cursor ~3 icons grow; allow for their combined growth.
-    let width = rest + base * (mag - 1.0) * 3.4 + 40.0;
+    // Under the cursor ~3 icons grow; allow for their combined growth, and for a few
+    // open-but-unpinned apps after the divider.
+    let running = if cfg.show_running { base * 6.0 } else { 0.0 };
+    let width = rest + running + base * (mag - 1.0) * 3.4 + 40.0;
     let height = base * mag + pad + 6.0 + 44.0 + 14.0;
     (width.ceil(), height.ceil())
 }
@@ -41,6 +43,26 @@ pub fn place_all(app: &AppHandle) {
             eprintln!("[nortch] place dock: {e}");
         }
     }
+    for (label, work_area) in [("widgets", true), ("library", false)] {
+        if let Some(w) = app.get_webview_window(label) {
+            if let Err(e) = cover_monitor(&w, work_area) {
+                eprintln!("[nortch] place {label}: {e}");
+            }
+        }
+    }
+}
+
+/// Fills the primary monitor (or just its work area, which leaves the taskbar free).
+fn cover_monitor(w: &WebviewWindow, work_area: bool) -> tauri::Result<()> {
+    let Some(mon) = monitor(w) else { return Ok(()) };
+    let (pos, size) = if work_area {
+        let a = mon.work_area();
+        (a.position, a.size)
+    } else {
+        (*mon.position(), *mon.size())
+    };
+    w.set_size(tauri::PhysicalSize::new(size.width, size.height))?;
+    w.set_position(PhysicalPosition::new(pos.x, pos.y))
 }
 
 fn place_island(w: &WebviewWindow) -> tauri::Result<()> {

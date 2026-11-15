@@ -1,6 +1,6 @@
 [package]
 name = "nortch"
-version = "1.1.0"
+version = "1.2.0"
 description = "Divine glass Dynamic Island + macOS-style Dock for Windows"
 edition = "2021"
 default-run = "nortch"
@@ -29,7 +29,17 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_Registry",
   "Win32_System_Threading",
   "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
   "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_System_SystemInformation",
+  "Win32_System_Power",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Ole",
+  "Win32_System_Memory",
+  "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader",
+  "Win32_UI_Controls",
+  "Win32_UI_Accessibility",
 ] }
 # WinRT media session (Now Playing) and shell icon extraction.
 windows = { version = "0.62", features = [
@@ -45,8 +55,12 @@ windows = { version = "0.62", features = [
   "Win32_Storage_EnhancedStorage",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Variant",
+  "Win32_System_Ole",
+  "Win32_System_SystemServices",
 ] }
 png = "0.18"
+# For #[implement] (the Shelf's drag-out source).
+windows-core = "0.62"
 
 [profile.release]
 codegen-units = 1
