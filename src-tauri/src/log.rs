@@ -34,6 +34,47 @@ pub fn init_early() {
         let thread = std::thread::current();
         line(format!("PANIC in thread '{}': {info}", thread.name().unwrap_or("?")));
     }));
+    #[cfg(windows)]
+    unsafe {
+        windows_sys::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter(Some(on_crash));
+    }
+}
+
+/// Native crashes (access violations etc., e.g. inside a Windows component or a
+/// third-party DLL) never reach Rust's panic hook: record which module crashed.
+#[cfg(windows)]
+unsafe extern "system" fn on_crash(info: *const windows_sys::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS) -> i32 {
+    use windows_sys::Win32::System::LibraryLoader::{
+        GetModuleFileNameW, GetModuleHandleExW, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+        GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+    };
+    if info.is_null() || (*info).ExceptionRecord.is_null() {
+        return 0;
+    }
+    let rec = &*(*info).ExceptionRecord;
+    let addr = rec.ExceptionAddress as usize;
+    let mut module: windows_sys::Win32::Foundation::HMODULE = std::ptr::null_mut();
+    let mut name = String::from("?");
+    let mut offset = 0usize;
+    if GetModuleHandleExW(
+        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        addr as *const u16,
+        &mut module,
+    ) != 0
+    {
+        let mut buf = [0u16; 512];
+        let n = GetModuleFileNameW(module, buf.as_mut_ptr(), buf.len() as u32) as usize;
+        name = String::from_utf16_lossy(&buf[..n]);
+        offset = addr.wrapping_sub(module as usize);
+    }
+    line(format!(
+        "CRASH: exception 0x{:08X} in {} +0x{:X} (thread '{}')",
+        rec.ExceptionCode as u32,
+        name,
+        offset,
+        std::thread::current().name().unwrap_or("?")
+    ));
+    0 // EXCEPTION_CONTINUE_SEARCH: let Windows end the process as usual
 }
 
 pub fn line(msg: impl AsRef<str>) {

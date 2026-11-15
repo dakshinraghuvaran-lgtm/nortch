@@ -190,27 +190,45 @@ fn open_apps_now() -> Vec<OpenApp> {
         .collect()
 }
 
+/// "Google Chrome" for chrome.exe: the FileDescription in the exe's version
+/// resource (plain file reading, no shell or COM), else the capitalised name.
 #[cfg(windows)]
 fn describe_exe(path: &str, exe: &str) -> String {
-    use windows::core::HSTRING;
-    use windows::Win32::Storage::EnhancedStorage::PKEY_FileDescription;
-    use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_APARTMENTTHREADED};
-    use windows::Win32::UI::Shell::{IShellItem2, SHCreateItemFromParsingName};
+    use windows_sys::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
     let fallback = || {
         let stem = exe.trim_end_matches(".exe");
         let mut c = stem.chars();
         c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
     };
+    let wpath = crate::win::wide(path);
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem2>(&HSTRING::from(path), None) else { return fallback() };
-        match item.GetString(&PKEY_FileDescription) {
-            Ok(p) => {
-                let s = p.to_string().unwrap_or_default();
-                CoTaskMemFree(Some(p.0 as *const _));
-                if s.trim().is_empty() { fallback() } else { s.trim().to_string() }
-            }
-            Err(_) => fallback(),
+        let mut handle = 0u32;
+        let size = GetFileVersionInfoSizeW(wpath.as_ptr(), &mut handle);
+        if size == 0 {
+            return fallback();
+        }
+        let mut buf = vec![0u8; size as usize];
+        if GetFileVersionInfoW(wpath.as_ptr(), 0, size, buf.as_mut_ptr().cast()) == 0 {
+            return fallback();
+        }
+        let mut ptr: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut len = 0u32;
+        let translation = crate::win::wide("\\VarFileInfo\\Translation");
+        if VerQueryValueW(buf.as_ptr().cast(), translation.as_ptr(), &mut ptr, &mut len) == 0 || len < 4 || ptr.is_null() {
+            return fallback();
+        }
+        let lang = *(ptr as *const u16);
+        let cp = *(ptr as *const u16).add(1);
+        let key = crate::win::wide(&format!("\\StringFileInfo\\{lang:04x}{cp:04x}\\FileDescription"));
+        if VerQueryValueW(buf.as_ptr().cast(), key.as_ptr(), &mut ptr, &mut len) == 0 || len == 0 || ptr.is_null() {
+            return fallback();
+        }
+        let text = std::slice::from_raw_parts(ptr as *const u16, len as usize);
+        let s = crate::win::from_wide(text).trim().to_string();
+        if s.is_empty() {
+            fallback()
+        } else {
+            s
         }
     }
 }

@@ -52,9 +52,13 @@ export default function Dock({ config }) {
       invoke("running_processes", {}, []).then((l) => setRunning(new Set(l ?? [])));
       if (d.showRunning !== false) invoke("open_apps", {}, []).then((l) => setOpenApps(l ?? []));
     };
-    poll();
+    // Let Nortch finish starting before the first look at open apps.
+    const first = setTimeout(poll, 3000);
     const id = setInterval(poll, 2500);
-    return () => clearInterval(id);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
   }, [d.showRunning]);
 
   // Full list: pinned apps, then open-but-unpinned apps before the right-hand section.

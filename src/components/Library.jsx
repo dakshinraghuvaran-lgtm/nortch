@@ -55,9 +55,10 @@ export default function Library({ config, theme }) {
     []
   );
 
+  // Load the app list the first time the library is actually opened (not at startup).
   useEffect(() => {
-    if (apps === null) invoke("installed_apps", {}, DEMO_APPS).then((l) => setApps(l ?? []));
-  }, [apps]);
+    if (state && !state.closing && apps === null) invoke("installed_apps", {}, DEMO_APPS).then((l) => setApps(l ?? []));
+  }, [state, apps]);
 
   const close = useCallback(() => setState((s) => (s ? { ...s, closing: true } : s)), []);
 

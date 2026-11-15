@@ -114,72 +114,73 @@ pub fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Asks Windows for the Start menu's app list with PowerShell's `Get-StartApps`,
+/// in a separate process: enumerating the shell's app folder in-process loads
+/// third-party shell extensions into Nortch, and a crashing one would take
+/// Nortch down with it.
 #[cfg(windows)]
 mod imp {
     use super::InstalledApp;
-    use windows::core::{Interface, PWSTR};
-    use windows::Win32::Storage::EnhancedStorage::PKEY_Link_TargetParsingPath;
-    use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED};
-    use windows::Win32::UI::Shell::{
-        BHID_EnumItems, IEnumShellItems, IShellItem, IShellItem2, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY,
-        SIGDN_PARENTRELATIVEPARSING,
-    };
+    use serde::Deserialize;
+    use std::os::windows::process::CommandExt;
 
-    unsafe fn take(p: PWSTR) -> String {
-        let s = p.to_string().unwrap_or_default();
-        CoTaskMemFree(Some(p.0 as *const _));
-        s
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    #[derive(Deserialize)]
+    struct Entry {
+        #[serde(rename = "Name", default)]
+        name: String,
+        #[serde(rename = "AppID", default)]
+        app_id: String,
     }
 
     pub fn list() -> Vec<InstalledApp> {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            let out = list_inner().unwrap_or_default();
-            CoUninitialize();
-            out
-        }
-    }
-
-    unsafe fn list_inner() -> windows::core::Result<Vec<InstalledApp>> {
-        let folder: IShellItem = SHCreateItemFromParsingName(windows::core::w!("shell:AppsFolder"), None)?;
-        let items: IEnumShellItems = folder.BindToHandler(None, &BHID_EnumItems)?;
-        let mut out: Vec<InstalledApp> = Vec::new();
-        loop {
-            let mut batch = [None];
-            let mut fetched = 0u32;
-            if items.Next(&mut batch, Some(&mut fetched)).is_err() || fetched == 0 {
-                break;
+        let script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \
+                      Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress";
+        let out = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        let out = match out {
+            Ok(o) if o.status.success() => o.stdout,
+            Ok(o) => {
+                crate::log::line(format!("apps: Get-StartApps failed: {}", String::from_utf8_lossy(&o.stderr).trim()));
+                return Vec::new();
             }
-            let Some(item) = batch[0].take() else { break };
-            let Ok(name) = item.GetDisplayName(SIGDN_NORMALDISPLAY).map(|p| take(p)) else { continue };
-            let Ok(id) = item.GetDisplayName(SIGDN_PARENTRELATIVEPARSING).map(|p| take(p)) else { continue };
-
-            // Where a desktop app's shortcut points, for its .exe name.
-            let link = item
-                .cast::<IShellItem2>()
-                .ok()
-                .and_then(|i2| i2.GetString(&PKEY_Link_TargetParsingPath).ok())
-                .map(|p| take(p))
-                .filter(|s| !s.is_empty());
-            let path = link.as_deref().unwrap_or(&id).to_string();
-            let lower = path.to_ascii_lowercase();
-
-            // Skip uninstallers, readmes, help files and web links.
-            let lname = name.to_ascii_lowercase();
-            if lname.starts_with("uninstall")
-                || [".url", ".chm", ".txt", ".pdf", ".html", ".htm", ".rtf", ".msc"].iter().any(|e| lower.ends_with(e))
-            {
-                continue;
+            Err(e) => {
+                crate::log::line(format!("apps: couldn't run PowerShell: {e}"));
+                return Vec::new();
             }
-            let process = lower
-                .ends_with(".exe")
-                .then(|| path.rsplit(['\\', '/']).next().unwrap_or(&path).to_string());
+        };
+        let text = String::from_utf8_lossy(&out);
+        let text = text.trim().trim_start_matches('\u{feff}');
+        // One app comes back as an object, several as an array.
+        let entries: Vec<Entry> = serde_json::from_str::<Vec<Entry>>(text)
+            .or_else(|_| serde_json::from_str::<Entry>(text).map(|e| vec![e]))
+            .unwrap_or_default();
 
-            out.push(InstalledApp { name, target: format!(r"shell:AppsFolder\{id}"), process });
-        }
-        out.sort_by_key(|a| a.name.to_lowercase());
-        out.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
-        Ok(out)
+        let mut apps: Vec<InstalledApp> = entries
+            .into_iter()
+            .filter(|e| !e.name.trim().is_empty() && !e.app_id.trim().is_empty())
+            .filter(|e| {
+                let n = e.name.to_ascii_lowercase();
+                let id = e.app_id.to_ascii_lowercase();
+                !n.starts_with("uninstall")
+                    && !id.starts_with("http")
+                    && ![".url", ".chm", ".txt", ".pdf", ".html", ".htm", ".rtf", ".msc"].iter().any(|x| id.ends_with(x))
+            })
+            .map(|e| {
+                let process = e
+                    .app_id
+                    .to_ascii_lowercase()
+                    .ends_with(".exe")
+                    .then(|| e.app_id.rsplit(['\\', '/']).next().unwrap_or(&e.app_id).to_string());
+                InstalledApp { name: e.name.trim().to_string(), target: format!(r"shell:AppsFolder\{}", e.app_id), process }
+            })
+            .collect();
+        apps.sort_by_key(|a| a.name.to_lowercase());
+        apps.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
+        apps
     }
 }
 
