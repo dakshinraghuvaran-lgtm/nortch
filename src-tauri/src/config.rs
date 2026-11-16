@@ -76,6 +76,8 @@ pub struct SystemState {
     pub taskbar_was_autohide: Option<bool>,
     /// "Start with Windows" has been switched on once (after that it's the user's choice).
     pub autostart_set: bool,
+    /// The Windows taskbar has been brought back once for the island-first layout (v8).
+    pub taskbar_restored: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -130,6 +132,12 @@ pub struct IslandConfig {
     pub chime: bool,
     /// Accept files dropped on the island (the Shelf). Takes effect after a restart.
     pub shelf_drop: bool,
+    /// The open island's panels, in order: media, apps, shortcuts, clock, timer, shelf.
+    pub panels: Vec<String>,
+}
+
+fn default_panels() -> Vec<String> {
+    ["media", "apps", "shortcuts", "clock"].map(String::from).to_vec()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -199,7 +207,7 @@ pub struct DockApp {
 
 impl Default for IslandConfig {
     fn default() -> Self {
-        Self { use24h: false, adaptive_color: true, chime: true, shelf_drop: false }
+        Self { use24h: false, adaptive_color: true, chime: true, shelf_drop: false, panels: default_panels() }
     }
 }
 
@@ -288,7 +296,7 @@ fn app_library() -> DockApp {
     app("library", "App Library", "nortch:library", None, "library")
 }
 
-const CONFIG_VERSION: u32 = 7;
+const CONFIG_VERSION: u32 = 8;
 
 impl Config {
     /// One-time updates to an existing config.json when the defaults change.
@@ -330,6 +338,15 @@ impl Config {
                 self.set_lab(lab, false);
             }
         }
+        if self.config_version < 8 {
+            // v8: island-first. The Windows taskbar is back and the Nortch dock is off
+            // (Settings → General turns it on); apps live in the island's Apps panel.
+            self.show_dock = false;
+            self.dock.hide_taskbar = false;
+            if self.island.panels.is_empty() || self.island.panels.iter().any(|p| p == "shelf") {
+                self.island.panels = default_panels();
+            }
+        }
         if self.config_version < 7 {
             // v7: Wi-Fi, Bluetooth and Sound in the dock; open apps shown; dock slides
             // away under windows; icons on rounded tiles.
@@ -360,7 +377,7 @@ impl Default for Config {
         Self {
             config_version: CONFIG_VERSION,
             show_island: true,
-            show_dock: true,
+            show_dock: false,
             theme: "system".into(),
             wallpaper: None,
             wallpaper_fit: None,

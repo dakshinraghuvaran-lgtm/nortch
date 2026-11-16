@@ -28,6 +28,7 @@ import { useWeather } from "../hooks/useWeather";
 import { GlassBackdrop } from "./GlassBackdrop";
 import { CompactMedia, MediaPanel } from "./IslandMedia";
 import { DropZone, ShelfPanel, useFileDrop, useShelf } from "./IslandShelf";
+import { AppsPanel } from "./IslandApps";
 import { invoke, isTauri } from "../lib/tauri";
 import { useHitArea } from "../hooks/useHitArea";
 import { useClock } from "../hooks/useClock";
@@ -66,6 +67,7 @@ const SIZE = {
   timer: { width: 430, height: 222, borderRadius: 44 },
   clock: { width: 430, height: 222, borderRadius: 44 },
   shortcuts: { width: 430, height: 222, borderRadius: 44 },
+  apps: { width: 430, height: 222, borderRadius: 44 },
 };
 
 const ENTER_DELAY = 80;
@@ -130,6 +132,8 @@ export default function Island({ config, theme }) {
   const [expanded, setExpanded] = useState(false);
   const [hold, setHold] = useState(false); // dragging the progress bar
   const [panel, setPanel] = useState("clock");
+  // Which panels the open island has (Settings → Dynamic Island).
+  const enabled = (config.island?.panels?.length ? config.island.panels : ["media", "apps", "shortcuts", "clock"]).filter((p) => PANEL_META[p]);
   const hoverTarget = useRef("pill");
   const openState = hovered || hold;
   useEffect(() => {
@@ -137,17 +141,11 @@ export default function Island({ config, theme }) {
       () => {
         if (openState && !expanded) {
           setPanel(
-            hoverTarget.current === "bubble"
+            hoverTarget.current === "bubble" || (timer.active && !musicActive && enabled.includes("timer"))
               ? "timer"
-              : musicActive
+              : musicActive && enabled.includes("media")
                 ? "media"
-                : timer.active
-                  ? "timer"
-                  : shelf.files.length
-                    ? "shelf"
-                    : media
-                      ? "media"
-                      : "clock"
+                : enabled.find((p) => p !== "media" || media) ?? "clock"
           );
         }
         setExpanded(openState);
@@ -157,7 +155,8 @@ export default function Island({ config, theme }) {
     return () => clearTimeout(t);
   }, [openState]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const panels = media ? ["media", "shelf", "timer", "clock", "shortcuts"] : ["shelf", "timer", "clock", "shortcuts"];
+  const panels = enabled.filter((p) => p !== "media" || media);
+  if (!panels.length) panels.push("clock");
   const shownPanel = panels.includes(panel) ? panel : panels[0];
 
   let view;
@@ -212,6 +211,7 @@ export default function Island({ config, theme }) {
               {view === "media" && <MediaPanel media={media} accent={accent} onHold={setHold} />}
               {view === "timer" && <TimerPanel timer={timer} />}
               {view === "clock" && <ClockPanel config={config} />}
+              {view === "apps" && <AppsPanel config={config} />}
               {view === "shortcuts" && <ShortcutsPanel />}
               {view === "alert" && alert.kind === "timer" && (
                 <TimerAlert
@@ -565,9 +565,10 @@ function TimerAlert({ onRepeat, onDismiss }) {
 
 /* ---------------- pieces ---------------- */
 
-const OPEN_VIEWS = ["media", "shelf", "timer", "clock", "shortcuts"];
+const OPEN_VIEWS = ["media", "apps", "shelf", "timer", "clock", "shortcuts"];
 
-const PANEL_META = {
+export const PANEL_META = {
+  apps: { Icon: LayoutGrid, label: "Apps" },
   shortcuts: { Icon: Zap, label: "Shortcuts" },
   media: { Icon: Music2, label: "Music" },
   shelf: { Icon: Inbox, label: "Shelf" },

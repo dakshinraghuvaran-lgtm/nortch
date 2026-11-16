@@ -162,7 +162,27 @@ pub(crate) fn activate_window_of(_names: &[String]) -> bool {
 
 /// The island's Shortcuts panel.
 #[tauri::command]
-pub fn quick_action(name: String) -> Result<(), String> {
+pub fn quick_action(app: tauri::AppHandle, name: String) -> Result<(), String> {
+    // A screenshot from the island: get the island out of the picture first.
+    if name == "screenshot" {
+        use tauri::Manager;
+        if let Some(island) = app.get_webview_window("island") {
+            let _ = island.hide();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(350));
+                #[cfg(windows)]
+                {
+                    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_SHIFT};
+                    crate::win::press_keys(&[VK_LWIN, VK_SHIFT, 0x53]);
+                }
+                // The snipping overlay has frozen the screen by now: bring the island back.
+                std::thread::sleep(std::time::Duration::from_millis(1200));
+                let _ = island.show();
+                let _ = island.set_always_on_top(true);
+            });
+            return Ok(());
+        }
+    }
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_OEM_PERIOD, VK_SHIFT, VK_TAB};

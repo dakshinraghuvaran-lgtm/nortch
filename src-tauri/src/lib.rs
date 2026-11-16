@@ -227,7 +227,11 @@ fn restore_system(app: &AppHandle) {
         }
         // Forget what was changed (it's been put back), but remember the one-time switch-on.
         state.update(|c| {
-            c.system = config::SystemState { autostart_set: c.system.autostart_set, ..Default::default() }
+            c.system = config::SystemState {
+                autostart_set: c.system.autostart_set,
+                taskbar_restored: c.system.taskbar_restored,
+                ..Default::default()
+            }
         });
     }
     #[cfg(not(windows))]
@@ -944,6 +948,19 @@ pub fn run() {
             log::line("setup: surfaces shown");
             apply_system(&handle);
             log::line("setup: system settings applied");
+            // Island-first layout: make sure the Windows taskbar shows (once; it can be
+            // set to auto-hide again in Windows' settings).
+            #[cfg(windows)]
+            if !cfg.system.taskbar_restored {
+                if !cfg.dock.hide_taskbar {
+                    if win::taskbar_autohide() {
+                        win::set_taskbar_autohide(false);
+                    }
+                    win::show_taskbar(true);
+                }
+                handle.state::<ConfigState>().update(|c| c.system.taskbar_restored = true);
+                log::line("startup: Windows taskbar shown");
+            }
             if cfg.widgets.enabled && !safe() {
                 ensure_widgets(&handle);
             }

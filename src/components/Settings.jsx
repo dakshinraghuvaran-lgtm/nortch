@@ -31,7 +31,7 @@ import { assetUrl, invoke, isTauri, listenHere } from "../lib/tauri";
 
 const PAGES = [
   { id: "general", label: "General", Icon: Monitor },
-  { id: "dock", label: "Dock", Icon: PanelBottom },
+  { id: "dock", label: "Dock & Apps", Icon: PanelBottom },
   { id: "island", label: "Dynamic Island", Icon: RectangleHorizontal },
   { id: "widgets", label: "Widgets", Icon: LayoutDashboard },
   { id: "labs", label: "New features", Icon: FlaskConical },
@@ -96,7 +96,7 @@ export default function Settings({ theme }) {
             <span className="relative font-medium">{label}</span>
           </button>
         ))}
-        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.6</div>
+        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.7</div>
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
@@ -358,6 +358,32 @@ function IslandPage({ cfg, update }) {
           fully when you point at it. Use <b>Music · Timer · Clock</b> at the bottom of the open island (or scroll
           over it) to switch.
         </div>
+      </Group>
+      <Group label="Panels" hint="What the open island shows, in this order. Your apps are edited under Dock & Apps.">
+        {[
+          ["media", "Music", "Now playing, with controls"],
+          ["apps", "Apps", "Your apps, with magnification and All Apps"],
+          ["shortcuts", "Shortcuts", "Screenshot, lock, clipboard, emoji…"],
+          ["clock", "Clock", "Time, date and weather"],
+          ["timer", "Timer", "Countdown timer"],
+          ["shelf", "Shelf", "Keep dropped files (needs Drop files on the island)"],
+        ].map(([id, label, hint]) => {
+          const list = isl.panels?.length ? isl.panels : ["media", "apps", "shortcuts", "clock"];
+          return (
+            <Row key={id} label={label} hint={hint}>
+              <Toggle
+                on={list.includes(id)}
+                onChange={(v) =>
+                  update((c) => {
+                    const cur = c.island.panels?.length ? c.island.panels : ["media", "apps", "shortcuts", "clock"];
+                    const order = ["media", "apps", "shortcuts", "clock", "timer", "shelf"];
+                    c.island.panels = order.filter((p) => (p === id ? v : cur.includes(p)));
+                  })
+                }
+              />
+            </Row>
+          );
+        })}
       </Group>
       <Group label="Options">
         <Row label="24-hour clock">
