@@ -175,6 +175,9 @@ pub fn percent_decode(s: &str) -> String {
 /// third-party shell extensions into Nortch, and a crashing one would take
 /// Nortch down with it.
 #[cfg(windows)]
+pub(crate) use imp::output_within;
+
+#[cfg(windows)]
 mod imp {
     use super::InstalledApp;
     use serde::Deserialize;
@@ -202,7 +205,7 @@ mod imp {
     }
 
     /// Runs a command, giving up after `secs`; returns its stdout if it succeeded.
-    fn output_within(mut cmd: std::process::Command, secs: u64) -> Option<Vec<u8>> {
+    pub(crate) fn output_within(mut cmd: std::process::Command, secs: u64) -> Option<Vec<u8>> {
         use std::io::Read;
         cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).creation_flags(CREATE_NO_WINDOW);
         let mut child = cmd.spawn().ok()?;
@@ -224,7 +227,7 @@ mod imp {
                 }
                 _ => {
                     let _ = child.kill();
-                    crate::log::line("apps: Get-StartApps took too long");
+                    crate::log::line("command took too long");
                     return None;
                 }
             }

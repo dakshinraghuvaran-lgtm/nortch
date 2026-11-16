@@ -153,6 +153,9 @@ struct Tracked {
     on_top_applied: Option<bool>,
     /// The desktop layer didn't work on this PC: keep this window on top instead.
     pin_failed: bool,
+    /// Dock: is an app window covering it (it then slides away until pointed at)?
+    covered: Option<bool>,
+    last_cover_check: Instant,
 }
 
 /// Pointer relative to a window.
@@ -165,6 +168,8 @@ struct Pointer {
     sy: i32,
     /// The window's rect in physical screen px (left, top, right, bottom).
     win: (i32, i32, i32, i32),
+    /// Device px per CSS px.
+    scale: f64,
 }
 
 #[cfg(windows)]
@@ -187,11 +192,13 @@ fn pointer(hwnd: isize) -> Option<Pointer> {
             sx: p.x,
             sy: p.y,
             win: (r.left, r.top, r.right, r.bottom),
+            scale,
         })
     }
 }
 
 #[cfg(not(windows))]
+#[allow(dead_code)]
 fn pointer(_hwnd: isize) -> Option<Pointer> {
     None
 }
@@ -247,6 +254,16 @@ fn hwnd_of(window: &WebviewWindow) -> Option<isize> {
     }
 }
 
+#[cfg(windows)]
+fn cover_check(l: i32, t: i32, r: i32, b: i32) -> bool {
+    crate::win::covered_by_app(l, t, r, b)
+}
+
+#[cfg(not(windows))]
+fn cover_check(_: i32, _: i32, _: i32, _: i32) -> bool {
+    false
+}
+
 /// The desktop layer can't be used on this PC (the window would end up hidden):
 /// keep the window on top instead, like the island.
 fn pin_failed(t: &mut Tracked) {
@@ -297,6 +314,8 @@ fn new_tracked(window: WebviewWindow) -> Option<Tracked> {
         last_pin: Instant::now() - Duration::from_secs(5),
         on_top_applied: None,
         pin_failed: false,
+        covered: None,
+        last_cover_check: Instant::now() - Duration::from_secs(5),
     })
 }
 
@@ -409,6 +428,17 @@ pub fn spawn(app: AppHandle, windows: Vec<WebviewWindow>, others: Vec<WebviewWin
                         }
                         if t.kind == Kind::Dock {
                             near = !zone.hidden && (t.raised || (dist < NEAR && !covered));
+                            // Is a window (e.g. a maximized app) over the dock's strip of screen?
+                            if on_top && now - t.last_cover_check > Duration::from_millis(300) {
+                                t.last_cover_check = now;
+                                let (l, _, r, b) = p.win;
+                                let strip = (90.0 * p.scale) as i32;
+                                let c = cover_check(l, b - strip, r, b);
+                                if t.covered != Some(c) {
+                                    let _ = app.emit_to("dock", "dock://covered", c);
+                                    t.covered = Some(c);
+                                }
+                            }
                         }
 
                         if t.raised {

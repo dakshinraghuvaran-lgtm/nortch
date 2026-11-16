@@ -14,7 +14,7 @@ Light and dark mode follow Windows (*Settings → Personalization → Colors →
 **Easiest:** every push builds on GitHub Actions (`.github/workflows/build-windows.yml`). Open the repo's **Actions** tab, open the latest *Build Windows app* run, and download the **Nortch-windows** artifact. It contains:
 
 - `nortch.exe`: the app itself, runs as-is (needs the WebView2 runtime, which Windows 11 already has)
-- `Nortch_1.5.0_x64-setup.exe` / `.msi`: installers
+- `Nortch_1.6.0_x64-setup.exe` / `.msi`: installers
 
 **Build it yourself on Windows:**
 ```powershell

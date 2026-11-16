@@ -4,7 +4,7 @@ import { invoke, listenHere } from "./tauri";
 // Mirrors `Config::default()` in src-tauri/src/config.rs. The real values live in
 // %APPDATA%\com.nortch.app\config.json (tray → "Edit dock apps…").
 export const DEFAULT_CONFIG = {
-  configVersion: 6,
+  configVersion: 7,
   theme: "system",
   showIsland: true,
   showDock: true,
@@ -20,8 +20,10 @@ export const DEFAULT_CONFIG = {
     alwaysOnTop: true,
     hideTaskbar: false,
     minimizeEffect: false,
-    showRunning: false,
+    showRunning: true,
     webAppWindows: true,
+    autoHide: true,
+    iconStyle: "tiles",
     apps: [
       { id: "start", name: "Start", icon: "auto", symbol: "windows", target: "nortch:start" },
       { id: "taskview", name: "Task View", icon: "auto", symbol: "taskview", target: "nortch:taskview" },
@@ -34,6 +36,9 @@ export const DEFAULT_CONFIG = {
       { id: "powerpoint", name: "PowerPoint", icon: "auto", symbol: "slides", target: "powerpnt.exe", process: "POWERPNT.EXE" },
       { id: "settings", name: "Settings", icon: "auto", symbol: "settings", target: "ms-settings:", process: "SystemSettings.exe" },
       { id: "sep", kind: "separator" },
+      { id: "wifi", name: "Wi-Fi", icon: "auto", symbol: "wifi", target: "nortch:wifi" },
+      { id: "bluetooth", name: "Bluetooth", icon: "auto", symbol: "bluetooth", target: "nortch:bluetooth" },
+      { id: "volume", name: "Sound", icon: "auto", symbol: "volume", target: "nortch:volume" },
       { id: "library", name: "App Library", icon: "auto", symbol: "library", target: "nortch:library" },
       { id: "downloads", name: "Downloads", icon: "auto", symbol: "download", target: "shell:Downloads" },
       { id: "desktop", name: "Show Desktop", icon: "auto", symbol: "desktop", target: "nortch:desktop" },

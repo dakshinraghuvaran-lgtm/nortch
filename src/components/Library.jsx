@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ChevronLeft, Search, X } from "lucide-react";
 import { GlassBackdrop } from "./GlassBackdrop";
 import DockIcon from "./DockIcon";
+import ControlPanel from "./ControlPanels";
 import { assetUrl, invoke, isTauri, listenHere } from "../lib/tauri";
 
 /*
@@ -38,7 +39,9 @@ function categorize(apps) {
 const idOf = (target = "") => target.replace(/^shell:AppsFolder\\/i, "");
 
 export default function Library({ config, theme }) {
-  const [state, setState] = useState(isTauri ? null : { folder: null, anchor: null });
+  const [state, setState] = useState(
+    isTauri ? null : { folder: null, panel: new URLSearchParams(location.search).get("panel"), anchor: null }
+  );
   const [apps, setApps] = useState(null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState(null);
@@ -49,7 +52,7 @@ export default function Library({ config, theme }) {
     const open = (p) => {
       setQuery("");
       setCategory(null);
-      setState({ folder: p?.folder ?? null, anchor: p?.anchor ?? null });
+      setState({ folder: p?.folder ?? null, panel: p?.panel ?? null, anchor: p?.anchor ?? null });
     };
     // First open: the window was just made, so ask what to show.
     if (isTauri) invoke("library_ready", {}, null).then((p) => p !== null && p !== undefined && open(p));
@@ -123,12 +126,17 @@ export default function Library({ config, theme }) {
           transition={{ duration: 0.2 }}
           onMouseDown={(e) => e.target === e.currentTarget && close()}
         >
-          <div className="pointer-events-none absolute inset-0 overflow-hidden">
-            <GlassBackdrop />
-            <div className={`absolute inset-0 backdrop-blur-xl ${theme === "dark" ? "bg-black/45" : "bg-white/40"}`} />
-          </div>
+          {/* The full App Library blurs the screen; folders and panels just float above the dock. */}
+          {!folder && !state.panel && (
+            <div className="pointer-events-none absolute inset-0 overflow-hidden">
+              <GlassBackdrop />
+              <div className={`absolute inset-0 backdrop-blur-xl ${theme === "dark" ? "bg-black/45" : "bg-white/40"}`} />
+            </div>
+          )}
 
-          {folder ? (
+          {state.panel ? (
+            <ControlPanel kind={state.panel} anchor={anchor} onClose={close} />
+          ) : folder ? (
             <FolderView folder={folder} anchor={anchor} origin={origin} onLaunch={launch} onClose={close} />
           ) : (
             <motion.div

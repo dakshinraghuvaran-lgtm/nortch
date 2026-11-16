@@ -56,8 +56,9 @@ const SIZE = {
   idle: { width: 128, height: 32, borderRadius: 16 },
   idleShelf: { width: 156, height: 32, borderRadius: 16 },
   drop: { width: 400, height: 96, borderRadius: 40 },
-  compactMedia: { width: 272, height: 32, borderRadius: 16 },
-  compactTimer: { width: 220, height: 32, borderRadius: 16 },
+  // Live Activities stay compact, like the iPhone: art on one side, waveform on the other.
+  compactMedia: { width: 200, height: 32, borderRadius: 16 },
+  compactTimer: { width: 184, height: 32, borderRadius: 16 },
   alert: { width: 372, height: 76, borderRadius: 38 },
   // All panels share one size, so switching never moves the edge out from under the pointer.
   media: { width: 430, height: 222, borderRadius: 44 },

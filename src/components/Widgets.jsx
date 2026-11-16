@@ -679,18 +679,28 @@ function CountdownWidget({ opts }) {
   );
 }
 
-function PhotoWidget() {
-  const src = isTauri ? `${assetUrl("/wallpaper")}?w=1` : demoWallpaper();
+function PhotoWidget({ item, opts }) {
+  // Your own picture (Settings → Widgets → Customize → Choose picture), else the wallpaper.
+  const own = opts.photo && isTauri ? assetUrl(`/photo/${encodeURIComponent(item.id)}?v=${opts.photo}`) : opts.photo || null;
+  const src = own ?? (isTauri ? `${assetUrl("/wallpaper")}?w=1` : demoWallpaper());
+  const drift = opts.motion !== false;
   return (
-    <div className="h-full overflow-hidden bg-black">
+    <div className="relative h-full overflow-hidden bg-black">
       <motion.img
+        key={src}
         src={src}
         alt=""
         draggable={false}
-        className="h-full w-full object-cover"
-        animate={{ scale: [1.05, 1.25, 1.05], x: [0, -14, 0], y: [0, -8, 0] }}
-        transition={{ duration: 40, repeat: Infinity, ease: "easeInOut" }}
+        className={`h-full w-full ${opts.fit === "contain" ? "object-contain" : "object-cover"}`}
+        initial={{ opacity: 0 }}
+        animate={drift ? { opacity: 1, scale: [1.05, 1.22, 1.05], x: [0, -12, 0], y: [0, -8, 0] } : { opacity: 1, scale: 1 }}
+        transition={drift ? { duration: 40, repeat: Infinity, ease: "easeInOut", opacity: { duration: 0.8 } } : { duration: 0.8 }}
       />
+      {opts.caption && (
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent p-3 text-[13px] font-semibold text-white">
+          {opts.caption}
+        </div>
+      )}
     </div>
   );
 }
@@ -782,7 +792,17 @@ export const WIDGET_KINDS = {
     Body: CountdownWidget,
     options: { title: ["Title", "text", "New Year"], date: ["Date", "date", ""], style: ["Colours", gradientChoices, "sunset"] },
   },
-  photo: { name: "Photo", size: "large", Body: PhotoWidget },
+  photo: {
+    name: "Photo",
+    size: "large",
+    Body: PhotoWidget,
+    options: {
+      photo: ["Picture", "image", ""],
+      caption: ["Caption", "text", ""],
+      fit: ["Fit", [["cover", "Fill"], ["contain", "Whole picture"]], "cover"],
+      motion: ["Slow drift", "toggle", true],
+    },
+  },
   focus: { name: "Focus Timer", size: "small", Body: FocusWidget },
 };
 

@@ -72,6 +72,8 @@ fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, req: Request<Vec<u8>>) -> Re
             .find(|a| a.id == id)
             .map(|a| PathBuf::from(expand_env(&a.icon)))
             .filter(|p| p.is_file())
+    } else if let Some(id) = path.strip_prefix("/photo/") {
+        Some(crate::photo_path(&crate::apps::percent_decode(id))).filter(|p| p.is_file())
     } else if path == "/media/art" {
         if let Some((_, bytes)) = app.state::<MediaState>().art.lock().unwrap().clone() {
             let m = mime(Path::new(""), &bytes);

@@ -17,6 +17,7 @@
 mod apps;
 mod assets;
 mod config;
+mod control;
 mod genie;
 mod hit_test;
 mod icons;
@@ -351,7 +352,13 @@ struct Anchor {
 
 /// From the dock: open the library / a folder, zooming out of the clicked icon.
 #[tauri::command]
-fn show_library(app: AppHandle, window: WebviewWindow, folder: Option<String>, anchor: Option<Anchor>) {
+fn show_library(
+    app: AppHandle,
+    window: WebviewWindow,
+    folder: Option<String>,
+    panel: Option<String>,
+    anchor: Option<Anchor>,
+) {
     // The library covers the primary monitor: convert the anchor into its CSS px.
     let rel = anchor.and_then(|a| {
         let mon = window.primary_monitor().ok().flatten()?;
@@ -360,7 +367,7 @@ fn show_library(app: AppHandle, window: WebviewWindow, folder: Option<String>, a
         let dy = (from.y - mon.position().y) as f64 / scale;
         Some(serde_json::json!({ "x": a.x + dx, "y": a.y + dy, "w": a.w, "h": a.h }))
     });
-    open_library(&app, Some(serde_json::json!({ "folder": folder, "anchor": rel })));
+    open_library(&app, Some(serde_json::json!({ "folder": folder, "panel": panel, "anchor": rel })));
 }
 
 #[tauri::command]
@@ -443,6 +450,26 @@ fn open_config_file(state: State<'_, ConfigState>) {
     let _ = launcher::open("notepad.exe", Some(&format!("\"{}\"", path.display())));
     #[cfg(not(windows))]
     let _ = launcher::open(&path.display().to_string(), None);
+}
+
+/// Where the Photo widget's own pictures are kept.
+pub fn photo_path(id: &str) -> std::path::PathBuf {
+    let safe: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    log::dir().join("photos").join(format!("{safe}.jpg"))
+}
+
+/// From Settings: a picture for a Photo widget (already scaled down by the page), as base64 JPEG.
+#[tauri::command]
+fn save_widget_photo(id: String, data: String) -> Result<(), String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.trim_start_matches("data:image/jpeg;base64,"))
+        .map_err(|e| e.to_string())?;
+    let path = photo_path(&id);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    std::fs::write(path, bytes).map_err(|e| e.to_string())
 }
 
 fn note_path(app: &AppHandle) -> Option<std::path::PathBuf> {
@@ -815,6 +842,14 @@ pub fn run() {
             media::media_control,
             media::media_open_source,
             launcher::quick_action,
+            control::control_status,
+            control::set_volume,
+            control::set_mute,
+            control::set_radio,
+            control::wifi_networks,
+            control::wifi_connect,
+            control::wifi_disconnect,
+            control::bluetooth_devices,
             icons::dock_icons,
             apps::installed_apps,
             dock_menu,
@@ -837,6 +872,7 @@ pub fn run() {
             shelf::shelf_drag,
             save_note,
             load_note,
+            save_widget_photo,
             safe_mode,
             restart_app,
             take_labs_note,

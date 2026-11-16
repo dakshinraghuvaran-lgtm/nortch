@@ -526,3 +526,22 @@ fn is_young(pid: u32) -> bool {
         ok && ft(now).saturating_sub(ft(created)) < 15 * 10_000_000
     }
 }
+
+/// Does another app's window cover a good part of this screen rect (e.g. a
+/// maximized window over the dock)?
+pub fn covered_by_app(l: i32, t: i32, r: i32, b: i32) -> bool {
+    let area = ((r - l).max(0) as i64) * ((b - t).max(0) as i64);
+    if area == 0 {
+        return false;
+    }
+    app_windows().into_iter().any(|w| unsafe {
+        if IsIconic(w.hwnd) != 0 {
+            return false;
+        }
+        let mut wr = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        GetWindowRect(w.hwnd, &mut wr);
+        let ix = (r.min(wr.right) - l.max(wr.left)).max(0) as i64;
+        let iy = (b.min(wr.bottom) - t.max(wr.top)).max(0) as i64;
+        ix * iy * 4 >= area // at least a quarter of it
+    })
+}

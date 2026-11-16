@@ -132,8 +132,72 @@ export function FolderTile({ children: apps = [], iconFor }) {
 
 const GLYPHS = { taskview: TaskViewGlyph, desktop: DesktopGlyph, library: LibraryGlyph };
 
-/** `src` = a real icon (extracted from Windows or the user's file); otherwise a symbol tile. */
-export default function DockIcon({ src, symbol, small = false }) {
+/**
+ * Live status tiles for the dock: Wi-Fi (bars = signal), Bluetooth (on/off),
+ * Sound (waves = volume, slash = muted). `status` comes from Rust's control_status.
+ */
+export function StatusGlyph({ kind, status }) {
+  if (kind === "wifi") {
+    const on = status?.wifiOn !== false;
+    const w = status?.wifi;
+    const bars = !on || !w?.connected ? 0 : w.signal > 75 ? 3 : w.signal > 45 ? 2 : 1;
+    return (
+      <Tile bg={on && w?.connected ? ["#5ac8fa", "#0a84ff"] : ["#a1a1a6", "#636366"]}>
+        <svg viewBox="0 0 24 24" className="h-[58%] w-[58%]" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+          <path d="M2.5 9a14 14 0 0 1 19 0" opacity={bars >= 3 ? 1 : 0.35} />
+          <path d="M5.5 12.5a9.5 9.5 0 0 1 13 0" opacity={bars >= 2 ? 1 : 0.35} />
+          <path d="M8.8 16a5 5 0 0 1 6.4 0" opacity={bars >= 1 ? 1 : 0.35} />
+          <circle cx="12" cy="19.2" r="1.3" fill="currentColor" stroke="none" />
+          {!on && <path d="M4 4l16 16" stroke="currentColor" strokeWidth="2.4" />}
+        </svg>
+      </Tile>
+    );
+  }
+  if (kind === "bluetooth") {
+    const on = status?.bluetoothOn !== false;
+    return (
+      <Tile bg={on ? ["#5ac8fa", "#0a84ff"] : ["#a1a1a6", "#636366"]}>
+        <svg viewBox="0 0 24 24" className="h-[58%] w-[58%]" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m7 7 10 10-5 4V3l5 4L7 17" />
+        </svg>
+      </Tile>
+    );
+  }
+  // volume
+  const v = status?.volume;
+  const muted = v?.muted || v?.level === 0;
+  const waves = muted ? 0 : (v?.level ?? 0.5) > 0.66 ? 3 : (v?.level ?? 0.5) > 0.33 ? 2 : 1;
+  return (
+    <Tile bg={["#ff6482", "#ff2d55"]}>
+      <svg viewBox="0 0 24 24" className="h-[58%] w-[58%]" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor" />
+        {muted ? (
+          <path d="m16 9.5 5 5m0-5-5 5" />
+        ) : (
+          <>
+            <path d="M15.5 9.5a3.5 3.5 0 0 1 0 5" opacity={waves >= 1 ? 1 : 0.3} />
+            <path d="M17.8 7.3a6.6 6.6 0 0 1 0 9.4" opacity={waves >= 2 ? 1 : 0.3} />
+            <path d="M20 5a10 10 0 0 1 0 14" opacity={waves >= 3 ? 1 : 0.3} />
+          </>
+        )}
+      </svg>
+    </Tile>
+  );
+}
+
+/** `src` = a real icon (extracted from Windows or the user's file); otherwise a symbol tile.
+ *  `tile`: put real icons on a rounded square so every icon has the same shape (like macOS). */
+export default function DockIcon({ src, symbol, small = false, tile = false }) {
+  if (src && tile && !small) {
+    return (
+      <div className="grid h-full w-full place-items-center">
+        <div className="relative grid h-[84%] w-[84%] place-items-center overflow-hidden rounded-[23%] bg-gradient-to-b from-white to-[#e8e8ed] shadow-[0_3px_6px_rgb(0_0_0/0.22)] dark:from-[#48484c] dark:to-[#2a2a2d]">
+          <div className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-black/[0.06] dark:ring-white/10" />
+          <img src={src} alt="" draggable={false} className="h-[70%] w-[70%] object-contain drop-shadow-[0_1px_2px_rgb(0_0_0/0.18)]" style={{ imageRendering: "auto" }} />
+        </div>
+      </div>
+    );
+  }
   if (!src && symbol === "windows") return <StartGlyph />;
   if (!src && GLYPHS[symbol]) {
     const G = GLYPHS[symbol];

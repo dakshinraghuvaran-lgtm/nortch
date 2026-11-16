@@ -96,7 +96,7 @@ export default function Settings({ theme }) {
             <span className="relative font-medium">{label}</span>
           </button>
         ))}
-        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.5</div>
+        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.6</div>
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
@@ -259,6 +259,12 @@ function DockPage({ cfg, update }) {
             <Stepper value={cfg.dock.collapsedApps ?? 3} min={0} max={8} onChange={(v) => update((c) => (c.dock.collapsedApps = v))} />
           </Row>
         )}
+        <Row label="Slide away under windows" hint="When an app (e.g. maximized) covers the Dock it slides away; point at the bottom of the screen to bring it up">
+          <Toggle on={cfg.dock.autoHide !== false} onChange={(v) => update((c) => (c.dock.autoHide = v))} />
+        </Row>
+        <Row label="Icons on rounded tiles" hint="Every app icon sits on the same rounded square, like a Mac">
+          <Toggle on={cfg.dock.iconStyle !== "original"} onChange={(v) => update((c) => (c.dock.iconStyle = v ? "tiles" : "original"))} />
+        </Row>
         <Row label="Open websites as apps" hint="Websites in the Dock open in their own window, without tabs">
           <Toggle on={cfg.dock.webAppWindows !== false} onChange={(v) => update((c) => (c.dock.webAppWindows = v))} />
         </Row>
@@ -435,7 +441,17 @@ function WidgetsPage({ cfg, update }) {
                     return (
                       <div key={key} className="flex items-center justify-between gap-4">
                         <span className="text-[12.5px]">{label}</span>
-                        {type === "toggle" ? (
+                        {type === "image" ? (
+                          <PhotoPicker
+                            hasPhoto={!!value}
+                            onPick={async (file) => {
+                              const data = await shrinkImage(file);
+                              if (isTauri) await invoke("save_widget_photo", { id: item.id, data });
+                              setOpt(item.id, key, isTauri ? String(Date.now()) : data);
+                            }}
+                            onClear={() => setOpt(item.id, key, "")}
+                          />
+                        ) : type === "toggle" ? (
                           <Toggle on={value !== false} onChange={(v) => setOpt(item.id, key, v)} />
                         ) : type === "text" || type === "date" ? (
                           <input
@@ -526,6 +542,51 @@ function WidgetsPage({ cfg, update }) {
         Reset widgets
       </Button>
     </>
+  );
+}
+
+/** Scales a picked picture down to at most 1400 px and returns a JPEG data URL. */
+async function shrinkImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k);
+    c.height = Math.round(img.naturalHeight * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.88);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function PhotoPicker({ hasPhoto, onPick, onClear }) {
+  const input = useRef(null);
+  return (
+    <div className="flex gap-2">
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onPick(f);
+          e.target.value = "";
+        }}
+      />
+      <Button small tone="primary" onClick={() => input.current?.click()}>
+        {hasPhoto ? "Change picture…" : "Choose picture…"}
+      </Button>
+      {hasPhoto && (
+        <Button small onClick={onClear}>
+          Use wallpaper
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -730,6 +791,9 @@ function describe(target = "") {
   if (target === "nortch:taskview") return "Shows all open windows";
   if (target === "nortch:desktop") return "Shows the desktop";
   if (target === "nortch:library") return "All your apps";
+  if (target === "nortch:wifi") return "Wi-Fi networks and internet";
+  if (target === "nortch:bluetooth") return "Bluetooth and your devices";
+  if (target === "nortch:volume") return "Volume and speaker";
   if (/^shell:AppsFolder\\/i.test(target)) return "Installed app";
   if (/^https?:/i.test(target)) return target.replace(/^https?:\/\//, "");
   if (/[\\/]/.test(target)) return target.split(/[\\/]/).pop();

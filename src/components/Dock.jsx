@@ -1,9 +1,13 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { GlassBackdrop } from "./GlassBackdrop";
-import DockIcon, { FolderTile } from "./DockIcon";
+import DockIcon, { FolderTile, StatusGlyph } from "./DockIcon";
 import { useHitArea } from "../hooks/useHitArea";
-import { assetUrl, invoke, isTauri } from "../lib/tauri";
+import { assetUrl, invoke, isTauri, listenHere } from "../lib/tauri";
+
+const STATUS_ITEMS = new Set(["nortch:wifi", "nortch:bluetooth", "nortch:volume"]);
+/** Pointer gone this long from a dock that a window covers → it slides away. */
+const AUTO_HIDE_AFTER = 1200;
 
 /*
  * The macOS dock, with a Dynamic-Island twist.
@@ -121,6 +125,33 @@ export default function Dock({ config }) {
     [iconIds, iconVer]
   );
 
+  /* ---------- Wi-Fi / Bluetooth / Sound status ---------- */
+
+  const hasStatus = pinned.some((a) => STATUS_ITEMS.has(a.target));
+  const [status, setStatus] = useState(null);
+  const pollStatus = useCallback(() => invoke("control_status", {}, null).then((s) => s && setStatus(s)), []);
+  useEffect(() => {
+    if (!hasStatus) return;
+    pollStatus();
+    const id = setInterval(pollStatus, 2500);
+    return () => clearInterval(id);
+  }, [hasStatus, pollStatus]);
+
+  // Scroll on the Sound icon to change the volume.
+  const onVolumeWheel = (e) => {
+    const cur = status?.volume?.level ?? 0.5;
+    const next = Math.min(1, Math.max(0, cur + (e.deltaY < 0 ? 0.04 : -0.04)));
+    setStatus((s) => (s ? { ...s, volume: { ...(s.volume ?? {}), level: next, muted: false } } : s));
+    invoke("set_volume", { level: next });
+  };
+
+  /* ---------- slide away when a window covers the dock ---------- */
+
+  const [covered, setCovered] = useState(false);
+  useEffect(() => listenHere("dock://covered", (v) => setCovered(!!v)), []);
+  const [hiddenAway, setHiddenAway] = useState(false);
+  const hiddenRef = useRef(false);
+
   /* ---------- pointer: near → open, away → pill ---------- */
 
   const barRef = useRef(null);
@@ -133,6 +164,11 @@ export default function Dock({ config }) {
   const { hovered, near, domHandlers } = useHitArea(() => {
     const el = barRef.current;
     if (!el) return null;
+    if (hiddenRef.current) {
+      // Slid away: only a thin strip at the very bottom of the screen brings it back.
+      const full = fullRef.current;
+      return { x: window.innerWidth / 2 - full.w / 2, y: window.innerHeight - 4, width: full.w, height: 4 };
+    }
     const r = el.getBoundingClientRect();
     if (!expandedRef.current) return r;
     const full = fullRef.current;
@@ -171,6 +207,17 @@ export default function Dock({ config }) {
     return () => clearTimeout(t);
   }, [wantOpen]);
   expandedRef.current = open;
+
+  const autoHide = d.autoHide !== false && d.alwaysOnTop !== false && isTauri;
+  useEffect(() => {
+    if (!autoHide || !covered || hovered) {
+      setHiddenAway(false);
+      return;
+    }
+    const t = setTimeout(() => setHiddenAway(true), AUTO_HIDE_AFTER);
+    return () => clearTimeout(t);
+  }, [autoHide, covered, hovered]);
+  hiddenRef.current = hiddenAway;
 
   // Which items the resting pill keeps: Start + the first few apps.
   const pillIds = useMemo(() => {
@@ -252,7 +299,8 @@ export default function Dock({ config }) {
       return x;
     };
     for (const t of targets(mx)) {
-      spring(t.id, a.scales, a.scaleVel, t.scale, mx === null ? 380 : 560, mx === null ? 34 : 38);
+      // Grow briskly under the pointer; settle back slowly and smoothly when it leaves (like a Mac).
+      spring(t.id, a.scales, a.scaleVel, t.scale, mx === null ? 150 : 320, mx === null ? 25 : 32);
       spring(t.id, a.presence, a.presenceVel, t.shown, 420, 38);
     }
     a.zoom = spring("zoom", a.zoomMap, a.zoomVel, open ? 1 : PILL_ZOOM, 420, 38);
@@ -339,6 +387,11 @@ export default function Dock({ config }) {
       invoke("show_library", { folder: app.kind === "folder" ? app.id : null, anchor: anchorOf(app.id) });
       return;
     }
+    if (STATUS_ITEMS.has(app.target)) {
+      invoke("show_library", { panel: app.target.slice(7), anchor: anchorOf(app.id) });
+      setTimeout(pollStatus, 1500);
+      return;
+    }
     if (!isTauri) return flash(setBouncing, app.id, 1100);
     const what = await invoke("launch_app", {
       target: app.target ?? "",
@@ -399,6 +452,9 @@ export default function Dock({ config }) {
           width: Math.max(contentWidth, 0) + padZ * 2,
           height: base * z + padZ * 2,
           borderRadius: Math.round(base * z * 0.36 + padZ * 0.4),
+          transform: hiddenAway ? `translateY(${base + pad * 2 + BOTTOM_GAP + 14}px)` : "translateY(0)",
+          opacity: hiddenAway ? 0 : 1,
+          transition: "transform 520ms cubic-bezier(0.32, 0.72, 0, 1), opacity 420ms ease",
         }}
       >
         {/* frosted bar */}
@@ -450,6 +506,7 @@ export default function Dock({ config }) {
                   aria-label={app.name}
                   tabIndex={-1}
                   onClick={() => onClick(app)}
+                  onWheel={app.target === "nortch:volume" ? onVolumeWheel : undefined}
                   onContextMenu={(e) => onContextMenu(e, app)}
                   className={`block h-full w-full outline-none transition-[filter] duration-100 active:brightness-[0.6] ${
                     bouncing.has(app.id) ? "dock-bounce" : failed.has(app.id) ? "dock-shake" : ""
@@ -458,7 +515,15 @@ export default function Dock({ config }) {
                   {app.kind === "folder" ? (
                     <MemoFolder children={app.apps} iconFor={iconFor} />
                   ) : (
-                    <MemoIcon src={iconFor(app)} symbol={app.symbol ?? (isFile(app.icon) || app.icon === "auto" ? "app" : app.icon)} />
+                    STATUS_ITEMS.has(app.target) ? (
+                      <StatusGlyph kind={app.target.slice(7)} status={status} />
+                    ) : (
+                      <MemoIcon
+                        src={iconFor(app)}
+                        tile={d.iconStyle !== "original"}
+                        symbol={app.symbol ?? (isFile(app.icon) || app.icon === "auto" ? "app" : app.icon)}
+                      />
+                    )
                   )}
                 </button>
 

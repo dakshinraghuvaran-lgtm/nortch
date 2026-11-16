@@ -154,6 +154,11 @@ pub struct DockConfig {
     pub show_running: bool,
     /// Open websites in their own app window (Microsoft Edge app mode) instead of a browser tab.
     pub web_app_windows: bool,
+    /// Slide away when a window (e.g. a maximized app) covers the dock; point at the
+    /// bottom of the screen to bring it back.
+    pub auto_hide: bool,
+    /// "tiles": every app icon sits on a rounded square; "original": icons as they are.
+    pub icon_style: String,
     pub apps: Vec<DockApp>,
 }
 
@@ -220,8 +225,10 @@ impl Default for DockConfig {
             always_on_top: true,
             hide_taskbar: false,
             minimize_effect: false,
-            show_running: false,
+            show_running: true,
             web_app_windows: true,
+            auto_hide: true,
+            icon_style: "tiles".into(),
             apps: vec![
                 start_button(),
                 task_view(),
@@ -248,6 +255,9 @@ impl Default for DockConfig {
                     ..app("settings", "Settings", "ms-settings:", Some("SystemSettings.exe"), "settings")
                 },
                 DockApp { id: "sep".into(), kind: Some("separator".into()), ..Default::default() },
+                status_item("wifi", "Wi-Fi"),
+                status_item("bluetooth", "Bluetooth"),
+                status_item("volume", "Sound"),
                 app_library(),
                 app("downloads", "Downloads", "shell:Downloads", None, "download"),
                 show_desktop(),
@@ -270,11 +280,15 @@ fn show_desktop() -> DockApp {
     app("desktop", "Show Desktop", "nortch:desktop", None, "desktop")
 }
 
+fn status_item(id: &str, name: &str) -> DockApp {
+    app(id, name, &format!("nortch:{id}"), None, id)
+}
+
 fn app_library() -> DockApp {
     app("library", "App Library", "nortch:library", None, "library")
 }
 
-const CONFIG_VERSION: u32 = 6;
+const CONFIG_VERSION: u32 = 7;
 
 impl Config {
     /// One-time updates to an existing config.json when the defaults change.
@@ -314,6 +328,22 @@ impl Config {
             // v4: the newer features start switched off (Settings → Labs turns them on).
             for lab in LABS {
                 self.set_lab(lab, false);
+            }
+        }
+        if self.config_version < 7 {
+            // v7: Wi-Fi, Bluetooth and Sound in the dock; open apps shown; dock slides
+            // away under windows; icons on rounded tiles.
+            let apps = &mut self.dock.apps;
+            let at = apps.iter().position(|a| a.kind.as_deref() == Some("separator")).map_or(apps.len(), |i| i + 1);
+            for (k, (id, name)) in [("wifi", "Wi-Fi"), ("bluetooth", "Bluetooth"), ("volume", "Sound")].into_iter().enumerate() {
+                if !apps.iter().any(|a| a.id == id) {
+                    apps.insert((at + k).min(apps.len()), status_item(id, name));
+                }
+            }
+            self.dock.show_running = true;
+            self.dock.auto_hide = true;
+            if self.dock.icon_style.is_empty() {
+                self.dock.icon_style = "tiles".into();
             }
         }
         if self.config_version < 5 {
