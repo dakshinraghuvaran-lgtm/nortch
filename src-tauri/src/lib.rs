@@ -24,6 +24,7 @@ mod icons;
 mod launcher;
 mod log;
 mod media;
+mod netclock;
 mod placement;
 mod shelf;
 mod system;
@@ -846,6 +847,7 @@ pub fn run() {
             media::media_control,
             media::media_open_source,
             launcher::quick_action,
+            netclock::network_time_offset,
             control::control_status,
             control::set_volume,
             control::set_mute,

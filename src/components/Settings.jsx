@@ -96,7 +96,7 @@ export default function Settings({ theme }) {
             <span className="relative font-medium">{label}</span>
           </button>
         ))}
-        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.7.1</div>
+        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.7.2</div>
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
@@ -189,6 +189,7 @@ function GeneralPage({ cfg, update }) {
             ))}
           </select>
         </Row>
+        <ClockStatus />
       </Group>
       <Group label="Show">
         <Row label="Dynamic Island" hint="The pill at the top of the screen">
@@ -999,6 +1000,36 @@ function Group({ label, hint, children }) {
       </div>
       {hint && <div className="mt-1.5 px-1 text-[11.5px] text-black/45 dark:text-white/45">{hint}</div>}
     </section>
+  );
+}
+
+/** Shows whether the PC clock is off and that Nortch is correcting it with internet time. */
+function ClockStatus() {
+  const [state, setState] = useState({ checking: true, ms: null });
+  const check = () => {
+    setState((s) => ({ ...s, checking: true }));
+    invoke("network_time_offset", {}, null).then((ms) => setState({ checking: false, ms }));
+  };
+  useEffect(check, []);
+  const { checking, ms } = state;
+  let text;
+  if (checking) text = "Checking internet time…";
+  else if (ms == null) text = "Couldn't reach a time server — using the PC clock";
+  else if (Math.abs(ms) < 2000) text = "Your PC clock is correct";
+  else {
+    const secs = Math.round(Math.abs(ms) / 1000);
+    const amount = secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60 ? `${secs % 60} s` : ""}`.trim() : `${secs} s`;
+    text = `Your PC clock is ${amount} ${ms > 0 ? "slow" : "fast"} — Nortch shows the correct time`;
+  }
+  return (
+    <Row label="Correct time" hint={text}>
+      <button
+        onClick={check}
+        className="h-7 rounded-md bg-black/[0.05] px-3 text-[12px] font-medium hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]"
+      >
+        Check now
+      </button>
+    </Row>
   );
 }
 

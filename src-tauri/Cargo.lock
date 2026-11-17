@@ -2193,7 +2193,7 @@ dependencies = [
 
 [[package]]
 name = "nortch"
-version = "1.7.1"
+version = "1.7.2"
 dependencies = [
  "base64 0.22.1",
  "png",

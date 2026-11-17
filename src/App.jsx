@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MotionConfig } from "framer-motion";
 import Island from "./components/Island";
 import Dock from "./components/Dock";
@@ -10,7 +10,8 @@ import { useConfig } from "./lib/config";
 import { DEMO_LAYOUT, demoWallpaper } from "./lib/demoWallpaper";
 import { isTauri, surfaceLabel } from "./lib/tauri";
 import { Guard } from "./lib/errors";
-import { setZone } from "./lib/zone";
+import { setClockOffset, setZone } from "./lib/zone";
+import { invoke } from "./lib/tauri";
 import { useTheme } from "./hooks/useTheme";
 
 /*
@@ -24,6 +25,13 @@ export default function App() {
   const surface = surfaceLabel();
   const config = useConfig();
   setZone(config.timeZone || "Asia/Kolkata");
+  // Correct for a PC clock that has drifted: ask a time server now and every 30 minutes.
+  useEffect(() => {
+    const sync = () => invoke("network_time_offset", {}, null).then((ms) => ms != null && setClockOffset(ms));
+    sync();
+    const id = setInterval(sync, 30 * 60_000);
+    return () => clearInterval(id);
+  }, []);
   const preview = surface === "preview";
   const [previewTheme, setPreviewTheme] = useState(
     () => new URLSearchParams(location.search).get("theme") ?? "system"

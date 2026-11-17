@@ -1,4 +1,4 @@
-import { zonedNow } from "../lib/zone";
+import { trueNow, zonedNow } from "../lib/zone";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { BatteryCharging, MapPin, Pause, Play, PlugZap, RotateCcw, Quote } from "lucide-react";
@@ -185,13 +185,13 @@ function WorldClock({ opts }) {
       {zones.map((tz) => {
         const parts = Object.fromEntries(
           new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "numeric", minute: "numeric", hourCycle: "h23" })
-            .formatToParts(new Date())
+            .formatToParts(trueNow())
             .map((p) => [p.type, p.value])
         );
         const h = +parts.hour;
         const m = +parts.minute;
         const day = h >= 6 && h < 18;
-        const real = new Date();
+        const real = trueNow();
         const diff = Math.round((new Date(real.toLocaleString("en-US", { timeZone: tz })) - now) / 3_600_000);
         return (
           <div key={tz} className="flex flex-col items-center justify-center gap-1.5">
