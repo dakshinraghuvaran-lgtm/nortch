@@ -19,6 +19,8 @@ pub struct Config {
     /// "system" (follow Windows' app mode), "light" or "dark".
     pub theme: String,
     pub show_island: bool,
+    /// Time zone the clocks show (IANA name), e.g. "Asia/Kolkata".
+    pub time_zone: String,
     pub show_dock: bool,
     /// Image sampled for the dock's frosted glass. `null` = the current Windows wallpaper.
     pub wallpaper: Option<String>,
@@ -377,6 +379,7 @@ impl Default for Config {
         Self {
             config_version: CONFIG_VERSION,
             show_island: true,
+            time_zone: "Asia/Kolkata".into(),
             show_dock: false,
             theme: "system".into(),
             wallpaper: None,

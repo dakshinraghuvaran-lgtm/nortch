@@ -10,6 +10,7 @@ import { useConfig } from "./lib/config";
 import { DEMO_LAYOUT, demoWallpaper } from "./lib/demoWallpaper";
 import { isTauri, surfaceLabel } from "./lib/tauri";
 import { Guard } from "./lib/errors";
+import { setZone } from "./lib/zone";
 import { useTheme } from "./hooks/useTheme";
 
 /*
@@ -22,6 +23,7 @@ import { useTheme } from "./hooks/useTheme";
 export default function App() {
   const surface = surfaceLabel();
   const config = useConfig();
+  setZone(config.timeZone || "Asia/Kolkata");
   const preview = surface === "preview";
   const [previewTheme, setPreviewTheme] = useState(
     () => new URLSearchParams(location.search).get("theme") ?? "system"

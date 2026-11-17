@@ -96,7 +96,7 @@ export default function Settings({ theme }) {
             <span className="relative font-medium">{label}</span>
           </button>
         ))}
-        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.7</div>
+        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.7.1</div>
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
@@ -177,6 +177,19 @@ function GeneralPage({ cfg, update }) {
         </div>
       </Group>
 
+      <Group label="Time">
+        <Row label="Time zone" hint="The island and widgets show the time here">
+          <select
+            value={cfg.timeZone || "Asia/Kolkata"}
+            onChange={(e) => update((c) => (c.timeZone = e.target.value))}
+            className="h-7 w-56 rounded-md bg-black/[0.05] px-1.5 outline-none dark:bg-white/[0.08]"
+          >
+            {["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Asia/Tokyo", "Europe/London", "Europe/Paris", "America/New_York", "America/Los_Angeles", "Australia/Sydney", "UTC"].map((z) => (
+              <option key={z} value={z}>{z === "Asia/Kolkata" ? "India (IST)" : z}</option>
+            ))}
+          </select>
+        </Row>
+      </Group>
       <Group label="Show">
         <Row label="Dynamic Island" hint="The pill at the top of the screen">
           <Toggle on={cfg.showIsland} onChange={(v) => update((c) => (c.showIsland = v))} />

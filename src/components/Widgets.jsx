@@ -1,3 +1,4 @@
+import { zonedNow } from "../lib/zone";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { BatteryCharging, MapPin, Pause, Play, PlugZap, RotateCcw, Quote } from "lucide-react";
@@ -22,9 +23,9 @@ const SNAP = 8;
 
 /** Re-renders every `ms` milliseconds (live widgets). */
 function useNow(ms = 1000) {
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow] = useState(() => zonedNow());
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), ms);
+    const id = setInterval(() => setNow(zonedNow()), ms);
     return () => clearInterval(id);
   }, [ms]);
   return now;
@@ -184,13 +185,14 @@ function WorldClock({ opts }) {
       {zones.map((tz) => {
         const parts = Object.fromEntries(
           new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "numeric", minute: "numeric", hourCycle: "h23" })
-            .formatToParts(now)
+            .formatToParts(new Date())
             .map((p) => [p.type, p.value])
         );
         const h = +parts.hour;
         const m = +parts.minute;
         const day = h >= 6 && h < 18;
-        const diff = Math.round((new Date(now.toLocaleString("en-US", { timeZone: tz })) - new Date(now.toLocaleString("en-US"))) / 3_600_000);
+        const real = new Date();
+        const diff = Math.round((new Date(real.toLocaleString("en-US", { timeZone: tz })) - now) / 3_600_000);
         return (
           <div key={tz} className="flex flex-col items-center justify-center gap-1.5">
             <svg viewBox="0 0 100 100" className="h-[72px] w-[72px]">
