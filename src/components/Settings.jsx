@@ -100,7 +100,7 @@ export default function Settings({ theme }) {
             <span className="relative font-medium">{label}</span>
           </button>
         ))}
-        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 2.2.1</div>
+        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 2.2.2</div>
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">

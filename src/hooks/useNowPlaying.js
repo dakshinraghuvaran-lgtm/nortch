@@ -16,17 +16,21 @@ export function useNowPlaying() {
 function useSystemMedia() {
   const [np, setNp] = useState(null);
   const [, tick] = useState(0);
-  const optimistic = useRef(null); // play state shown until the app confirms
+  // The play state you just asked for, shown until the app confirms it (or 2.5 s pass),
+  // so the button doesn't flick back while the app catches up.
+  const optimistic = useRef(null);
 
   useEffect(() => {
     invoke("media_now").then((v) => v && setNp(v));
     return listenHere("media://update", (v) => {
-      optimistic.current = null;
+      const o = optimistic.current;
+      if (!o || !v || v.playing === o.playing || Date.now() > o.until) optimistic.current = null;
       setNp(v);
     });
   }, []);
 
-  const playing = optimistic.current ?? np?.playing ?? false;
+  const o = optimistic.current;
+  const playing = o && Date.now() < o.until ? o.playing : np?.playing ?? false;
 
   // Re-render 4×/s while playing so the extrapolated position moves.
   useEffect(() => {
@@ -47,10 +51,17 @@ function useSystemMedia() {
     playing,
     positionMs,
     artUrl: np.artVersion ? assetUrl(`/media/art?v=${np.artVersion}`) : null,
+    // Pause stops every app that's playing; play resumes this song (media.rs).
     toggle: () => {
-      optimistic.current = !playing;
+      const want = !playing;
+      optimistic.current = { playing: want, until: Date.now() + 2500 };
       tick((t) => t + 1);
-      control("toggle");
+      control(want ? "play" : "pause");
+    },
+    pause: () => {
+      optimistic.current = { playing: false, until: Date.now() + 2500 };
+      tick((t) => t + 1);
+      control("pause");
     },
     next: () => control("next"),
     previous: () => control("previous"),

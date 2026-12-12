@@ -188,12 +188,50 @@ pub fn media_now(state: tauri::State<'_, MediaState>) -> Option<NowPlaying> {
 /// Goes to the app whose song is shown (Nortch's own player for your music files).
 #[tauri::command]
 pub async fn media_control(app: AppHandle, action: String, position_ms: Option<f64>) -> Result<(), String> {
-    let shown = app.state::<MediaState>().current.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|n| n.source_id.clone());
-    if shown.as_deref() == Some(LOCAL_ID) || (shown.is_none() && source_of(&app) == "local") {
-        crate::music::local_control(app, action, None, position_ms);
-        return Ok(());
-    }
-    imp::control(shown, source_of(&app), action, position_ms).await
+    let state = app.state::<MediaState>();
+    let (shown, shown_playing) = state
+        .current
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+        .map_or((None, false), |n| (Some(n.source_id.clone()), n.playing));
+    let local_playing = state.local.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().is_some_and(|(n, _)| n.playing);
+    let is_local = shown.as_deref() == Some(LOCAL_ID) || (shown.is_none() && source_of(&app) == "local");
+    // Older pages send "toggle": decide from what's shown.
+    let action = match action.as_str() {
+        "toggle" if shown_playing || local_playing => "pause".to_string(),
+        "toggle" => "play".to_string(),
+        _ => action,
+    };
+    let result = if action == "pause" {
+        // Pause means quiet: every app that's playing pauses (Spotify, a browser, Apple
+        // Music…), and Nortch's own player too — from the widget, the island, anywhere.
+        if local_playing || is_local {
+            crate::music::local_control(app.clone(), "pause".into(), None, None);
+        }
+        imp::pause_all().await
+    } else if is_local {
+        crate::music::local_control(app.clone(), action, None, position_ms);
+        Ok(())
+    } else {
+        imp::control(shown, source_of(&app), action, position_ms).await
+    };
+    refresh_soon();
+    result
+}
+
+/// Wakes the Now Playing watcher early, so every window shows the new state right away.
+pub static KICK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn refresh_soon() {
+    use std::sync::atomic::Ordering;
+    std::thread::spawn(|| {
+        // Apps take a moment to report the change: look now, and again a little later.
+        for ms in [120, 450, 900] {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            KICK.store(true, Ordering::Relaxed);
+        }
+    });
 }
 
 pub fn spawn(app: tauri::AppHandle) {
@@ -464,9 +502,36 @@ mod imp {
                     }
                 }
                 let busy = app.state::<MediaState>().current.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some();
-                thread::sleep(Duration::from_millis(if busy { 700 } else { 1500 }));
+                // Sleep until the next look — or sooner when a button was pressed.
+                let until = std::time::Instant::now() + Duration::from_millis(if busy { 700 } else { 1500 });
+                while std::time::Instant::now() < until && !super::KICK.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                    thread::sleep(Duration::from_millis(30));
+                }
             }
         });
+    }
+
+    /// Pauses every app that's playing (not Nortch's own web views).
+    pub async fn pause_all() -> std::result::Result<(), String> {
+        tauri::async_runtime::spawn_blocking(move || -> Result<()> {
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            }
+            let mgr = manager()?;
+            for session in sessions(&mgr) {
+                if is_own(&id_of(&session)) || !is_playing(&session) {
+                    continue;
+                }
+                let paused = session.TryPauseAsync().and_then(|op| op.join()).unwrap_or(false);
+                if !paused && is_playing(&session) {
+                    let _ = session.TryTogglePlayPauseAsync().and_then(|op| op.join());
+                }
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
     }
 
     pub async fn control(
@@ -489,6 +554,17 @@ mod imp {
             match action.as_str() {
                 "toggle" => {
                     session.TryTogglePlayPauseAsync()?.join()?;
+                }
+                "play" => {
+                    // Some apps only answer toggle: fall back to it if play is refused.
+                    if !session.TryPlayAsync()?.join()? && !is_playing(&session) {
+                        session.TryTogglePlayPauseAsync()?.join()?;
+                    }
+                }
+                "pause" => {
+                    if !session.TryPauseAsync()?.join()? && is_playing(&session) {
+                        session.TryTogglePlayPauseAsync()?.join()?;
+                    }
                 }
                 "next" => {
                     session.TrySkipNextAsync()?.join()?;
@@ -515,6 +591,9 @@ mod imp {
 mod imp {
     pub fn spawn(_app: tauri::AppHandle) {}
     pub async fn control(_shown: Option<String>, _source: String, _action: String, _position_ms: Option<f64>) -> Result<(), String> {
+        Err("media controls are Windows-only".into())
+    }
+    pub async fn pause_all() -> Result<(), String> {
         Err("media controls are Windows-only".into())
     }
 }
