@@ -68,7 +68,7 @@ struct Published {
 /// Sends what's playing to every window (when it changed), with its album art and lyrics.
 fn publish(app: &AppHandle, next: Option<NowPlaying>, read_art: &dyn Fn() -> Option<Vec<u8>>) {
     let state = app.state::<MediaState>();
-    let mut p = state.published.lock().unwrap();
+    let mut p = state.published.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let next = match next {
         Some(mut np) if !np.title.is_empty() => {
             let key = format!("{}\u{1}{}\u{1}{}\u{1}{}", np.source_id, np.title, np.artist, np.album);
@@ -77,12 +77,12 @@ fn publish(app: &AppHandle, next: Option<NowPlaying>, read_art: &dyn Fn() -> Opt
                 match read_art() {
                     Some(bytes) => {
                         p.art_version += 1;
-                        *state.art.lock().unwrap() = Some((p.art_version, bytes));
+                        *state.art.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((p.art_version, bytes));
                     }
-                    None => *state.art.lock().unwrap() = None,
+                    None => *state.art.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None,
                 }
             }
-            np.art_version = state.art.lock().unwrap().as_ref().map_or(0, |a| a.0);
+            np.art_version = state.art.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map_or(0, |a| a.0);
             Some(np)
         }
         _ => {
@@ -100,7 +100,7 @@ fn publish(app: &AppHandle, next: Option<NowPlaying>, read_art: &dyn Fn() -> Opt
         }
     }
     if next != p.last {
-        *state.current.lock().unwrap() = next.clone();
+        *state.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = next.clone();
         // To every window: the island and the Now Playing widget both follow it.
         let _ = app.emit("media://update", next.clone());
         p.last = next;
@@ -161,7 +161,7 @@ pub fn local_media_update(app: AppHandle, now: Option<LocalNow>) {
         )
     });
     let state = app.state::<MediaState>();
-    *state.local.lock().unwrap() = local.clone();
+    *state.local.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = local.clone();
     // Shown right away when it's the source (the poll loop catches up otherwise).
     let source = source_of(&app);
     if local_first(&source, local.as_ref().map(|l| &l.0)) {
@@ -181,14 +181,14 @@ fn publish_local(app: &AppHandle, local: Option<(NowPlaying, String)>) {
 
 #[tauri::command]
 pub fn media_now(state: tauri::State<'_, MediaState>) -> Option<NowPlaying> {
-    state.current.lock().unwrap().clone()
+    state.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
 /// `action`: "toggle" | "next" | "previous" | "seek" (with `position_ms`).
 /// Goes to the app whose song is shown (Nortch's own player for your music files).
 #[tauri::command]
 pub async fn media_control(app: AppHandle, action: String, position_ms: Option<f64>) -> Result<(), String> {
-    let shown = app.state::<MediaState>().current.lock().unwrap().as_ref().map(|n| n.source_id.clone());
+    let shown = app.state::<MediaState>().current.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|n| n.source_id.clone());
     if shown.as_deref() == Some(LOCAL_ID) || (shown.is_none() && source_of(&app) == "local") {
         crate::music::local_control(app, action, None, position_ms);
         return Ok(());
@@ -203,7 +203,7 @@ pub fn spawn(app: tauri::AppHandle) {
 /// Brings up the app that's playing (clicking the song in the island).
 #[tauri::command]
 pub fn media_open_source(state: tauri::State<'_, MediaState>) -> Result<(), String> {
-    let id = state.current.lock().unwrap().as_ref().map(|n| n.source_id.clone()).ok_or("nothing is playing")?;
+    let id = state.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|n| n.source_id.clone()).ok_or("nothing is playing")?;
     if id == LOCAL_ID {
         return Ok(());
     }
@@ -211,7 +211,7 @@ pub fn media_open_source(state: tauri::State<'_, MediaState>) -> Result<(), Stri
 }
 
 /// Opens the app of a music source that isn't running yet ("Open Spotify" in the widget).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn media_open_app(source: String) -> Result<(), String> {
     match source.as_str() {
         "spotify" => crate::launcher::open("spotify:", None)
@@ -343,7 +343,7 @@ mod imp {
             .map_or(0.0, |d| d.as_millis() as f64);
         let key = format!("{}\u{1}{}\u{1}{}", np.source_id, np.title, np.artist);
         let (pos, stamp) = (np.position_ms, np.updated_at_ms);
-        let mut guard = LAST_TIMELINE.lock().unwrap();
+        let mut guard = LAST_TIMELINE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let t = match guard.as_mut() {
             Some(t) if t.key == key => {
                 let moved = (pos - t.pos).abs() > 150.0;
@@ -433,7 +433,9 @@ mod imp {
     }
 
     pub fn spawn(app: AppHandle) {
-        thread::spawn(move || {
+        // Kept running: an error in one read starts the watcher again.
+        crate::log::supervised("media", move || {
+            let app = app.clone();
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             }
@@ -443,7 +445,7 @@ mod imp {
                     mgr = manager().ok();
                 }
                 let source = super::source_of(&app);
-                let local = app.state::<MediaState>().local.lock().unwrap().clone();
+                let local = app.state::<MediaState>().local.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
                 if super::local_first(&source, local.as_ref().map(|l| &l.0)) {
                     super::publish_local(&app, local);
                 } else {
@@ -461,7 +463,7 @@ mod imp {
                         None => super::publish(&app, None, &|| None),
                     }
                 }
-                let busy = app.state::<MediaState>().current.lock().unwrap().is_some();
+                let busy = app.state::<MediaState>().current.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some();
                 thread::sleep(Duration::from_millis(if busy { 700 } else { 1500 }));
             }
         });

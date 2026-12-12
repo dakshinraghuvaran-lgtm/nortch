@@ -32,14 +32,14 @@ pub struct AppsState {
 #[tauri::command]
 pub async fn installed_apps(refresh: Option<bool>, state: tauri::State<'_, AppsState>) -> Result<Vec<InstalledApp>, String> {
     if refresh != Some(true) {
-        if let Some(list) = state.list.lock().unwrap().clone() {
+        if let Some(list) = state.list.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
             return Ok(list);
         }
     }
     let list = tauri::async_runtime::spawn_blocking(imp::list)
         .await
         .map_err(|e| e.to_string())?;
-    *state.list.lock().unwrap() = Some(list.clone());
+    *state.list.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(list.clone());
     Ok(list)
 }
 
@@ -74,11 +74,16 @@ impl IconWorker {
                 let png = cache
                     .entry(key)
                     .or_insert_with(|| {
-                        if job.parsing_name.to_ascii_lowercase().starts_with(r"shell:appsfolder\") {
-                            extract_in_helper(&job.parsing_name, job.size)
-                        } else {
-                            crate::icons::imp::extract_with(&job.parsing_name, job.size, job.icon_only)
-                        }
+                        // One odd file must not stop every other icon: an error is just "no icon".
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            if job.parsing_name.to_ascii_lowercase().starts_with(r"shell:appsfolder\") {
+                                extract_in_helper(&job.parsing_name, job.size)
+                            } else {
+                                crate::icons::imp::extract_with(&job.parsing_name, job.size, job.icon_only)
+                            }
+                        }))
+                        .ok()
+                        .flatten()
                     })
                     .clone();
                 let response = match png {
@@ -97,7 +102,7 @@ impl IconWorker {
     }
 
     pub fn request(&self, job: IconJob, responder: UriSchemeResponder) {
-        let _ = self.tx.lock().unwrap().send((job, responder));
+        let _ = self.tx.lock().unwrap_or_else(std::sync::PoisonError::into_inner).send((job, responder));
     }
 }
 

@@ -82,7 +82,7 @@ fn open_impl(target: &str, args: Option<&str>) -> Result<(), String> {
 
 /// What a dock click did: "activated" an open window, "launched" the target,
 /// or "action" (Start menu, Task View, Show Desktop, App Library).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn launch_app(
     app: tauri::AppHandle,
     target: String,
@@ -161,7 +161,7 @@ pub(crate) fn activate_window_of(_names: &[String]) -> bool {
 }
 
 /// The island's Shortcuts panel.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn quick_action(app: tauri::AppHandle, name: String) -> Result<(), String> {
     // A screenshot from the island: get the island out of the picture first.
     if name == "screenshot" {
@@ -235,7 +235,7 @@ fn open_apps_now() -> Vec<OpenApp> {
     static NAMES: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
     let mut seen = std::collections::HashSet::new();
     let wins: Vec<_> = crate::win::app_windows().into_iter().filter(|w| seen.insert(w.exe.clone())).collect();
-    let mut cache = NAMES.lock().unwrap();
+    let mut cache = NAMES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let cache = cache.get_or_insert_with(HashMap::new);
     wins.into_iter()
         .map(|w| {
@@ -294,7 +294,7 @@ fn open_apps_now() -> Vec<OpenApp> {
 }
 
 /// Asks an app to quit (closes its windows, like File → Exit).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn quit_process(process: String) -> usize {
     let names: Vec<String> = process.split('|').map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty()).collect();
     #[cfg(windows)]
@@ -309,7 +309,7 @@ pub fn quit_process(process: String) -> usize {
 }
 
 /// Executable names of all running processes (e.g. `spotify.exe`), lower-cased.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn running_processes() -> Vec<String> {
     let mut names = process_names();
     names.sort_unstable();

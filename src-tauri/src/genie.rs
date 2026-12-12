@@ -61,14 +61,14 @@ pub fn set_dock_targets(window: WebviewWindow, targets: Vec<DockTarget>, fallbac
         let t = pos.y + (y * scale).round() as i32;
         (l, t, l + (w * scale).round() as i32, t + (h * scale).round() as i32)
     };
-    *TARGETS.lock().unwrap() = targets
+    *TARGETS.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = targets
         .into_iter()
         .map(|t| Target {
             exes: t.process.split('|').map(|p| p.trim().to_lowercase()).filter(|p| !p.is_empty()).collect(),
             rect: to_screen(t.x, t.y, t.w, t.h),
         })
         .collect();
-    *FALLBACK.lock().unwrap() = fallback.map(|r| to_screen(r.x, r.y, r.w, r.h));
+    *FALLBACK.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = fallback.map(|r| to_screen(r.x, r.y, r.w, r.h));
 }
 
 /// Starts the minimize watcher (once; only when the effect is first switched on).
@@ -164,6 +164,11 @@ mod imp {
         _thread: u32,
         _time: u32,
     ) {
+        // Called by Windows: an error in here must never close Nortch.
+        let _ = std::panic::catch_unwind(|| on_minimize(hwnd, id_object));
+    }
+
+    unsafe fn on_minimize(hwnd: HWND, id_object: i32) {
         if id_object != 0 /* OBJID_WINDOW */ || !ENABLED.load(Ordering::Relaxed) || OVERLAY.is_null() {
             return;
         }
@@ -173,11 +178,11 @@ mod imp {
         let Some((exe, _)) = crate::win::process_of_window(hwnd) else { return };
         let target = TARGETS
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
             .find(|t| t.exes.contains(&exe))
             .map(|t| t.rect)
-            .or(*FALLBACK.lock().unwrap());
+            .or(*FALLBACK.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         let (Some(target), Some(start)) = (target, start_rect(hwnd)) else { return };
         if !(GENIE.load(Ordering::Relaxed) && genie(hwnd, start, target)) {
             animate(hwnd, start, target);

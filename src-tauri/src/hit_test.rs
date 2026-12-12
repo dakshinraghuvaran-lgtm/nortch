@@ -86,7 +86,7 @@ pub struct HitZones {
 
 impl HitZones {
     pub fn set_hidden(&self, label: &str, hidden: bool) {
-        self.zones.lock().unwrap().entry(label.to_string()).or_default().hidden = hidden;
+        self.zones.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(label.to_string()).or_default().hidden = hidden;
     }
 
     pub fn set_dock_on_top(&self, on: bool) {
@@ -94,23 +94,23 @@ impl HitZones {
     }
 
     fn get(&self, label: &str) -> Zone {
-        self.zones.lock().unwrap().get(label).cloned().unwrap_or_default()
+        self.zones.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(label).cloned().unwrap_or_default()
     }
 }
 
 #[tauri::command]
 pub fn set_hit_rect(window: WebviewWindow, rect: Option<HitRect>, state: State<'_, HitZones>) {
-    state.zones.lock().unwrap().entry(window.label().to_string()).or_default().rects = rect.into_iter().collect();
+    state.zones.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(window.label().to_string()).or_default().rects = rect.into_iter().collect();
 }
 
 #[tauri::command]
 pub fn set_hit_rects(window: WebviewWindow, rects: Vec<HitRect>, state: State<'_, HitZones>) {
-    state.zones.lock().unwrap().entry(window.label().to_string()).or_default().rects = rects;
+    state.zones.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(window.label().to_string()).or_default().rects = rects;
 }
 
 #[tauri::command]
 pub fn set_hit_pinned(window: WebviewWindow, pinned: bool, state: State<'_, HitZones>) {
-    state.zones.lock().unwrap().entry(window.label().to_string()).or_default().pinned = pinned;
+    state.zones.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(window.label().to_string()).or_default().pinned = pinned;
 }
 
 /// ~60 Hz near a shape, slower when the cursor is far from every shape.
@@ -283,13 +283,13 @@ fn pin_failed(t: &mut Tracked) {
 /// Starts hit-testing a surface made after startup (the widgets window).
 pub fn track(app: &AppHandle, window: WebviewWindow) {
     let _ = window.set_ignore_cursor_events(true);
-    app.state::<HitZones>().incoming.lock().unwrap().push(window);
+    app.state::<HitZones>().incoming.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(window);
 }
 
 /// Registers another Nortch window made after startup (the library).
 pub fn track_other(app: &AppHandle, window: &WebviewWindow) {
     if let Some(h) = hwnd_of(window) {
-        app.state::<HitZones>().incoming_others.lock().unwrap().push(h);
+        app.state::<HitZones>().incoming_others.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(h);
     }
 }
 
@@ -328,14 +328,16 @@ fn new_tracked(window: WebviewWindow) -> Option<Tracked> {
 /// `windows`: the island, dock and widgets windows. `others`: Nortch's other windows
 /// (library, settings), which never count as covering the dock.
 pub fn spawn(app: AppHandle, windows: Vec<WebviewWindow>, others: Vec<WebviewWindow>) {
-    let mut tracked: Vec<Tracked> = windows.into_iter().filter_map(new_tracked).collect();
-    let mut ours: Vec<isize> = tracked
-        .iter()
-        .map(|t| t.hwnd)
-        .chain(others.iter().filter_map(hwnd_of))
-        .collect();
+    // Kept running: after an error it starts again with whatever windows exist then.
+    let _ = (windows, others);
+    crate::log::supervised("hit-test", move || run(app.clone()));
+}
 
-    thread::spawn(move || {
+fn run(app: AppHandle) {
+    let all: Vec<WebviewWindow> = app.webview_windows().into_values().collect();
+    let mut ours: Vec<isize> = all.iter().filter_map(hwnd_of).collect();
+    let mut tracked: Vec<Tracked> = all.into_iter().filter_map(new_tracked).collect();
+    {
         let mut far = false;
         // Global drag tracking (for the island's drop zone).
         let mut was_down = false;
@@ -348,14 +350,14 @@ pub fn spawn(app: AppHandle, windows: Vec<WebviewWindow>, others: Vec<WebviewWin
             far = true;
             let zones = app.state::<HitZones>();
             // Windows made since the last pass (widgets, library).
-            for w in std::mem::take(&mut *zones.incoming.lock().unwrap()) {
+            for w in std::mem::take(&mut *zones.incoming.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) {
                 if let Some(t) = new_tracked(w) {
                     ours.push(t.hwnd);
                     tracked.retain(|x| x.label != t.label);
                     tracked.push(t);
                 }
             }
-            ours.extend(std::mem::take(&mut *zones.incoming_others.lock().unwrap()));
+            ours.extend(std::mem::take(&mut *zones.incoming_others.lock().unwrap_or_else(std::sync::PoisonError::into_inner)));
             let dock_on_top = zones.dock_on_top.load(Ordering::Relaxed);
             let now = Instant::now();
 
@@ -502,7 +504,7 @@ pub fn spawn(app: AppHandle, windows: Vec<WebviewWindow>, others: Vec<WebviewWin
                 }
             }
         }
-    });
+    }
 }
 
 #[cfg(test)]

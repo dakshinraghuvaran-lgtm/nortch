@@ -257,7 +257,7 @@ fn spawn_taskbar_keeper() {
     if STARTED.swap(true, Ordering::Relaxed) {
         return;
     }
-    std::thread::spawn(|| loop {
+    log::supervised("taskbar", || loop {
         std::thread::sleep(std::time::Duration::from_millis(1500));
         #[cfg(windows)]
         if HIDE_TASKBAR.load(Ordering::Relaxed) && win::taskbar_visible() {
@@ -294,6 +294,50 @@ fn surface_builder<'a>(app: &'a AppHandle, label: &'a str, title: &str, on_top: 
         .additional_browser_args(BROWSER_ARGS)
 }
 
+/// A page whose web process crashes or hangs reloads by itself, instead of the window
+/// staying blank or frozen. If WebView2 itself goes away, Nortch restarts (not in the
+/// first minute, so a broken start can't loop).
+fn guard_page(app: &AppHandle, w: &WebviewWindow) {
+    #[cfg(windows)]
+    {
+        let label = w.label().to_string();
+        let handle = app.clone();
+        let _ = w.with_webview(move |pw| unsafe {
+            use webview2_com::Microsoft::Web::WebView2::Win32::*;
+            let Ok(core) = pw.controller().CoreWebView2() else { return };
+            let handler = webview2_com::ProcessFailedEventHandler::create(Box::new(move |sender: Option<ICoreWebView2>, args: Option<ICoreWebView2ProcessFailedEventArgs>| {
+                let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                if let Some(a) = args.as_ref() {
+                    let _ = a.ProcessFailedKind(&mut kind);
+                }
+                log::line(format!("page '{label}': its web process stopped (kind {}); recovering", kind.0));
+                if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
+                    if started_at().elapsed() > std::time::Duration::from_secs(60) {
+                        handle.restart();
+                    }
+                } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                    || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE
+                    || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED
+                {
+                    if let Some(wv) = sender {
+                        let _ = wv.Reload();
+                    }
+                }
+                Ok(())
+            }));
+            let mut token = 0i64;
+            let _ = core.add_ProcessFailed(&handler, &mut token);
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = (app, w);
+}
+
+fn started_at() -> std::time::Instant {
+    static AT: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    *AT.get_or_init(std::time::Instant::now)
+}
+
 /// Makes the widgets window the first time widgets are switched on.
 /// Window creation goes through the event loop (never inside a command, which
 /// would deadlock on Windows).
@@ -309,6 +353,7 @@ fn ensure_widgets(app: &AppHandle) {
         log::line("widgets: creating window");
         match surface_builder(&handle, "widgets", "Nortch Widgets", false).build() {
             Ok(w) => {
+                guard_page(&handle, &w);
                 placement::place_all(&handle);
                 hit_test::track(&handle, w.clone());
                 let cfg = handle.state::<ConfigState>().get();
@@ -340,6 +385,7 @@ fn ensure_lyrics(app: &AppHandle) {
             .build();
         match built {
             Ok(w) => {
+                guard_page(&handle, &w);
                 let cfg = handle.state::<ConfigState>().get();
                 let rect = cfg.music.floating_rect.clone().filter(|r| r.len() == 4 && r[2] >= 120 && r[3] >= 40 && on_some_monitor(&w, r));
                 if let Some(r) = rect {
@@ -372,20 +418,32 @@ fn on_some_monitor(w: &WebviewWindow, r: &[i32]) -> bool {
     })
 }
 
-/// Saves where the floating lyrics are, a moment after you stop moving or sizing them.
+/// Saves where the floating lyrics are, a moment after you stop moving or sizing them
+/// (one waiting thread at a time, however many move events a drag sends).
 fn watch_lyrics_rect(app: &AppHandle, w: &WebviewWindow) {
-    static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static WAITING: AtomicBool = AtomicBool::new(false);
+    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
     let handle = app.clone();
     let win = w.clone();
     w.on_window_event(move |e| {
         if !matches!(e, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)) {
             return;
         }
-        let gen = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+        *LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::time::Instant::now());
+        if WAITING.swap(true, Ordering::Relaxed) {
+            return;
+        }
         let (handle, win) = (handle.clone(), win.clone());
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(700));
-            if GENERATION.load(Ordering::Relaxed) != gen || !win.is_visible().unwrap_or(false) {
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                let last = *LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                if last.is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(700)) {
+                    break;
+                }
+            }
+            WAITING.store(false, Ordering::Relaxed);
+            if !win.is_visible().unwrap_or(false) {
                 return;
             }
             if let (Ok(p), Ok(sz)) = (win.outer_position(), win.outer_size()) {
@@ -444,7 +502,7 @@ pub fn open_library(app: &AppHandle, open: Option<serde_json::Value>) {
         return;
     }
     // First time: make the window; its page asks for `payload` when it's ready.
-    *app.state::<LibraryPending>().0.lock().unwrap() = Some(payload);
+    *app.state::<LibraryPending>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(payload);
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if handle.get_webview_window("library").is_some() {
@@ -453,6 +511,7 @@ pub fn open_library(app: &AppHandle, open: Option<serde_json::Value>) {
         log::line("library: creating window");
         match surface_builder(&handle, "library", "Nortch App Library", true).focused(true).build() {
             Ok(w) => {
+                guard_page(&handle, &w);
                 placement::place_all(&handle);
                 hit_test::track_other(&handle, &w);
                 let _ = w.show();
@@ -466,7 +525,7 @@ pub fn open_library(app: &AppHandle, open: Option<serde_json::Value>) {
 /// From the library page when it has loaded: what to open first.
 #[tauri::command]
 fn library_ready(state: State<'_, LibraryPending>) -> Option<serde_json::Value> {
-    state.0.lock().unwrap().take()
+    state.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
 }
 
 #[derive(serde::Deserialize)]
@@ -540,8 +599,9 @@ pub fn open_settings_at(app: &AppHandle, page: Option<&str>) {
         .focused(true)
         .additional_browser_args(BROWSER_ARGS)
         .build();
-    if let Err(e) = built {
-        log::line(format!("settings window: {e}"));
+    match built {
+        Ok(w) => guard_page(app, &w),
+        Err(e) => log::line(format!("settings window: {e}")),
     }
 }
 
@@ -550,12 +610,12 @@ async fn show_settings(app: AppHandle, page: Option<String>) {
     open_settings_at(&app, page.as_deref());
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_autostart(app: AppHandle) -> bool {
     app.autolaunch().is_enabled().unwrap_or(false) && !startup_blocked()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
     let al = app.autolaunch();
     let r = if enabled { al.enable() } else { al.disable() };
@@ -599,7 +659,7 @@ fn startup_blocked() -> bool {
 }
 
 /// Opens %APPDATA%\com.nortch.app (config.json, nortch.log) in File Explorer.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_log_folder() {
     let _ = launcher::open(&log::dir().display().to_string(), None);
 }
@@ -620,7 +680,7 @@ pub fn photo_path(id: &str) -> std::path::PathBuf {
 }
 
 /// From Settings: a picture for a Photo widget (already scaled down by the page), as base64 JPEG.
-#[tauri::command]
+#[tauri::command(async)]
 fn save_widget_photo(id: String, data: String) -> Result<(), String> {
     use base64::Engine;
     let bytes = base64::engine::general_purpose::STANDARD
@@ -633,21 +693,41 @@ fn save_widget_photo(id: String, data: String) -> Result<(), String> {
     std::fs::write(path, bytes).map_err(|e| e.to_string())
 }
 
-fn note_path(app: &AppHandle) -> Option<std::path::PathBuf> {
-    app.path().app_config_dir().ok().map(|d| d.join("notes.txt"))
-}
-
-/// The Notes widget's text (its own file, so typing doesn't rewrite config.json).
-#[tauri::command]
-fn load_note(app: AppHandle) -> String {
-    note_path(&app).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default()
-}
-
-#[tauri::command]
-fn save_note(app: AppHandle, text: String) {
-    if let Some(p) = note_path(&app) {
-        let _ = std::fs::write(p, text);
+/// A note's file: the first Notes widget keeps `notes.txt`; each other one has its own.
+fn note_path(app: &AppHandle, id: Option<&str>) -> Option<std::path::PathBuf> {
+    let dir = app.path().app_config_dir().ok()?;
+    match id.filter(|i| !i.is_empty() && *i != "notes") {
+        None => Some(dir.join("notes.txt")),
+        Some(i) => {
+            let safe: String = i
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+                .take(64)
+                .collect();
+            Some(dir.join("notes").join(format!("{safe}.txt")))
+        }
     }
+}
+
+/// A Notes widget's text (its own file, so typing doesn't rewrite config.json).
+#[tauri::command(async)]
+fn load_note(app: AppHandle, id: Option<String>) -> String {
+    note_path(&app, id.as_deref()).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default()
+}
+
+#[tauri::command(async)]
+fn save_note(app: AppHandle, id: Option<String>, text: String) -> Result<(), String> {
+    let path = note_path(&app, id.as_deref()).ok_or("no folder for notes")?;
+    log::write_atomic(&path, text.as_bytes()).map_err(|e| {
+        log::line(format!("notes: couldn't save: {e}"));
+        e.to_string()
+    })
+}
+
+/// A text box on a widget was clicked: make sure the keys go to this window.
+#[tauri::command]
+fn focus_window(window: WebviewWindow) {
+    let _ = window.set_focus();
 }
 
 #[tauri::command]
@@ -699,7 +779,7 @@ async fn dock_menu(
         let item = |id: String, text: &str, enabled: bool| MenuItem::with_id(app, id, text, enabled, None::<&str>);
         let sep = || PredefinedMenuItem::separator(app);
         if let Some(r) = &running {
-            *ctx.running.lock().unwrap() = Some(launcher::OpenApp { exe: r.exe.clone(), path: r.path.clone(), name: r.name.clone() });
+            *ctx.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(launcher::OpenApp { exe: r.exe.clone(), path: r.path.clone(), name: r.name.clone() });
             menu.append(&item("run:keep".into(), "Keep in Dock", true)?)?;
             menu.append(&item("run:quit".into(), "Quit", true)?)?;
         } else {
@@ -765,7 +845,7 @@ fn on_menu(app: &AppHandle, event: &MenuEvent) {
         return;
     }
     if let Some(rest) = id.strip_prefix("run:") {
-        let Some(r) = app.state::<MenuContext>().running.lock().unwrap().take() else { return };
+        let Some(r) = app.state::<MenuContext>().running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() else { return };
         match rest {
             "keep" => {
                 state.update(|c| {
@@ -1019,6 +1099,7 @@ pub fn run() {
             lyrics_window_drag,
             lyrics_window_resize,
             spectrum::set_spectrum,
+            focus_window,
             media::media_open_source,
             launcher::quick_action,
             netclock::network_time_offset,
@@ -1145,7 +1226,11 @@ pub fn run() {
             placement::place_all(&handle);
             log::line("setup: windows placed");
 
+            started_at();
             let windows: Vec<WebviewWindow> = SURFACES.iter().filter_map(|l| handle.get_webview_window(l)).collect();
+            for w in &windows {
+                guard_page(&handle, w);
+            }
             handle.state::<HitZones>().set_dock_on_top(cfg.dock.always_on_top || safe());
             hit_test::spawn(handle.clone(), windows, Vec::new());
             set_visible(&handle, "island", cfg.show_island);

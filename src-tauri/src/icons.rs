@@ -30,7 +30,7 @@ pub async fn dock_icons(config: State<'_, ConfigState>, cache: State<'_, IconCac
     let found = tauri::async_runtime::spawn_blocking(move || imp::extract_all(&apps))
         .await
         .map_err(|e| e.to_string())?;
-    let mut map = cache.map.lock().unwrap();
+    let mut map = cache.map.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     map.clear();
     let ids = found.iter().map(|(id, _)| id.clone()).collect();
     map.extend(found);

@@ -64,15 +64,15 @@ pub struct LyricsState {
 
 #[tauri::command]
 pub fn lyrics_now(state: tauri::State<'_, LyricsState>) -> Option<Lyrics> {
-    state.current.lock().unwrap().clone()
+    state.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
 fn publish(app: &AppHandle, lyrics: Lyrics) {
     let state = app.state::<LyricsState>();
-    if *state.wanted.lock().unwrap() != lyrics.key {
+    if *state.wanted.lock().unwrap_or_else(std::sync::PoisonError::into_inner) != lyrics.key {
         return; // the song changed while we were looking
     }
-    *state.current.lock().unwrap() = Some(lyrics.clone());
+    *state.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(lyrics.clone());
     let _ = app.emit("lyrics://update", lyrics);
 }
 
@@ -80,9 +80,9 @@ fn publish(app: &AppHandle, lyrics: Lyrics) {
 pub fn track_changed(app: &AppHandle, title: &str, artist: &str, album: &str, duration_ms: f64) {
     let key = format!("{title}\u{1}{artist}");
     let state = app.state::<LyricsState>();
-    *state.wanted.lock().unwrap() = key.clone();
+    *state.wanted.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = key.clone();
     if title.trim().is_empty() {
-        *state.current.lock().unwrap() = None;
+        *state.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         let _ = app.emit("lyrics://update", Option::<Lyrics>::None);
         return;
     }
@@ -90,7 +90,7 @@ pub fn track_changed(app: &AppHandle, title: &str, artist: &str, album: &str, du
         publish(app, Lyrics::status(&key, "off"));
         return;
     }
-    if let Some(hit) = state.cache.lock().unwrap().get(&key).cloned() {
+    if let Some(hit) = state.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).cloned() {
         publish(app, hit);
         return;
     }
@@ -99,7 +99,8 @@ pub fn track_changed(app: &AppHandle, title: &str, artist: &str, album: &str, du
     let app = app.clone();
     let (title, artist, album) = (title.to_string(), artist.to_string(), album.to_string());
     std::thread::spawn(move || {
-        let found = find(&title, &artist, &album, duration_ms);
+        // An error while reading the answer counts as "couldn't look it up".
+        let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| find(&title, &artist, &album, duration_ms))).unwrap_or(Lookup::Failed);
         let lyrics = match found {
             Lookup::Found(mut l) => {
                 l.key = key.clone();
@@ -114,7 +115,7 @@ pub fn track_changed(app: &AppHandle, title: &str, artist: &str, album: &str, du
         };
         {
             let state = app.state::<LyricsState>();
-            let mut cache = state.cache.lock().unwrap();
+            let mut cache = state.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if cache.len() > 200 {
                 cache.clear();
             }
@@ -314,9 +315,8 @@ pub fn clean_title(title: &str) -> String {
     if let Some(i) = t.find(" - ") {
         t.truncate(i);
     }
-    let lower = t.to_lowercase();
     for marker in [" feat.", " ft.", " feat ", " featuring "] {
-        if let Some(i) = lower.find(marker) {
+        if let Some(i) = find_ascii_ci(&t, marker) {
             t.truncate(i);
             break;
         }
@@ -331,14 +331,24 @@ pub fn clean_title(title: &str) -> String {
 
 /// "A. R. Rahman, Shreya Ghoshal" → "A. R. Rahman".
 pub fn first_artist(artist: &str) -> String {
-    let lower = artist.to_lowercase();
     let mut cut = artist.len();
     for sep in [",", " & ", " x ", " feat", " ft.", ";", " and "] {
-        if let Some(i) = lower.find(sep) {
+        if let Some(i) = find_ascii_ci(artist, sep) {
             cut = cut.min(i);
         }
     }
     artist[..cut].trim().to_string()
+}
+
+/// Where `needle` (plain ASCII) first appears in `hay`, ignoring letter case — as a
+/// byte index into `hay` itself. (Searching a lowercased copy instead can give an
+/// index that falls inside a letter of the original, e.g. with "İ".)
+fn find_ascii_ci(hay: &str, needle: &str) -> Option<usize> {
+    let (h, n) = (hay.as_bytes(), needle.as_bytes());
+    if n.is_empty() || n.len() > h.len() {
+        return None;
+    }
+    (0..=h.len() - n.len()).find(|&i| hay.is_char_boundary(i) && h[i..i + n.len()].eq_ignore_ascii_case(n))
 }
 
 fn norm(s: &str) -> String {

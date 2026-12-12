@@ -96,7 +96,7 @@ pub async fn pick_widget_media(
 }
 
 /// Deletes one photo or video of a widget (the original file is never touched).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_widget_media(id: String, file: String) {
     if safe_file(&file) {
         let _ = std::fs::remove_file(dir(&id).join(file));

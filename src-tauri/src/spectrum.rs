@@ -35,7 +35,7 @@ pub fn set_spectrum(app: AppHandle, on: bool) {
         let _ = WANTED.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_sub(1)));
     }
     if on && !STARTED.swap(true, Ordering::Relaxed) {
-        std::thread::spawn(move || run(app));
+        crate::log::supervised("spectrum", move || run(app.clone()));
     }
 }
 

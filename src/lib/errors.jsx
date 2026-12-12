@@ -28,6 +28,28 @@ export class Guard extends Component {
 
   componentDidCatch(error, info) {
     report(`${this.props.name ?? "ui"}: ${error?.stack ?? error}\n${info?.componentStack ?? ""}`);
+    // Keeps failing (6 times in a minute)? Start the whole page afresh — at most once
+    // every 5 minutes, so a part that can't work never makes the window reload over and over.
+    const now = Date.now();
+    this.fails = [...(this.fails ?? []).filter((t) => now - t < 60_000), now];
+    if (this.fails.length >= 6) {
+      let last = 0;
+      try {
+        last = Number(sessionStorage.getItem("nortch.reloadedAt")) || 0;
+      } catch {
+        /* storage unavailable */
+      }
+      if (now - last > 5 * 60_000) {
+        try {
+          sessionStorage.setItem("nortch.reloadedAt", String(now));
+        } catch {
+          /* storage unavailable */
+        }
+        report(`${this.props.name ?? "ui"}: keeps failing; reloading the page`);
+        location.reload();
+        return;
+      }
+    }
     // Try again shortly: many errors are one-off (e.g. data arriving mid-render).
     clearTimeout(this.retry);
     this.retry = setTimeout(() => this.setState({ failed: false }), 3000);

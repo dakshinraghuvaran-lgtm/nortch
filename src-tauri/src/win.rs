@@ -201,16 +201,18 @@ pub struct AppWindow {
 /// App windows of other processes, front to back.
 pub fn app_windows() -> Vec<AppWindow> {
     unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        let out = &mut *(lparam as *mut Vec<AppWindow>);
-        if is_app_window(hwnd) {
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(hwnd, &mut pid);
-            if pid != std::process::id() {
-                if let Some((exe, path)) = process_of_window(hwnd) {
-                    out.push(AppWindow { hwnd, exe, path });
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let out = &mut *(lparam as *mut Vec<AppWindow>);
+            if is_app_window(hwnd) {
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(hwnd, &mut pid);
+                if pid != std::process::id() {
+                    if let Some((exe, path)) = process_of_window(hwnd) {
+                        out.push(AppWindow { hwnd, exe, path });
+                    }
                 }
             }
-        }
+        }));
         1
     }
     let mut out: Vec<AppWindow> = Vec::new();

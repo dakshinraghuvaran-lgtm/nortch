@@ -25,7 +25,7 @@ pub struct ShelfState {
 impl ShelfState {
     /// Current files, dropping any that were moved or deleted meanwhile.
     fn list(&self) -> Vec<ShelfFile> {
-        let mut files = self.files.lock().unwrap();
+        let mut files = self.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         files.retain(|f| Path::new(&f.path).exists());
         files.clone()
     }
@@ -48,14 +48,14 @@ pub fn load(app: &AppHandle) {
     use tauri::Manager;
     let Ok(text) = std::fs::read_to_string(file()) else { return };
     let Ok(files) = serde_json::from_str::<Vec<ShelfFile>>(&text) else { return };
-    *app.state::<ShelfState>().files.lock().unwrap() = files;
+    *app.state::<ShelfState>().files.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = files;
 }
 
 /// New order after dragging items around on the shelf (paths, first to last).
 #[tauri::command]
 pub fn shelf_reorder(app: AppHandle, paths: Vec<String>, state: State<'_, ShelfState>) {
     {
-        let mut files = state.files.lock().unwrap();
+        let mut files = state.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let rank = |p: &str| paths.iter().position(|x| x == p).unwrap_or(usize::MAX);
         files.sort_by_key(|f| rank(&f.path));
     }
@@ -70,7 +70,7 @@ pub fn shelf_list(state: State<'_, ShelfState>) -> Vec<ShelfFile> {
 #[tauri::command]
 pub fn shelf_add(app: AppHandle, paths: Vec<String>, state: State<'_, ShelfState>) -> Vec<ShelfFile> {
     {
-        let mut files = state.files.lock().unwrap();
+        let mut files = state.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for p in paths {
             let path = Path::new(&p);
             let Ok(meta) = std::fs::metadata(path) else { continue };
@@ -91,29 +91,29 @@ pub fn shelf_add(app: AppHandle, paths: Vec<String>, state: State<'_, ShelfState
 
 #[tauri::command]
 pub fn shelf_remove(app: AppHandle, path: String, state: State<'_, ShelfState>) {
-    state.files.lock().unwrap().retain(|f| f.path != path);
+    state.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|f| f.path != path);
     changed(&app, &state);
 }
 
 #[tauri::command]
 pub fn shelf_clear(app: AppHandle, state: State<'_, ShelfState>) {
-    state.files.lock().unwrap().clear();
+    state.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     changed(&app, &state);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn shelf_open(path: String) -> Result<(), String> {
     crate::launcher::open(&path, None)
 }
 
 /// Opens the file's folder in File Explorer with the file selected.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn shelf_reveal(path: String) -> Result<(), String> {
     crate::launcher::open("explorer.exe", Some(&format!("/select,\"{path}\"")))
 }
 
 /// Puts the files on the clipboard, as if copied in File Explorer.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn shelf_copy(paths: Vec<String>) -> Result<(), String> {
     imp::copy(&paths)
 }

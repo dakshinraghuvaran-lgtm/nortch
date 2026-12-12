@@ -541,22 +541,22 @@ impl ConfigState {
 
     pub fn reload(&self) {
         let (config, ok) = read_or_create(&self.path);
-        *self.current.write().unwrap() = config;
-        *self.writable.write().unwrap() = ok;
+        *self.current.write().unwrap_or_else(std::sync::PoisonError::into_inner) = config;
+        *self.writable.write().unwrap_or_else(std::sync::PoisonError::into_inner) = ok;
     }
 
     pub fn get(&self) -> Config {
-        self.current.read().unwrap().clone()
+        self.current.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     /// Change a setting from the app (tray, settings window, dock menu) and save it.
     pub fn update(&self, change: impl FnOnce(&mut Config)) {
-        let mut cfg = self.current.write().unwrap();
+        let mut cfg = self.current.write().unwrap_or_else(std::sync::PoisonError::into_inner);
         change(&mut cfg);
-        if !*self.writable.read().unwrap() {
+        if !*self.writable.read().unwrap_or_else(std::sync::PoisonError::into_inner) {
             // The file was broken: saving from the app replaces it (a backup is kept).
             let _ = std::fs::copy(&self.path, self.path.with_extension("json.broken"));
-            *self.writable.write().unwrap() = true;
+            *self.writable.write().unwrap_or_else(std::sync::PoisonError::into_inner) = true;
         }
         write(&self.path, &cfg);
     }
@@ -567,7 +567,10 @@ fn write(path: &PathBuf, cfg: &Config) {
         let _ = std::fs::create_dir_all(dir);
     }
     if let Ok(text) = serde_json::to_string_pretty(cfg) {
-        let _ = std::fs::write(path, text);
+        // Never half-written, even if Nortch or the PC stops mid-save.
+        if let Err(e) = crate::log::write_atomic(path, text.as_bytes()) {
+            crate::log::line(format!("config: couldn't save: {e}"));
+        }
     }
 }
 

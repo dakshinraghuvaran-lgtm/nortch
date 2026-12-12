@@ -2225,7 +2225,7 @@ dependencies = [
 
 [[package]]
 name = "nortch"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "base64 0.22.1",
  "lofty",
@@ -2237,6 +2237,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-single-instance",
  "tauri-runtime",
+ "webview2-com",
  "windows",
  "windows-core",
  "windows-sys 0.59.0",

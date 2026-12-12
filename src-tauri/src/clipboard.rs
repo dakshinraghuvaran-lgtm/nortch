@@ -43,7 +43,7 @@ fn now_ms() -> f64 {
 
 impl ClipState {
     fn list(&self) -> Vec<ClipItem> {
-        self.items.lock().unwrap().clone()
+        self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     /// Adds text at the top (moving it up if it was already in the list).
@@ -52,7 +52,7 @@ impl ClipState {
         if text.trim().is_empty() {
             return false;
         }
-        let mut items = self.items.lock().unwrap();
+        let mut items = self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if items.first().is_some_and(|i| i.text == text) {
             return false;
         }
@@ -76,7 +76,7 @@ impl ClipState {
         items.truncate(MAX_ITEMS);
         let max_id = items.iter().map(|i| i.id).max().unwrap_or(0);
         self.next_id.store(max_id, Ordering::Relaxed);
-        *self.items.lock().unwrap() = items;
+        *self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = items;
     }
 }
 
@@ -93,13 +93,13 @@ pub fn clip_list(state: State<'_, ClipState>) -> Vec<ClipItem> {
 
 #[tauri::command]
 pub fn clip_remove(app: AppHandle, id: u64, state: State<'_, ClipState>) {
-    state.items.lock().unwrap().retain(|i| i.id != id);
+    state.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|i| i.id != id);
     changed(&app);
 }
 
 #[tauri::command]
 pub fn clip_clear(app: AppHandle, state: State<'_, ClipState>) {
-    state.items.lock().unwrap().clear();
+    state.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     changed(&app);
 }
 
@@ -107,7 +107,7 @@ pub fn clip_clear(app: AppHandle, state: State<'_, ClipState>) {
 #[tauri::command]
 pub async fn clip_paste(app: AppHandle, id: u64, paste: Option<bool>) -> Result<(), String> {
     let state = app.state::<ClipState>();
-    let text = state.items.lock().unwrap().iter().find(|i| i.id == id).map(|i| i.text.clone()).ok_or("not in the list")?;
+    let text = state.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().find(|i| i.id == id).map(|i| i.text.clone()).ok_or("not in the list")?;
     let target = state.target.load(Ordering::Relaxed);
     let paste = paste.unwrap_or(true);
     tauri::async_runtime::spawn_blocking(move || {
@@ -123,7 +123,8 @@ pub async fn clip_paste(app: AppHandle, id: u64, paste: Option<bool>) -> Result<
 
 pub fn spawn(app: AppHandle) {
     app.state::<ClipState>().load();
-    std::thread::spawn(move || {
+    crate::log::supervised("clipboard", move || {
+        let app = app.clone();
         let mut last_seq = imp::sequence();
         loop {
             std::thread::sleep(std::time::Duration::from_millis(250));

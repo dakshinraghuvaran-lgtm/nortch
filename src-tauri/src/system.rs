@@ -24,7 +24,7 @@ pub struct Battery {
     pub charging: bool,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn system_stats() -> Stats {
     imp::stats()
 }
@@ -42,7 +42,7 @@ pub struct Drive {
 }
 
 /// Fixed and removable drives with their free space (Storage widget).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn drives() -> Vec<Drive> {
     imp::drives()
 }
@@ -56,7 +56,7 @@ pub struct NetBytes {
     pub up: u64,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn net_bytes() -> NetBytes {
     imp::net_bytes()
 }
@@ -84,7 +84,7 @@ mod imp {
             let (mut idle, mut kernel, mut user) = (z, z, z);
             if GetSystemTimes(&mut idle, &mut kernel, &mut user) != 0 {
                 let (idle, total) = (ft(idle), ft(kernel) + ft(user)); // kernel includes idle
-                let mut last = LAST.lock().unwrap();
+                let mut last = LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if let Some((pi, pt)) = *last {
                     let (di, dt) = (idle.saturating_sub(pi), total.saturating_sub(pt));
                     if dt > 0 {

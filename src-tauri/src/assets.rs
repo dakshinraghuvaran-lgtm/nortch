@@ -62,7 +62,7 @@ fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, req: Request<Vec<u8>>) -> Re
     } else if let Some(id) = path.strip_prefix("/icon/") {
         let id = crate::apps::percent_decode(id);
         // Extracted system icon (icons.rs) …
-        if let Some(png) = app.state::<IconCache>().map.lock().unwrap().get(&id).cloned() {
+        if let Some(png) = app.state::<IconCache>().map.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&id).cloned() {
             return ok("image/png", png);
         }
         // … or the user's own image file.
@@ -83,7 +83,7 @@ fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, req: Request<Vec<u8>>) -> Re
     } else if let Some(id) = path.strip_prefix("/photo/") {
         Some(crate::photo_path(&crate::apps::percent_decode(id))).filter(|p| p.is_file())
     } else if path == "/media/art" {
-        if let Some((_, bytes)) = app.state::<MediaState>().art.lock().unwrap().clone() {
+        if let Some((_, bytes)) = app.state::<MediaState>().art.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
             let m = mime(Path::new(""), &bytes);
             return ok(if m == "application/octet-stream" { "image/jpeg" } else { m }, bytes);
         }

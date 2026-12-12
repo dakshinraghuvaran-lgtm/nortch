@@ -1,6 +1,6 @@
 [package]
 name = "nortch"
-version = "2.1.0"
+version = "2.2.0"
 description = "Divine glass Dynamic Island + macOS-style Dock for Windows"
 edition = "2021"
 default-run = "nortch"
@@ -49,6 +49,8 @@ windows-sys = { version = "0.59", features = [
   "Win32_NetworkManagement_IpHelper",
   "Win32_NetworkManagement_Ndis",
 ] }
+# The page crash handler (a crashed page reloads by itself). Same version Tauri uses.
+webview2-com = "0.39"
 # WinRT media session (Now Playing) and shell icon extraction.
 windows = { version = "0.62", features = [
   "Foundation",
@@ -84,5 +86,7 @@ windows-core = "0.62"
 codegen-units = 1
 lto = true
 opt-level = "s"
-panic = "abort"
+# "unwind": a mistake in one background task is caught and that task restarts,
+# instead of the whole app closing.
+panic = "unwind"
 strip = true

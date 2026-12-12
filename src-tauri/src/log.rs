@@ -77,6 +77,46 @@ unsafe extern "system" fn on_crash(info: *const windows_sys::Win32::System::Diag
     0 // EXCEPTION_CONTINUE_SEARCH: let Windows end the process as usual
 }
 
+/// Runs `body` on its own named thread and keeps it running: if it stops with an
+/// error (a panic) it's logged and started again a moment later, so one bad case
+/// (an odd song tag, a missing window…) can't switch a feature off or close Nortch.
+/// `body` returning normally ends the thread.
+pub fn supervised(name: &'static str, body: impl Fn() + Send + 'static) {
+    let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
+        let mut restarts = 0u32;
+        loop {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(&body)) {
+                Ok(()) => break,
+                Err(_) => {
+                    restarts += 1;
+                    line(format!("{name}: stopped by an error; starting it again (#{restarts})"));
+                    // Back off if it keeps failing.
+                    let wait = if restarts < 5 { 1 } else if restarts < 20 { 5 } else { 30 };
+                    std::thread::sleep(std::time::Duration::from_secs(wait));
+                }
+            }
+        }
+    });
+    if let Err(e) = spawned {
+        line(format!("{name}: couldn't start: {e}"));
+    }
+}
+
+/// Writes `text` to `path` safely: to a temporary file first, then swapped in, so a
+/// crash or power cut mid-write can never leave the file half-written or empty.
+pub fn write_atomic(path: &std::path::Path, text: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("tmp");
+    {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(text)?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, path)
+}
+
 pub fn line(msg: impl AsRef<str>) {
     let msg = msg.as_ref();
     eprintln!("[nortch] {msg}");

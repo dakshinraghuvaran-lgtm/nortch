@@ -36,6 +36,7 @@ import { AppLauncherWidget, FlipClockWidget, LiveClockWidget, SCENES, ScreensWid
 import { demoWallpaper } from "../lib/demoWallpaper";
 import { widgetMedia } from "../lib/widgetMedia";
 import { useWorkArea, workArea } from "../lib/workArea";
+import { Guard } from "../lib/errors";
 
 /*
  * Desktop widgets: a gallery of live widgets, each with its own look and
@@ -533,35 +534,90 @@ const NOTE_COLORS = {
   purple: ["Purple", "#e5dbff", "#7048e8"],
 };
 
-function NotesWidget({ item }) {
+/**
+ * A sticky note. Each note is kept in its own file by Nortch (written safely, so a
+ * crash can't empty it), saved a moment after you stop typing, when you click away,
+ * and when Nortch closes.
+ */
+function NotesWidget({ item, opts }) {
+  const id = item.id;
+  const preview = String(id).startsWith("preview-");
+  const fileId = id === "notes" ? null : id;
   const [text, setText] = useState("");
+  const [loaded, setLoaded] = useState(!isTauri || preview);
+  const pending = useRef(null);
+  const typed = useRef(false);
   const timer = useRef(0);
-  const key = item.id === "notes" ? "" : item.id;
-  useEffect(() => {
-    if (isTauri && !key) invoke("load_note", {}, "").then((t) => setText(t ?? ""));
+
+  const flush = useCallback(() => {
+    clearTimeout(timer.current);
+    if (pending.current == null) return;
+    const v = pending.current;
+    pending.current = null;
+    if (isTauri && !preview) invoke("save_note", { id: fileId, text: v });
     else {
       try {
-        setText(localStorage.getItem(`nortch.note.${item.id}`) ?? "");
+        localStorage.setItem(`nortch.note.${id}`, v);
       } catch {
         /* storage unavailable */
       }
     }
-  }, [item.id, key]);
-  const onChange = (v) => {
-    setText(v);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      if (isTauri && !key) invoke("save_note", { text: v });
-      else {
-        try {
-          localStorage.setItem(`nortch.note.${item.id}`, v);
-        } catch {
-          /* storage unavailable */
+  }, [id, fileId, preview]);
+
+  useEffect(() => {
+    let alive = true;
+    typed.current = false;
+    if (isTauri && !preview) {
+      invoke("load_note", { id: fileId }, "").then((t) => {
+        if (!alive || typed.current) return;
+        let v = t ?? "";
+        // Older versions kept extra notes in the page's storage: move them into their file.
+        if (!v && fileId) {
+          try {
+            const old = localStorage.getItem(`nortch.note.${id}`);
+            if (old) {
+              v = old;
+              pending.current = old;
+              flush();
+            }
+          } catch {
+            /* storage unavailable */
+          }
         }
+        setText(v);
+        setLoaded(true);
+      });
+    } else {
+      try {
+        setText(localStorage.getItem(`nortch.note.${id}`) ?? "");
+      } catch {
+        /* storage unavailable */
       }
-    }, 500);
+    }
+    return () => {
+      alive = false;
+    };
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
+    return () => {
+      flush();
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", flush);
+    };
+  }, [flush]);
+
+  const onChange = (v) => {
+    typed.current = true;
+    setText(v);
+    pending.current = v;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(flush, 400);
   };
-  const [, paper, ink] = NOTE_COLORS[item.opts?.color ?? "yellow"] ?? NOTE_COLORS.yellow;
+  const [, paper, ink] = NOTE_COLORS[opts?.color ?? item.opts?.color ?? "yellow"] ?? NOTE_COLORS.yellow;
+  const fs = { small: 12.5, medium: 15, large: 18.5 }[opts?.text] ?? 12.5;
   return (
     <div className="flex h-full flex-col p-3.5 text-black" style={{ background: paper }}>
       <div className="text-[12px] font-bold" style={{ color: ink }}>
@@ -570,9 +626,12 @@ function NotesWidget({ item }) {
       <textarea
         value={text}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Write something…"
+        onBlur={flush}
+        readOnly={!loaded}
+        placeholder={loaded ? "Write something…" : "Loading…"}
         spellCheck={false}
-        className="mt-1 flex-1 resize-none bg-transparent text-[12.5px] leading-snug outline-none placeholder:text-black/35"
+        className="mt-1 flex-1 resize-none bg-transparent leading-snug outline-none [scrollbar-width:thin] placeholder:text-black/35"
+        style={{ fontSize: fs }}
       />
     </div>
   );
@@ -1312,7 +1371,16 @@ export const WIDGET_KINDS = {
   system: { name: "System", size: "medium", glass: true, Body: SystemWidget },
   cpu: { name: "CPU & Memory", size: "medium", Body: CpuWidget },
   battery: { name: "Battery", size: "small", glass: true, Body: BatteryWidget },
-  notes: { name: "Notes", size: "small", Body: NotesWidget, options: { color: ["Paper", Object.entries(NOTE_COLORS).map(([k, [l]]) => [k, l]), "yellow"] } },
+  notes: {
+    name: "Notes",
+    size: "small",
+    Body: NotesWidget,
+    options: {
+      color: ["Paper", Object.entries(NOTE_COLORS).map(([k, [l]]) => [k, l]), "yellow"],
+      size: ["Size", SIZE3, "small"],
+      text: ["Text size", [["small", "Small"], ["medium", "Medium"], ["large", "Large"]], "small"],
+    },
+  },
   quote: {
     name: "Daily Quote",
     size: "medium",
@@ -1432,7 +1500,10 @@ export function WidgetFace({ item, config }) {
         </>
       )}
       <div className="relative h-full">
-        <Body config={config} opts={opts} item={item} />
+        {/* One widget that breaks can't take the others with it. */}
+        <Guard name={`widget ${item.kind}`}>
+          <Body config={config} opts={opts} item={item} />
+        </Guard>
       </div>
     </>
   );
@@ -1453,6 +1524,37 @@ export default function Widgets({ config }) {
 
   // Music widget set to "Desktop": the whole desktop is the player, the other widgets step aside.
   const desktop = items.find((it) => it.kind === "music" && it.opts?.size === "desktop");
+
+  // Typing in a widget (Notes, To-Do, a search box): keep this window steady and focused.
+  // Switching it between clickable and click-through while you type can drop the keys,
+  // so it stays clickable until the text box loses focus (click anywhere else).
+  const [editing, setEditing] = useState(false);
+  const editingRef = useRef(false);
+  useEffect(() => {
+    const isField = (el) =>
+      !!el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !["checkbox", "radio", "range", "button", "submit", "color"].includes(el.type)) || el.isContentEditable);
+    const set = (on) => {
+      if (editingRef.current === on) return;
+      editingRef.current = on;
+      setEditing(on);
+      setHitPinned(on || !!dragging.current || !!resizing.current);
+    };
+    const onIn = (e) => {
+      if (!isField(e.target)) return;
+      set(true);
+      if (!document.hasFocus()) invoke("focus_window");
+    };
+    const onOut = () => setTimeout(() => set(isField(document.activeElement) && document.hasFocus()), 0);
+    const onBlur = () => set(false);
+    document.addEventListener("focusin", onIn);
+    document.addEventListener("focusout", onOut);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      document.removeEventListener("focusin", onIn);
+      document.removeEventListener("focusout", onOut);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
 
   const els = useRef(new Map());
   useHitArea(() => [
@@ -1519,7 +1621,7 @@ export default function Widgets({ config }) {
     const d = dragging.current;
     dragging.current = null;
     if (!d?.moved) return;
-    setHitPinned(false);
+    setHitPinned(editingRef.current);
     setItems((list) => {
       const next = list.map((it) => (it.id === d.id ? { ...it, x: Math.round(it.x / SNAP) * SNAP, y: Math.round(it.y / SNAP) * SNAP } : it));
       save(next);
@@ -1548,7 +1650,7 @@ export default function Widgets({ config }) {
     const r = resizing.current;
     resizing.current = null;
     if (!r) return;
-    setHitPinned(false);
+    setHitPinned(editingRef.current);
     setItems((list) => {
       const next = list.map((it) =>
         it.id === r.id ? { ...it, opts: { ...(it.opts ?? {}), scale: Math.round(scaleOf(it) * 20) / 20 } } : it
@@ -1561,7 +1663,13 @@ export default function Widgets({ config }) {
   return (
     <WidgetCtx.Provider value={ctx}>
       <div className="pointer-events-none fixed inset-0">
-        <AnimatePresence>{desktop && <DesktopPlayer key="desktop" item={desktop} config={config} />}</AnimatePresence>
+        <AnimatePresence>
+          {desktop && (
+            <Guard key="desktop" name="desktop player">
+              <DesktopPlayer item={desktop} config={config} />
+            </Guard>
+          )}
+        </AnimatePresence>
         {!desktop &&
           items.map((item, i) => {
             if (!WIDGET_KINDS[item.kind]) return null;
@@ -1578,7 +1686,7 @@ export default function Widgets({ config }) {
                 initial={{ opacity: 0, scale: 0.85, y: 12 }}
                 animate={{ opacity: 1, scale: isDragged ? 1.04 : 1, y: 0 }}
                 transition={{ type: "spring", stiffness: 380, damping: 30, delay: isDragged || isResized ? 0 : i * 0.04 }}
-                whileHover={{ scale: isDragged ? 1.04 : isResized ? 1 : 1.015 }}
+                whileHover={{ scale: isDragged ? 1.04 : isResized || editing ? 1 : 1.015 }}
                 onPointerDown={(e) => onPointerDown(e, item)}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}

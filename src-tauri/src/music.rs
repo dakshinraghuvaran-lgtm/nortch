@@ -207,7 +207,7 @@ fn load_cache(state: &MusicState) {
     }
     if let Ok(text) = std::fs::read_to_string(cache_path()) {
         if let Ok(lib) = serde_json::from_str::<Library>(&text) {
-            *state.lib.lock().unwrap() = lib;
+            *state.lib.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = lib;
         }
     }
 }
@@ -219,7 +219,7 @@ pub async fn music_library(app: AppHandle, rescan: Option<bool>) -> Result<Libra
     let folder = folder_of(&app);
     let state = app.state::<MusicState>();
     load_cache(&state);
-    let current = state.lib.lock().unwrap().clone();
+    let current = state.lib.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
     let same_folder = current.folder == folder.to_string_lossy();
     if same_folder && !rescan.unwrap_or(false) && !current.tracks.is_empty() {
         return Ok(current);
@@ -238,8 +238,8 @@ pub async fn music_library(app: AppHandle, rescan: Option<bool>) -> Result<Libra
     let state = handle.state::<MusicState>();
     state.scanning.store(false, Ordering::SeqCst);
     let lib = lib?;
-    *state.lib.lock().unwrap() = lib.clone();
-    state.covers.lock().unwrap().clear();
+    *state.lib.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = lib.clone();
+    state.covers.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     if let Ok(text) = serde_json::to_string(&lib) {
         let _ = std::fs::write(cache_path(), text);
     }
@@ -277,18 +277,18 @@ pub async fn music_pick_folder(app: AppHandle) -> Result<Option<String>, String>
 pub fn path_of<R: tauri::Runtime>(app: &AppHandle<R>, id: &str) -> Option<PathBuf> {
     let state = app.state::<MusicState>();
     load_cache(&state);
-    let lib = state.lib.lock().unwrap();
+    let lib = state.lib.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     lib.tracks.iter().find(|t| t.id == id).map(|t| PathBuf::from(&t.path))
 }
 
 /// The cover of a song: the picture in its tags, else a cover image in its folder.
 pub fn cover<R: tauri::Runtime>(app: &AppHandle<R>, id: &str) -> Option<Vec<u8>> {
     let state = app.state::<MusicState>();
-    if let Some(hit) = state.covers.lock().unwrap().get(id) {
+    if let Some(hit) = state.covers.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(id) {
         return hit.clone();
     }
     let found = path_of(app, id).and_then(|p| cover_from_tags(&p).or_else(|| cover_from_folder(&p)));
-    let mut cache = state.covers.lock().unwrap();
+    let mut cache = state.covers.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if cache.len() > 96 {
         cache.clear();
     }
