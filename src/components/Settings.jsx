@@ -24,6 +24,7 @@ import DockIcon, { FolderTile } from "./DockIcon";
 import { WIDGET_KINDS, WidgetFace, sizeName, sizeOf, widgetMedia } from "./Widgets";
 import { DEFAULT_CONFIG, useConfig } from "../lib/config";
 import { assetUrl, invoke, isTauri, listenHere } from "../lib/tauri";
+import { lyricsScriptOf } from "../hooks/useLyrics";
 
 /*
  * Settings window (opens when Nortch is started from the Start menu, and from
@@ -410,15 +411,17 @@ function IslandPage({ cfg, update }) {
         </Row>
         <Row
           label="Letters"
-          hint="English letters shows Tamil songs in Tanglish (and Hindi, Telugu… in English letters), like Spotify. Also the A / அ button in the open island."
+          hint="Tanglish shows Tamil songs in English letters (Hindi, Telugu… too), like Spotify. Tamil + English keeps the Tamil in Tamil letters and writes the English words (love, baby, friends…) in English. Both shows each line in Tamil with the Tanglish under it. Also the A / அ button in the open island."
         >
           <select
-            value={isl.lyricsScript === "native" ? "native" : "latin"}
+            value={lyricsScriptOf(cfg)}
             onChange={(e) => update((c) => (c.island.lyricsScript = e.target.value))}
-            className="h-7 w-48 rounded-md bg-black/[0.05] px-1.5 outline-none dark:bg-white/[0.08]"
+            className="h-7 w-52 rounded-md bg-black/[0.05] px-1.5 outline-none dark:bg-white/[0.08]"
           >
             <option value="latin">English letters (Tanglish)</option>
-            <option value="native">Song's own script (தமிழ்)</option>
+            <option value="mixed">Tamil + English words (தமிழ் + English)</option>
+            <option value="native">Song's own letters (தமிழ்)</option>
+            <option value="both">Both lines (தமிழ் with Tanglish under)</option>
           </select>
         </Row>
         <Row

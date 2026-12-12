@@ -2,13 +2,24 @@
 //! (the same source as the volume flyout): Spotify, browsers (YouTube,
 //! YouTube Music, SoundCloud…), Apple Music, Windows Media Player and others.
 //!
-//! A thread polls the current session once a second and sends `media://update`
+//! A thread polls the sessions about once a second and sends `media://update`
 //! to every window (island and widgets) when anything changes. Album art is kept in memory and served
 //! at `nortch://localhost/media/art?v=<n>` (see assets.rs).
+//!
+//! Settings → Music source picks which app to follow: "auto" (whatever's playing),
+//! Spotify, Apple Music, a browser (YouTube…), or "local": your own music files,
+//! played by Nortch (music.rs, LocalPlayer.jsx), which reports through
+//! `local_media_update` and is controlled through `local://control`.
 
 use std::sync::Mutex;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::config::ConfigState;
+
+/// `source_id` of songs played by Nortch itself.
+pub const LOCAL_ID: &str = "nortch.local";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,6 +46,129 @@ pub struct NowPlaying {
 pub struct MediaState {
     pub current: Mutex<Option<NowPlaying>>,
     pub art: Mutex<Option<(u64, Vec<u8>)>>,
+    /// What Nortch's own player is playing (and the song's id in the library).
+    local: Mutex<Option<(NowPlaying, String)>>,
+    published: Mutex<Published>,
+}
+
+#[derive(Default)]
+struct Published {
+    last: Option<NowPlaying>,
+    song_key: String,
+    art_key: String,
+    art_version: u64,
+}
+
+/// Sends what's playing to every window (when it changed), with its album art and lyrics.
+fn publish(app: &AppHandle, next: Option<NowPlaying>, read_art: &dyn Fn() -> Option<Vec<u8>>) {
+    let state = app.state::<MediaState>();
+    let mut p = state.published.lock().unwrap();
+    let next = match next {
+        Some(mut np) if !np.title.is_empty() => {
+            let key = format!("{}\u{1}{}\u{1}{}\u{1}{}", np.source_id, np.title, np.artist, np.album);
+            if key != p.art_key {
+                p.art_key = key;
+                match read_art() {
+                    Some(bytes) => {
+                        p.art_version += 1;
+                        *state.art.lock().unwrap() = Some((p.art_version, bytes));
+                    }
+                    None => *state.art.lock().unwrap() = None,
+                }
+            }
+            np.art_version = state.art.lock().unwrap().as_ref().map_or(0, |a| a.0);
+            Some(np)
+        }
+        _ => {
+            p.art_key.clear();
+            None
+        }
+    };
+    // A new song (or none): look up its lyrics.
+    let key = next.as_ref().map(|n| format!("{}\u{1}{}", n.title, n.artist)).unwrap_or_default();
+    if key != p.song_key {
+        p.song_key = key;
+        match &next {
+            Some(n) => crate::lyrics::track_changed(app, &n.title, &n.artist, &n.album, n.duration_ms),
+            None => crate::lyrics::track_changed(app, "", "", "", 0.0),
+        }
+    }
+    if next != p.last {
+        *state.current.lock().unwrap() = next.clone();
+        // To every window: the island and the Now Playing widget both follow it.
+        let _ = app.emit("media://update", next.clone());
+        p.last = next;
+    }
+}
+
+/// The music source chosen in Settings (or the Music widget's menu).
+fn source_of(app: &AppHandle) -> String {
+    let s = app.state::<ConfigState>().get().music.source;
+    if s.is_empty() { "auto".into() } else { s }
+}
+
+/// Whether Nortch's own player is the one to show now.
+fn local_first(source: &str, local: Option<&NowPlaying>) -> bool {
+    match source {
+        "local" => true,
+        "auto" => local.is_some_and(|l| l.playing),
+        _ => false,
+    }
+}
+
+/// What Nortch's own player reports: the song (from the library), playing or not, where.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalNow {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub playing: bool,
+    pub position_ms: f64,
+    pub duration_ms: f64,
+}
+
+#[tauri::command]
+pub fn local_media_update(app: AppHandle, now: Option<LocalNow>) {
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_millis() as f64);
+    let local = now.map(|n| {
+        (
+            NowPlaying {
+                title: n.title,
+                artist: n.artist,
+                album: n.album,
+                source: "My music".into(),
+                source_id: LOCAL_ID.into(),
+                playing: n.playing,
+                position_ms: n.position_ms.max(0.0),
+                duration_ms: n.duration_ms.max(0.0),
+                updated_at_ms: now_ms,
+                art_version: 0,
+                can_seek: true,
+            },
+            n.id,
+        )
+    });
+    let state = app.state::<MediaState>();
+    *state.local.lock().unwrap() = local.clone();
+    // Shown right away when it's the source (the poll loop catches up otherwise).
+    let source = source_of(&app);
+    if local_first(&source, local.as_ref().map(|l| &l.0)) {
+        publish_local(&app, local);
+    }
+}
+
+fn publish_local(app: &AppHandle, local: Option<(NowPlaying, String)>) {
+    match local {
+        Some((np, id)) => {
+            let handle = app.clone();
+            publish(app, Some(np), &move || crate::music::cover(&handle, &id));
+        }
+        None => publish(app, None, &|| None),
+    }
 }
 
 #[tauri::command]
@@ -43,9 +177,15 @@ pub fn media_now(state: tauri::State<'_, MediaState>) -> Option<NowPlaying> {
 }
 
 /// `action`: "toggle" | "next" | "previous" | "seek" (with `position_ms`).
+/// Goes to the app whose song is shown (Nortch's own player for your music files).
 #[tauri::command]
-pub async fn media_control(action: String, position_ms: Option<f64>) -> Result<(), String> {
-    imp::control(action, position_ms).await
+pub async fn media_control(app: AppHandle, action: String, position_ms: Option<f64>) -> Result<(), String> {
+    let shown = app.state::<MediaState>().current.lock().unwrap().as_ref().map(|n| n.source_id.clone());
+    if shown.as_deref() == Some(LOCAL_ID) || (shown.is_none() && source_of(&app) == "local") {
+        crate::music::local_control(app, action, None, position_ms);
+        return Ok(());
+    }
+    imp::control(shown, source_of(&app), action, position_ms).await
 }
 
 pub fn spawn(app: tauri::AppHandle) {
@@ -56,7 +196,23 @@ pub fn spawn(app: tauri::AppHandle) {
 #[tauri::command]
 pub fn media_open_source(state: tauri::State<'_, MediaState>) -> Result<(), String> {
     let id = state.current.lock().unwrap().as_ref().map(|n| n.source_id.clone()).ok_or("nothing is playing")?;
+    if id == LOCAL_ID {
+        return Ok(());
+    }
     open_source(&id)
+}
+
+/// Opens the app of a music source that isn't running yet ("Open Spotify" in the widget).
+#[tauri::command]
+pub fn media_open_app(source: String) -> Result<(), String> {
+    match source.as_str() {
+        "spotify" => crate::launcher::open("spotify:", None)
+            .or_else(|_| crate::launcher::open(r"shell:AppsFolder\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", None)),
+        "applemusic" => crate::launcher::open(r"shell:AppsFolder\AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", None)
+            .or_else(|_| crate::launcher::open("https://music.apple.com", None)),
+        "browser" => crate::launcher::open("https://music.youtube.com", None),
+        _ => Err("unknown source".into()),
+    }
 }
 
 fn open_source(id: &str) -> Result<(), String> {
@@ -99,7 +255,7 @@ mod imp {
     use super::{MediaState, NowPlaying};
     use std::thread;
     use std::time::Duration;
-    use tauri::{AppHandle, Emitter, Manager};
+    use tauri::{AppHandle, Manager};
     use windows::core::Result;
     use windows::Media::Control::{
         GlobalSystemMediaTransportControlsSession as Session,
@@ -168,77 +324,104 @@ mod imp {
         }
     }
 
+    fn sessions(mgr: &Manager_) -> Vec<Session> {
+        let Ok(list) = mgr.GetSessions() else { return Vec::new() };
+        let n = list.Size().unwrap_or(0);
+        (0..n).filter_map(|i| list.GetAt(i).ok()).collect()
+    }
+
+    fn id_of(s: &Session) -> String {
+        s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default()
+    }
+
+    fn is_playing(s: &Session) -> bool {
+        s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|st| st == Status::Playing)
+    }
+
+    /// Does a session belong to the chosen source?
+    fn matches(source: &str, id: &str) -> bool {
+        let l = id.to_ascii_lowercase();
+        match source {
+            "spotify" => l.contains("spotify"),
+            "applemusic" => l.contains("applemusic") || l.contains("itunes") || l.contains("appleinc"),
+            "browser" => ["chrome", "msedge", "firefox", "308046b0af4a39cb", "brave", "opera", "vivaldi", "arc", "zen", "browser"]
+                .iter()
+                .any(|k| l.contains(k)),
+            _ => true,
+        }
+    }
+
+    /// Nortch's own web view (its player can show up as a session too).
+    fn is_own(id: &str) -> bool {
+        let l = id.to_ascii_lowercase();
+        l.contains("nortch") || l.contains("webview2")
+    }
+
+    /// The session to show for a source: for "auto" Windows' current one (else one that's
+    /// playing); otherwise the source's playing session, else its paused one.
+    fn pick(mgr: &Manager_, source: &str) -> Option<Session> {
+        if source == "auto" {
+            if let Ok(cur) = mgr.GetCurrentSession() {
+                if !is_own(&id_of(&cur)) {
+                    return Some(cur);
+                }
+            }
+            let all: Vec<Session> = sessions(mgr).into_iter().filter(|s| !is_own(&id_of(s))).collect();
+            return all.iter().find(|s| is_playing(s)).cloned().or_else(|| all.into_iter().next());
+        }
+        let all: Vec<Session> = sessions(mgr).into_iter().filter(|s| matches(source, &id_of(s))).collect();
+        all.iter().find(|s| is_playing(s)).cloned().or_else(|| all.into_iter().next())
+    }
+
     pub fn spawn(app: AppHandle) {
         thread::spawn(move || {
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             }
             let mut mgr = None;
-            let mut last: Option<NowPlaying> = None;
-            let mut art_key = String::new();
-            let mut art_version = 0u64;
-            let mut song_key = String::new();
-
             loop {
                 if mgr.is_none() {
                     mgr = manager().ok();
                 }
-                let now = mgr
-                    .as_ref()
-                    .and_then(|m| m.GetCurrentSession().ok())
-                    .and_then(|s| snapshot(&s).ok().map(|np| (s, np)));
-
-                let next = match now {
-                    Some((session, mut np)) if !np.title.is_empty() => {
-                        let key = format!("{}\u{1}{}\u{1}{}", np.title, np.artist, np.album);
-                        if key != art_key {
-                            art_key = key;
-                            let state = app.state::<MediaState>();
-                            match read_art(&session) {
-                                Some(bytes) => {
-                                    art_version += 1;
-                                    *state.art.lock().unwrap() = Some((art_version, bytes));
-                                }
-                                None => *state.art.lock().unwrap() = None,
-                            }
-                        }
-                        np.art_version = app.state::<MediaState>().art.lock().unwrap().as_ref().map_or(0, |a| a.0);
-                        Some(np)
-                    }
-                    _ => {
-                        art_key.clear();
-                        None
-                    }
-                };
-
-                // A new song (or none): look up its lyrics.
-                let key = next.as_ref().map(|n| format!("{}\u{1}{}", n.title, n.artist)).unwrap_or_default();
-                if key != song_key {
-                    song_key = key;
-                    match &next {
-                        Some(n) => crate::lyrics::track_changed(&app, &n.title, &n.artist, &n.album, n.duration_ms),
-                        None => crate::lyrics::track_changed(&app, "", "", "", 0.0),
+                let source = super::source_of(&app);
+                let local = app.state::<MediaState>().local.lock().unwrap().clone();
+                if super::local_first(&source, local.as_ref().map(|l| &l.0)) {
+                    super::publish_local(&app, local);
+                } else {
+                    let now = mgr
+                        .as_ref()
+                        .and_then(|m| pick(m, &source))
+                        .and_then(|s| snapshot(&s).ok().filter(|np| !np.title.is_empty()).map(|np| (s, np)));
+                    match now {
+                        Some((session, np)) => super::publish(&app, Some(np), &|| read_art(&session)),
+                        // Nothing else: show your own music, paused.
+                        None if source == "auto" && local.is_some() => super::publish_local(&app, local),
+                        None => super::publish(&app, None, &|| None),
                     }
                 }
-
-                if next != last {
-                    *app.state::<MediaState>().current.lock().unwrap() = next.clone();
-                    // To every window: the island and the Now Playing widget both follow it.
-                    let _ = app.emit("media://update", next.clone());
-                    last = next;
-                }
-                thread::sleep(Duration::from_millis(if last.is_some() { 700 } else { 1500 }));
+                let busy = app.state::<MediaState>().current.lock().unwrap().is_some();
+                thread::sleep(Duration::from_millis(if busy { 700 } else { 1500 }));
             }
         });
     }
 
-    pub async fn control(action: String, position_ms: Option<f64>) -> std::result::Result<(), String> {
+    pub async fn control(
+        shown: Option<String>,
+        source: String,
+        action: String,
+        position_ms: Option<f64>,
+    ) -> std::result::Result<(), String> {
         // WinRT calls on a thread of our own with COM initialised.
         tauri::async_runtime::spawn_blocking(move || -> Result<()> {
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             }
-            let session = manager()?.GetCurrentSession()?;
+            let mgr = manager()?;
+            // The session whose song is shown, else the source's own.
+            let session = shown
+                .and_then(|id| sessions(&mgr).into_iter().find(|s| id_of(s) == id))
+                .or_else(|| pick(&mgr, &source));
+            let Some(session) = session else { return Ok(()) };
             match action.as_str() {
                 "toggle" => {
                     session.TryTogglePlayPauseAsync()?.join()?;
@@ -267,7 +450,7 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     pub fn spawn(_app: tauri::AppHandle) {}
-    pub async fn control(_action: String, _position_ms: Option<f64>) -> Result<(), String> {
+    pub async fn control(_shown: Option<String>, _source: String, _action: String, _position_ms: Option<f64>) -> Result<(), String> {
         Err("media controls are Windows-only".into())
     }
 }

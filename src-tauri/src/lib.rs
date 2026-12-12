@@ -26,6 +26,7 @@ mod launcher;
 mod log;
 mod lyrics;
 mod media;
+mod music;
 mod netclock;
 mod placement;
 mod shelf;
@@ -259,6 +260,12 @@ fn spawn_taskbar_keeper() {
 
 /* ---------- windows made on demand ---------- */
 
+/// WebView2 options for every window (they must all be the same): Tauri's defaults,
+/// plus letting the island's player start a song from a click in another window.
+/// Keep in step with `additionalBrowserArgs` in tauri.conf.json.
+pub const BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+
 /// A transparent, frameless, click-through surface like the island and dock.
 fn surface_builder<'a>(app: &'a AppHandle, label: &'a str, title: &str, on_top: bool) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
     WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
@@ -276,6 +283,7 @@ fn surface_builder<'a>(app: &'a AppHandle, label: &'a str, title: &str, on_top: 
         .visible(false)
         .focused(false)
         .disable_drag_drop_handler()
+        .additional_browser_args(BROWSER_ARGS)
 }
 
 /// Makes the widgets window the first time widgets are switched on.
@@ -419,6 +427,7 @@ pub fn open_settings_at(app: &AppHandle, page: Option<&str>) {
         .resizable(true)
         .theme(theme)
         .focused(true)
+        .additional_browser_args(BROWSER_ARGS)
         .build();
     if let Err(e) = built {
         log::line(format!("settings window: {e}"));
@@ -862,6 +871,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART_ARG])))
         .manage(HitZones::default())
         .manage(media::MediaState::default())
+        .manage(music::MusicState::default())
         .manage(icons::IconCache::default())
         .manage(apps::AppsState::default())
         .manage(apps::IconWorker::start())
@@ -883,6 +893,11 @@ pub fn run() {
             assets::wallpaper_info,
             media::media_now,
             media::media_control,
+            media::local_media_update,
+            media::media_open_app,
+            music::music_library,
+            music::music_pick_folder,
+            music::local_control,
             media::media_open_source,
             launcher::quick_action,
             netclock::network_time_offset,

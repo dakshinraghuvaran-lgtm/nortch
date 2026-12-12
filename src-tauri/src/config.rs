@@ -33,6 +33,8 @@ pub struct Config {
     pub island: IslandConfig,
     pub dock: DockConfig,
     pub widgets: WidgetsConfig,
+    /// Where the music in the island and the Music widget comes from.
+    pub music: MusicConfig,
     /// Windows settings Nortch changed, so they can be put back (not user-facing).
     pub system: SystemState,
     /// A new feature that was just switched on and hasn't yet survived a restart.
@@ -84,6 +86,27 @@ pub struct SystemState {
     pub startup_unblocked: bool,
     /// The Windows taskbar has been brought back once for the island-first layout (v8).
     pub taskbar_restored: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MusicConfig {
+    /// "auto" (whatever's playing), "spotify", "applemusic", "browser" (YouTube…) or
+    /// "local" (your own music files, played by Nortch).
+    pub source: String,
+    /// Folder with your music; empty = Windows' Music folder.
+    pub folder: String,
+    pub shuffle: bool,
+    /// "off" | "all" | "one"
+    pub repeat: String,
+    /// Show the music in the Dynamic Island (off: only in the Music widget).
+    pub in_island: bool,
+}
+
+impl Default for MusicConfig {
+    fn default() -> Self {
+        Self { source: "auto".into(), folder: String::new(), shuffle: false, repeat: "all".into(), in_island: true }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -150,6 +173,16 @@ pub struct IslandConfig {
     pub lyrics_script: String,
     /// Lyrics view: "nortch" (default) or "echo" (big words over moving album colours).
     pub lyrics_look: String,
+    /// Your own apps in the island's Apps panel (like dock entries); `null` = the dock's apps.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub apps: Option<Vec<serde_json::Value>>,
+    /// Show the "All Apps" tile in the Apps panel.
+    pub show_all_apps: bool,
+    /// Behind the island's clock: "none", an animation ("aurora", "waves", "stars",
+    /// "rain", "sunset", "matrix") or "media" (your own video or photo).
+    pub clock_bg: String,
+    /// The video or photo for "media" (a file in widget-media/island-clock).
+    pub clock_media: String,
 }
 
 fn default_panels() -> Vec<String> {
@@ -234,6 +267,10 @@ impl Default for IslandConfig {
             clipboard: true,
             lyrics_script: "latin".into(),
             lyrics_look: "nortch".into(),
+            apps: None,
+            show_all_apps: true,
+            clock_bg: "none".into(),
+            clock_media: String::new(),
         }
     }
 }
@@ -323,7 +360,7 @@ fn app_library() -> DockApp {
     app("library", "App Library", "nortch:library", None, "library")
 }
 
-const CONFIG_VERSION: u32 = 10;
+const CONFIG_VERSION: u32 = 11;
 
 impl Config {
     /// One-time updates to an existing config.json when the defaults change.
@@ -406,6 +443,13 @@ impl Config {
             self.island.live_lyrics = true;
             self.island.clipboard = true;
         }
+        if self.config_version < 11 {
+            // v11: music sources, island apps and clock backgrounds (new fields, defaults
+            // filled in when read). Nothing to change in what's there.
+            if self.music.source.is_empty() {
+                self.music = MusicConfig::default();
+            }
+        }
         if self.config_version < 10 {
             // v10: starting with Windows is a saved setting, re-applied at every start
             // (updating Nortch used to remove it). Lyrics in English letters by default.
@@ -438,6 +482,7 @@ impl Default for Config {
             island: IslandConfig::default(),
             dock: DockConfig::default(),
             widgets: WidgetsConfig::default(),
+            music: MusicConfig::default(),
             system: SystemState::default(),
             labs_pending: None,
             labs_note: None,

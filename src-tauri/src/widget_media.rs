@@ -136,7 +136,7 @@ fn content_type(ext: &str) -> &'static str {
     }
 }
 
-fn status(code: StatusCode) -> Response<Cow<'static, [u8]>> {
+pub fn status(code: StatusCode) -> Response<Cow<'static, [u8]>> {
     Response::builder()
         .status(code)
         .header("Access-Control-Allow-Origin", "*")
@@ -146,7 +146,6 @@ fn status(code: StatusCode) -> Response<Cow<'static, [u8]>> {
 
 /// `/wmedia/<id>/<file>`, honouring `Range: bytes=a-b`.
 pub fn serve(rest: &str, range: Option<&str>) -> Response<Cow<'static, [u8]>> {
-    use std::io::{Read, Seek, SeekFrom};
     let decoded = crate::apps::percent_decode(rest);
     let Some((id, file)) = decoded.split_once('/') else { return status(StatusCode::NOT_FOUND) };
     if !safe_file(file) {
@@ -154,9 +153,14 @@ pub fn serve(rest: &str, range: Option<&str>) -> Response<Cow<'static, [u8]>> {
     }
     let path = dir(id).join(file);
     let Some(ext) = ext_of(&path) else { return status(StatusCode::NOT_FOUND) };
-    let Ok(mut f) = std::fs::File::open(&path) else { return status(StatusCode::NOT_FOUND) };
+    serve_path(&path, content_type(&ext), range)
+}
+
+/// Sends a file, in pieces when the page asks for a range (videos, songs).
+pub fn serve_path(path: &std::path::Path, mime: &'static str, range: Option<&str>) -> Response<Cow<'static, [u8]>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(path) else { return status(StatusCode::NOT_FOUND) };
     let len = f.metadata().map(|m| m.len()).unwrap_or(0);
-    let mime = content_type(&ext);
 
     let wanted = range.and_then(|r| r.trim().strip_prefix("bytes=")).and_then(|r| {
         let (a, b) = r.split(',').next()?.split_once('-')?;

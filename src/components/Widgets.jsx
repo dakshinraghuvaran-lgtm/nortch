@@ -27,7 +27,7 @@ import { FluidArt, PlayPause, SyncedLines } from "./IslandMedia";
 import { useClipboard } from "./IslandShelf";
 import { useHitArea, setHitPinned } from "../hooks/useHitArea";
 import { useNowPlaying, mmss } from "../hooks/useNowPlaying";
-import { useLyrics } from "../hooks/useLyrics";
+import { lyricsScriptOf, useLyrics } from "../hooks/useLyrics";
 import { useWeather } from "../hooks/useWeather";
 import { assetUrl, invoke, isTauri } from "../lib/tauri";
 import { demoWallpaper } from "../lib/demoWallpaper";
@@ -366,7 +366,7 @@ function ForecastWidget({ config }) {
 
 function MusicWidget({ config }) {
   const media = useNowPlaying();
-  const lyrics = useLyrics(media, config?.island?.lyrics !== false, config?.island?.lyricsScript === "native" ? "native" : "latin");
+  const lyrics = useLyrics(media, config?.island?.lyrics !== false, lyricsScriptOf(config));
   if (!media) {
     return (
       <div className="flex h-full items-center gap-4 bg-gradient-to-br from-[#fa233b] to-[#fb5c74] px-5 text-white">
@@ -988,7 +988,7 @@ function FocusWidget({ item }) {
 
 function LyricsWidget({ config, opts, item }) {
   const media = useNowPlaying();
-  const lyrics = useLyrics(media, config?.island?.lyrics !== false, config?.island?.lyricsScript === "native" ? "native" : "latin");
+  const lyrics = useLyrics(media, config?.island?.lyrics !== false, lyricsScriptOf(config));
   const large = (item?.opts?.size ?? "medium") === "large";
   const look = opts.look === "nortch" ? "nortch" : "echo";
   if (!media) {

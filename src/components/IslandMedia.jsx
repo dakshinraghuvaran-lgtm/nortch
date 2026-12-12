@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useAnimationControls } from "framer-motion";
 import { MicVocal } from "lucide-react";
 import { mmss } from "../hooks/useNowPlaying";
 import { setHitPinned } from "../hooks/useHitArea";
+import { SCRIPT_INFO } from "../hooks/useLyrics";
 
 const SPRING = { type: "spring", stiffness: 420, damping: 32 };
 
@@ -101,17 +102,7 @@ export function LyricsPanel({ media, lyrics, onHold, onClassic, onScript, look =
             <PlayPause playing={media.playing} size={22} />
           </motion.button>
           <SkipButton dir={1} onClick={media.next} label="Next" small />
-          {lyrics.canSwitch && onScript && (
-            <motion.button
-              onClick={() => onScript(lyrics.script === "latin" ? "native" : "latin")}
-              whileHover={{ scale: 1.08 }}
-              whileTap={{ scale: 0.9 }}
-              title={lyrics.script === "latin" ? "Show in the song's own script" : "Show in English letters"}
-              className="ml-1 grid h-8 min-w-8 place-items-center rounded-full bg-white/20 px-1.5 text-[12.5px] font-bold"
-            >
-              {lyrics.script === "latin" ? "அ" : "A"}
-            </motion.button>
-          )}
+          {lyrics.modes?.length > 1 && onScript && <ScriptButton lyrics={lyrics} onScript={onScript} />}
           <motion.button
             onClick={onClassic}
             whileHover={{ scale: 1.08 }}
@@ -139,6 +130,34 @@ export function LyricsPanel({ media, lyrics, onHold, onClassic, onScript, look =
 
       <Scrubber media={media} fill="#ffffff" onHold={onHold} onDark compact wavy={look === "echo"} />
     </div>
+  );
+}
+
+/** Lyrics letters: English letters → Tamil + English → the song's own letters → both lines. */
+export function ScriptButton({ lyrics, onScript, className = "ml-1 h-8 min-w-8 bg-white/20 text-[12.5px]" }) {
+  const modes = lyrics.modes ?? [];
+  const at = Math.max(0, modes.indexOf(lyrics.script));
+  const next = modes[(at + 1) % modes.length];
+  return (
+    <motion.button
+      onClick={() => onScript(next)}
+      whileHover={{ scale: 1.08 }}
+      whileTap={{ scale: 0.9 }}
+      title={`Letters: ${SCRIPT_INFO[lyrics.script]?.name ?? ""}. Click for ${SCRIPT_INFO[next]?.name ?? ""}`}
+      className={`grid place-items-center rounded-full px-1.5 font-bold ${className}`}
+    >
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span
+          key={lyrics.script}
+          initial={{ opacity: 0, y: 6, scale: 0.8 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -6, scale: 0.8 }}
+          transition={SPRING}
+        >
+          {SCRIPT_INFO[lyrics.script]?.short ?? "A"}
+        </motion.span>
+      </AnimatePresence>
+    </motion.button>
   );
 }
 
@@ -238,6 +257,7 @@ export function SyncedLines({ media, lyrics, look = "nortch", className = "mt-2 
               ) : (
                 l.text
               )}
+              {l.sub && <span className="mt-0.5 block text-[0.66em] font-semibold leading-snug opacity-75">{l.sub}</span>}
             </motion.div>
           );
         })}

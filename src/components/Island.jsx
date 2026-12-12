@@ -29,11 +29,12 @@ import { GlassBackdrop } from "./GlassBackdrop";
 import { CompactLyrics, CompactMedia, FluidArt, LyricsPanel, MediaPanel } from "./IslandMedia";
 import { DropZone, ShelfPanel, useClipboard, useFileDrop, useShelf } from "./IslandShelf";
 import { AppsPanel } from "./IslandApps";
+import LocalPlayer from "./LocalPlayer";
 import { invoke, isTauri } from "../lib/tauri";
 import { useHitArea } from "../hooks/useHitArea";
 import { useClock } from "../hooks/useClock";
 import { useNowPlaying } from "../hooks/useNowPlaying";
-import { useLyrics } from "../hooks/useLyrics";
+import { lyricsScriptOf, useLyrics } from "../hooks/useLyrics";
 import { tintFor, accentFor, useArtColor } from "../hooks/useArtColor";
 import { TIMER_PRESETS, clock, useTimer } from "../hooks/useTimer";
 
@@ -112,11 +113,13 @@ export default function Island({ config, theme }) {
     return { x: left, y: top, width: right - left, height: bottom - top };
   });
 
-  const media = useNowPlaying();
+  // Settings → Music → "Show in the Dynamic Island" off: the music only shows in the widget.
+  const playingNow = useNowPlaying();
+  const media = config.music?.inIsland === false ? null : playingNow;
   const artRgb = useArtColor(config.island?.adaptiveColor === false ? null : media?.artUrl);
   const accent = accentFor(artRgb, theme);
   const musicActive = useMusicActivity(media);
-  const lyricsScript = config.island?.lyricsScript === "native" ? "native" : "latin";
+  const lyricsScript = lyricsScriptOf(config);
   const lyricsLook = config.island?.lyricsLook === "echo" ? "echo" : "nortch";
   const lyrics = useLyrics(media, config.island?.lyrics !== false, lyricsScript);
   // The A / அ button: English letters ⇄ the song's own script (saved, so it sticks).
@@ -219,6 +222,7 @@ export default function Island({ config, theme }) {
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-0 flex justify-center pt-1.5">
+      {isTauri && <LocalPlayer config={config} />}
       <div ref={wrapRef} {...domHandlers} {...drop.dom} className="pointer-events-auto flex items-start gap-2">
         <motion.div
           initial={false}

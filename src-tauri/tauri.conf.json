@@ -32,7 +32,8 @@
         "visible": false,
         "focus": false,
         "dragDropEnabled": true,
-        "create": false
+        "create": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
       },
       {
         "label": "dock",
@@ -53,7 +54,8 @@
         "skipTaskbar": true,
         "visible": false,
         "focus": false,
-        "dragDropEnabled": false
+        "dragDropEnabled": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
       }
     ],
     "security": {

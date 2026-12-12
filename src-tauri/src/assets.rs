@@ -7,6 +7,7 @@
 //! * `/appicon/<id>` – icon of an installed app (settings, App Library)
 //! * `/fileicon/<path>?s=<px>&thumb=1` – a file's icon or thumbnail (Shelf, open apps)
 //! * `/photo/<id>`, `/wmedia/<id>/<file>` – the Photo widget's pictures and videos
+//! * `/localaudio/<id>`, `/localart/<id>` – your own songs and their covers (music.rs)
 //!
 //! Nothing else is ever served.
 
@@ -73,6 +74,9 @@ fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, req: Request<Vec<u8>>) -> Re
             .find(|a| a.id == id)
             .map(|a| PathBuf::from(expand_env(&a.icon)))
             .filter(|p| p.is_file())
+    } else if path.starts_with("/localaudio/") || path.starts_with("/localart/") {
+        let range = req.headers().get("range").and_then(|v| v.to_str().ok());
+        return crate::music::serve(app, path, range);
     } else if let Some(rest) = path.strip_prefix("/wmedia/") {
         let range = req.headers().get("range").and_then(|v| v.to_str().ok());
         return crate::widget_media::serve(rest, range);
