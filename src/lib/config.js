@@ -4,14 +4,23 @@ import { invoke, listenHere } from "./tauri";
 // Mirrors `Config::default()` in src-tauri/src/config.rs. The real values live in
 // %APPDATA%\com.nortch.app\config.json (tray → "Edit dock apps…").
 export const DEFAULT_CONFIG = {
-  configVersion: 8,
+  configVersion: 9,
   theme: "system",
   showIsland: true,
   showDock: false,
   wallpaper: null,
   wallpaperFit: null,
   wallpaperBackground: null,
-  island: { use24h: false, adaptiveColor: true, chime: true, shelfDrop: false, panels: ["media", "apps", "shortcuts", "clock"] },
+  island: {
+    use24h: false,
+    adaptiveColor: true,
+    chime: true,
+    shelfDrop: true,
+    panels: ["media", "shelf", "apps", "shortcuts", "clock"],
+    lyrics: true,
+    liveLyrics: true,
+    clipboard: true,
+  },
   dock: {
     iconSize: 50,
     magnification: 1.75,

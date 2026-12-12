@@ -136,10 +136,16 @@ pub struct IslandConfig {
     pub shelf_drop: bool,
     /// The open island's panels, in order: media, apps, shortcuts, clock, timer, shelf.
     pub panels: Vec<String>,
+    /// Look up and show song lyrics (LRCLIB).
+    pub lyrics: bool,
+    /// Show the line being sung in the small island while music plays.
+    pub live_lyrics: bool,
+    /// Keep the last 20 copied texts on the Shelf.
+    pub clipboard: bool,
 }
 
 fn default_panels() -> Vec<String> {
-    ["media", "apps", "shortcuts", "clock"].map(String::from).to_vec()
+    ["media", "shelf", "apps", "shortcuts", "clock"].map(String::from).to_vec()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -209,7 +215,16 @@ pub struct DockApp {
 
 impl Default for IslandConfig {
     fn default() -> Self {
-        Self { use24h: false, adaptive_color: true, chime: true, shelf_drop: false, panels: default_panels() }
+        Self {
+            use24h: false,
+            adaptive_color: true,
+            chime: true,
+            shelf_drop: true,
+            panels: default_panels(),
+            lyrics: true,
+            live_lyrics: true,
+            clipboard: true,
+        }
     }
 }
 
@@ -298,7 +313,7 @@ fn app_library() -> DockApp {
     app("library", "App Library", "nortch:library", None, "library")
 }
 
-const CONFIG_VERSION: u32 = 8;
+const CONFIG_VERSION: u32 = 9;
 
 impl Config {
     /// One-time updates to an existing config.json when the defaults change.
@@ -364,6 +379,22 @@ impl Config {
             if self.dock.icon_style.is_empty() {
                 self.dock.icon_style = "tiles".into();
             }
+        }
+        if self.config_version < 9 {
+            // v9: lyrics, and the Shelf is back as files + clipboard history, with
+            // dropping files on the island on. (If Nortch then fails to start, the
+            // drop feature switches itself off again, like any new feature.)
+            if !self.island.panels.iter().any(|p| p == "shelf") {
+                let at = self.island.panels.iter().position(|p| p == "media").map_or(0, |i| i + 1);
+                self.island.panels.insert(at.min(self.island.panels.len()), "shelf".into());
+            }
+            if !self.island.shelf_drop {
+                self.island.shelf_drop = true;
+                self.labs_pending = Some("shelfDrop".into());
+            }
+            self.island.lyrics = true;
+            self.island.live_lyrics = true;
+            self.island.clipboard = true;
         }
         if self.config_version < 5 {
             // v5: the dock stays full size (shrinking to a pill is an option in Settings).

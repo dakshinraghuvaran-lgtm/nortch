@@ -1,15 +1,14 @@
-//! The island's Shelf: files dropped on the island are kept here (as references to
-//! the originals) until they're removed or Nortch quits, i.e. until the PC shuts
-//! down. From the shelf they can be opened, shown in their folder, copied
+//! The island's Shelf: files and folders dropped on the island are kept here (as
+//! references to the originals, saved in `shelf.json`) until you remove them. From the shelf they can be opened, shown in their folder, copied
 //! (paste anywhere) or dragged back out into another app.
 
 use std::path::Path;
 use std::sync::Mutex;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShelfFile {
     pub path: String,
@@ -32,8 +31,35 @@ impl ShelfState {
     }
 }
 
+fn file() -> std::path::PathBuf {
+    crate::log::dir().join("shelf.json")
+}
+
 fn changed(app: &AppHandle, state: &ShelfState) {
-    let _ = app.emit_to("island", "shelf://changed", state.list());
+    let list = state.list();
+    if let Ok(json) = serde_json::to_string(&list) {
+        let _ = std::fs::write(file(), json);
+    }
+    let _ = app.emit_to("island", "shelf://changed", list);
+}
+
+/// At startup: what was on the shelf last time (files that still exist).
+pub fn load(app: &AppHandle) {
+    use tauri::Manager;
+    let Ok(text) = std::fs::read_to_string(file()) else { return };
+    let Ok(files) = serde_json::from_str::<Vec<ShelfFile>>(&text) else { return };
+    *app.state::<ShelfState>().files.lock().unwrap() = files;
+}
+
+/// New order after dragging items around on the shelf (paths, first to last).
+#[tauri::command]
+pub fn shelf_reorder(app: AppHandle, paths: Vec<String>, state: State<'_, ShelfState>) {
+    {
+        let mut files = state.files.lock().unwrap();
+        let rank = |p: &str| paths.iter().position(|x| x == p).unwrap_or(usize::MAX);
+        files.sort_by_key(|f| rank(&f.path));
+    }
+    changed(&app, &state);
 }
 
 #[tauri::command]

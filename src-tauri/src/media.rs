@@ -3,7 +3,7 @@
 //! YouTube Music, SoundCloud…), Apple Music, Windows Media Player and others.
 //!
 //! A thread polls the current session once a second and sends `media://update`
-//! to the island when anything changes. Album art is kept in memory and served
+//! to every window (island and widgets) when anything changes. Album art is kept in memory and served
 //! at `nortch://localhost/media/art?v=<n>` (see assets.rs).
 
 use std::sync::Mutex;
@@ -177,6 +177,7 @@ mod imp {
             let mut last: Option<NowPlaying> = None;
             let mut art_key = String::new();
             let mut art_version = 0u64;
+            let mut song_key = String::new();
 
             loop {
                 if mgr.is_none() {
@@ -210,9 +211,20 @@ mod imp {
                     }
                 };
 
+                // A new song (or none): look up its lyrics.
+                let key = next.as_ref().map(|n| format!("{}\u{1}{}", n.title, n.artist)).unwrap_or_default();
+                if key != song_key {
+                    song_key = key;
+                    match &next {
+                        Some(n) => crate::lyrics::track_changed(&app, &n.title, &n.artist, &n.album, n.duration_ms),
+                        None => crate::lyrics::track_changed(&app, "", "", "", 0.0),
+                    }
+                }
+
                 if next != last {
                     *app.state::<MediaState>().current.lock().unwrap() = next.clone();
-                    let _ = app.emit_to("island", "media://update", next.clone());
+                    // To every window: the island and the Now Playing widget both follow it.
+                    let _ = app.emit("media://update", next.clone());
                     last = next;
                 }
                 thread::sleep(Duration::from_millis(if last.is_some() { 700 } else { 1500 }));

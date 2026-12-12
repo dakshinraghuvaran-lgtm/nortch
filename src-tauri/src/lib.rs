@@ -16,6 +16,7 @@
 
 mod apps;
 mod assets;
+mod clipboard;
 mod config;
 mod control;
 mod genie;
@@ -23,6 +24,7 @@ mod hit_test;
 mod icons;
 mod launcher;
 mod log;
+mod lyrics;
 mod media;
 mod netclock;
 mod placement;
@@ -830,6 +832,8 @@ pub fn run() {
         .manage(apps::AppsState::default())
         .manage(apps::IconWorker::start())
         .manage(shelf::ShelfState::default())
+        .manage(lyrics::LyricsState::default())
+        .manage(clipboard::ClipState::default())
         .manage(MenuContext::default())
         .manage(LibraryPending::default())
         .register_asynchronous_uri_scheme_protocol("nortch", assets::handle_async)
@@ -876,6 +880,12 @@ pub fn run() {
             shelf::shelf_reveal,
             shelf::shelf_copy,
             shelf::shelf_drag,
+            shelf::shelf_reorder,
+            lyrics::lyrics_now,
+            clipboard::clip_list,
+            clipboard::clip_remove,
+            clipboard::clip_clear,
+            clipboard::clip_paste,
             save_note,
             load_note,
             save_widget_photo,
@@ -968,6 +978,10 @@ pub fn run() {
             }
 
             media::spawn(handle.clone());
+            shelf::load(&handle);
+            if !safe() {
+                clipboard::spawn(handle.clone());
+            }
             build_tray(&handle)?;
             log::line("setup: tray ready");
 

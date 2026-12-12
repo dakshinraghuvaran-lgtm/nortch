@@ -96,7 +96,7 @@ export default function Settings({ theme }) {
             <span className="relative font-medium">{label}</span>
           </button>
         ))}
-        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.7.2</div>
+        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.8.0</div>
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
@@ -369,28 +369,28 @@ function IslandPage({ cfg, update }) {
       <Group label="Behaviour">
         <div className="px-4 py-3 leading-relaxed text-black/60 dark:text-white/60">
           The island rests as a small pill with the time. It stretches when music plays or a timer runs, and opens
-          fully when you point at it. Use <b>Music · Timer · Clock</b> at the bottom of the open island (or scroll
-          over it) to switch.
+          fully when you point at it. Use the buttons at the bottom of the open island (or scroll over it) to switch
+          between Music, Shelf, Apps and the rest.
         </div>
       </Group>
       <Group label="Panels" hint="What the open island shows, in this order. Your apps are edited under Dock & Apps.">
         {[
-          ["media", "Music", "Now playing, with controls"],
+          ["media", "Music", "Now playing and lyrics, with controls"],
+          ["shelf", "Shelf", "Copied text (clipboard history) and files you drop on the island"],
           ["apps", "Apps", "Your apps, with magnification and All Apps"],
           ["shortcuts", "Shortcuts", "Screenshot, lock, clipboard, emoji…"],
           ["clock", "Clock", "Time, date and weather"],
           ["timer", "Timer", "Countdown timer"],
-          ["shelf", "Shelf", "Keep dropped files (needs Drop files on the island)"],
         ].map(([id, label, hint]) => {
-          const list = isl.panels?.length ? isl.panels : ["media", "apps", "shortcuts", "clock"];
+          const list = isl.panels?.length ? isl.panels : ["media", "shelf", "apps", "shortcuts", "clock"];
           return (
             <Row key={id} label={label} hint={hint}>
               <Toggle
                 on={list.includes(id)}
                 onChange={(v) =>
                   update((c) => {
-                    const cur = c.island.panels?.length ? c.island.panels : ["media", "apps", "shortcuts", "clock"];
-                    const order = ["media", "apps", "shortcuts", "clock", "timer", "shelf"];
+                    const cur = c.island.panels?.length ? c.island.panels : ["media", "shelf", "apps", "shortcuts", "clock"];
+                    const order = ["media", "shelf", "apps", "shortcuts", "clock", "timer"];
                     c.island.panels = order.filter((p) => (p === id ? v : cur.includes(p)));
                   })
                 }
@@ -398,6 +398,19 @@ function IslandPage({ cfg, update }) {
             </Row>
           );
         })}
+      </Group>
+      <Group label="Lyrics" hint="From LRCLIB, a free lyrics library — only the song name and artist are sent. Lyrics show in the song's own language (Tamil, Hindi, English, Spanish…); a few songs have none.">
+        <Row label="Show lyrics" hint="The open Music panel shows the words with the album art and song name">
+          <Toggle on={isl.lyrics !== false} onChange={(v) => update((c) => (c.island.lyrics = v))} />
+        </Row>
+        <Row label="Live lyrics in the small island" hint="While a song plays, the pill shows the line being sung">
+          <Toggle on={isl.liveLyrics !== false} onChange={(v) => update((c) => (c.island.liveLyrics = v))} />
+        </Row>
+      </Group>
+      <Group label="Clipboard">
+        <Row label="Clipboard history" hint="Keep the last 20 texts you copy on the Shelf. Click one to paste it, × to remove. Passwords from password managers are skipped.">
+          <Toggle on={isl.clipboard !== false} onChange={(v) => update((c) => (c.island.clipboard = v))} />
+        </Row>
       </Group>
       <Group label="Options">
         <Row label="24-hour clock">
@@ -651,7 +664,7 @@ const LAB_INFO = {
     hint: "Windows cover the Dock like the desktop (a maximized app hides it). Push the pointer to the bottom edge to bring it up.",
   },
   openApps: { name: "Show open apps in the Dock", hint: "Apps you have open but haven't pinned appear after the divider, like on a Mac." },
-  shelfDrop: { name: "Drop files on the island", hint: "Keep files on the island's Shelf until you shut down. Takes effect after Nortch restarts." },
+  shelfDrop: { name: "Drop files on the island", hint: "Keep files and folders on the island's Shelf. Takes effect after Nortch restarts." },
   minimizeEffect: {
     name: "Minimize into the Dock",
     hint: "Windows shrink into their Dock icon. Turns off Windows' own minimize animation while on.",

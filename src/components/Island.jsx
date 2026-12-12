@@ -26,13 +26,14 @@ import {
 } from "lucide-react";
 import { useWeather } from "../hooks/useWeather";
 import { GlassBackdrop } from "./GlassBackdrop";
-import { CompactMedia, MediaPanel } from "./IslandMedia";
-import { DropZone, ShelfPanel, useFileDrop, useShelf } from "./IslandShelf";
+import { CompactLyrics, CompactMedia, LyricsPanel, MediaPanel } from "./IslandMedia";
+import { DropZone, ShelfPanel, useClipboard, useFileDrop, useShelf } from "./IslandShelf";
 import { AppsPanel } from "./IslandApps";
 import { invoke, isTauri } from "../lib/tauri";
 import { useHitArea } from "../hooks/useHitArea";
 import { useClock } from "../hooks/useClock";
 import { useNowPlaying } from "../hooks/useNowPlaying";
+import { useLyrics } from "../hooks/useLyrics";
 import { tintFor, accentFor, useArtColor } from "../hooks/useArtColor";
 import { TIMER_PRESETS, clock, useTimer } from "../hooks/useTimer";
 
@@ -61,6 +62,10 @@ const SIZE = {
   compactMedia: { width: 200, height: 32, borderRadius: 16 },
   compactTimer: { width: 184, height: 32, borderRadius: 16 },
   alert: { width: 372, height: 76, borderRadius: 38 },
+  // The line being sung, in the small island (a little bigger, in the album's colours).
+  compactLyrics: { width: 360, height: 36, borderRadius: 18 },
+  // The open island with lyrics: art, song name and the words.
+  lyrics: { width: 480, height: 272, borderRadius: 46 },
   // All panels share one size, so switching never moves the edge out from under the pointer.
   media: { width: 430, height: 222, borderRadius: 44 },
   shelf: { width: 430, height: 222, borderRadius: 44 },
@@ -83,17 +88,22 @@ const ORANGE = "text-sys-orange dark:text-sys-orange-dark";
 export default function Island({ config, theme }) {
   const wrapRef = useRef(null);
   const viewRef = useRef("idle");
+  const sizeRef = useRef(SIZE.idle);
+  const lyricsOpenRef = useRef(false);
   // The zone that keeps the island open is where it *will* be, not just where it is
   // mid-animation, plus a small margin — so it only closes once the pointer has
   // really left it (and doesn't close while it's still growing under the pointer).
   const { hovered, dragNear, domHandlers } = useHitArea(() => {
     const r = wrapRef.current?.getBoundingClientRect();
     if (!r) return null;
-    const target = SIZE[viewRef.current];
+    const target = sizeRef.current;
     const open = OPEN_VIEWS.includes(viewRef.current);
     const m = open ? KEEP_OPEN_MARGIN : 0;
-    const tw = target?.width ?? r.width;
-    const th = target?.height ?? r.height;
+    // With lyrics the Music panel is bigger than the others: keep the bigger zone while
+    // open, so switching to a smaller panel doesn't leave the pointer "outside".
+    const big = open && lyricsOpenRef.current ? SIZE.lyrics : null;
+    const tw = Math.max(target?.width ?? r.width, big?.width ?? 0);
+    const th = Math.max(target?.height ?? r.height, big?.height ?? 0);
     const tx = (window.innerWidth - tw) / 2;
     const left = Math.min(r.left, tx) - m;
     const top = Math.min(r.top, TOP_GAP) - (open ? Math.min(m, TOP_GAP) : 0);
@@ -106,6 +116,12 @@ export default function Island({ config, theme }) {
   const artRgb = useArtColor(config.island?.adaptiveColor === false ? null : media?.artUrl);
   const accent = accentFor(artRgb, theme);
   const musicActive = useMusicActivity(media);
+  const lyrics = useLyrics(media, config.island?.lyrics !== false);
+  const hasLyrics = !!lyrics && (lyrics.synced || (lyrics.status === "plain" && !!lyrics.plain));
+  // The open Music panel shows the lyrics by default; the mic button flips to the classic player.
+  const [classic, setClassic] = useState(false);
+  const lyricsPanel = hasLyrics && !classic;
+  const liveLyrics = !!lyrics?.synced && !!media?.playing && config.island?.liveLyrics !== false;
 
   // Short-lived activities: { kind: "timer" | "charging" | "low" | "shelf", ... }
   const [alert, setAlert] = useState(null);
@@ -123,9 +139,14 @@ export default function Island({ config, theme }) {
   useBatteryAlerts(setAlert);
 
   const shelf = useShelf();
+  const clips = useClipboard();
+  // After files are dropped, the island opens on the Shelf to show them.
+  const preferShelf = useRef(false);
   const drop = useFileDrop(async (paths) => {
     const added = await shelf.add(paths);
     setAlert({ kind: "shelf", count: added || paths.length });
+    preferShelf.current = true;
+    setPanel("shelf");
   });
 
   // Hover (debounced) → expanded. Which panel opens depends on what's going on.
@@ -133,15 +154,19 @@ export default function Island({ config, theme }) {
   const [hold, setHold] = useState(false); // dragging the progress bar
   const [panel, setPanel] = useState("clock");
   // Which panels the open island has (Settings → Dynamic Island).
-  const enabled = (config.island?.panels?.length ? config.island.panels : ["media", "apps", "shortcuts", "clock"]).filter((p) => PANEL_META[p]);
+  const enabled = (config.island?.panels?.length ? config.island.panels : ["media", "shelf", "apps", "shortcuts", "clock"]).filter((p) => PANEL_META[p]);
   const hoverTarget = useRef("pill");
   const openState = hovered || hold;
   useEffect(() => {
     const t = setTimeout(
       () => {
         if (openState && !expanded) {
+          const shelfFirst = preferShelf.current && enabled.includes("shelf");
+          preferShelf.current = false;
           setPanel(
-            hoverTarget.current === "bubble" || (timer.active && !musicActive && enabled.includes("timer"))
+            shelfFirst
+              ? "shelf"
+              : hoverTarget.current === "bubble" || (timer.active && !musicActive && enabled.includes("timer"))
               ? "timer"
               : musicActive && enabled.includes("media")
                 ? "media"
@@ -168,7 +193,14 @@ export default function Island({ config, theme }) {
   else view = shelf.files.length ? "idleShelf" : "idle";
   const showBubble = view === "compactMedia" && timer.active;
   const isExpanded = OPEN_VIEWS.includes(view);
+  const lyricsOpen = view === "media" && lyricsPanel;
+  const lyricsCompact = view === "compactMedia" && liveLyrics;
+  const vibrant = lyricsOpen || lyricsCompact;
+  const size = lyricsOpen ? SIZE.lyrics : lyricsCompact ? SIZE.compactLyrics : SIZE[view];
+  const contentKey = view + (lyricsOpen || lyricsCompact ? ":lyrics" : "");
   viewRef.current = view;
+  sizeRef.current = size;
+  lyricsOpenRef.current = lyricsPanel && panels.includes("media");
 
   const lastWheel = useRef(0);
   const onWheel = (e) => {
@@ -186,18 +218,18 @@ export default function Island({ config, theme }) {
       <div ref={wrapRef} {...domHandlers} {...drop.dom} className="pointer-events-auto flex items-start gap-2">
         <motion.div
           initial={false}
-          animate={SIZE[view]}
+          animate={size}
           transition={SPRING}
           onPointerEnter={() => (hoverTarget.current = "pill")}
           onWheel={onWheel}
           className="relative overflow-hidden text-black shadow-[0_8px_28px_-6px_rgb(0_0_0/0.35)] dark:text-white"
           style={{ willChange: "width, height" }}
         >
-          <Surface theme={theme} tint={view === "media" ? artRgb : null} />
+          <Surface theme={theme} tint={view === "media" || vibrant ? artRgb : null} art={vibrant ? media?.artUrl : null} vibrant={vibrant} />
 
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.div
-              key={view}
+              key={contentKey}
               className="absolute inset-0"
               initial={{ opacity: 0, scale: 0.9, filter: "blur(6px)" }}
               animate={{ opacity: 1, scale: 1, filter: "blur(0px)", transition: { ...SPRING, delay: 0.06 } }}
@@ -205,10 +237,23 @@ export default function Island({ config, theme }) {
             >
               {(view === "idle" || view === "idleShelf") && <Idle config={config} shelfCount={shelf.files.length} />}
               {view === "drop" && <DropZone active={drop.over} />}
-              {view === "shelf" && <ShelfPanel shelf={shelf} dropEnabled={!isTauri || !!config.island?.shelfDrop} />}
-              {view === "compactMedia" && <CompactMedia media={media} accent={accent} />}
+              {view === "shelf" && (
+                <ShelfPanel
+                  shelf={shelf}
+                  clips={clips}
+                  dropEnabled={!isTauri || !!config.island?.shelfDrop}
+                  clipboardOn={config.island?.clipboard !== false}
+                />
+              )}
+              {view === "compactMedia" &&
+                (lyricsCompact ? <CompactLyrics media={media} lyrics={lyrics} /> : <CompactMedia media={media} accent={accent} />)}
               {view === "compactTimer" && <CompactTimer timer={timer} />}
-              {view === "media" && <MediaPanel media={media} accent={accent} onHold={setHold} />}
+              {view === "media" &&
+                (lyricsOpen ? (
+                  <LyricsPanel media={media} lyrics={lyrics} onHold={setHold} onClassic={() => setClassic(true)} />
+                ) : (
+                  <MediaPanel media={media} accent={accent} onHold={setHold} onLyrics={hasLyrics ? () => setClassic(false) : null} />
+                ))}
               {view === "timer" && <TimerPanel timer={timer} />}
               {view === "clock" && <ClockPanel config={config} />}
               {view === "apps" && <AppsPanel config={config} />}
@@ -228,7 +273,7 @@ export default function Island({ config, theme }) {
 
           <AnimatePresence>
             {isExpanded && panels.length > 1 && (
-              <PanelSwitcher panels={panels} current={shownPanel} onPick={setPanel} />
+              <PanelSwitcher panels={panels} current={shownPanel} onPick={setPanel} onDark={lyricsOpen} />
             )}
           </AnimatePresence>
         </motion.div>
@@ -276,7 +321,7 @@ function useMusicActivity(media) {
 
 /* ---------------- surfaces ---------------- */
 
-function Surface({ theme, tint = null }) {
+function Surface({ theme, tint = null, art = null, vibrant = false }) {
   return (
     <>
       {theme === "light" ? (
@@ -301,6 +346,37 @@ function Surface({ theme, tint = null }) {
           )} 45%, transparent 75%)`,
         }}
       />
+      {/* Lyrics: the album art itself, blurred and saturated, behind white text */}
+      <AnimatePresence>
+        {vibrant && (
+          <motion.div
+            key="vibrant"
+            className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.5 }}
+            style={{ background: tint ? `rgb(${tint.join(" ")})` : "#2c2c2e" }}
+          >
+            <AnimatePresence initial={false}>
+              {art && (
+                <motion.img
+                  key={art}
+                  src={art}
+                  alt=""
+                  draggable={false}
+                  className="absolute left-1/2 top-1/2 h-[240%] w-[160%] max-w-none -translate-x-1/2 -translate-y-1/2 object-cover blur-2xl saturate-[1.6]"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 0.9 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.8 }}
+                />
+              )}
+            </AnimatePresence>
+            <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-black/30 to-black/45" />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   );
 }
@@ -577,7 +653,7 @@ export const PANEL_META = {
 };
 
 /** Small segmented control at the bottom of the open island: Music · Timer · Clock. */
-function PanelSwitcher({ panels, current, onPick }) {
+function PanelSwitcher({ panels, current, onPick, onDark = false }) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 6 }}
@@ -585,7 +661,7 @@ function PanelSwitcher({ panels, current, onPick }) {
       exit={{ opacity: 0, transition: { duration: 0.1 } }}
       className="absolute inset-x-0 bottom-2.5 flex justify-center"
     >
-      <div className="relative flex gap-0.5 rounded-full bg-black/[0.05] p-0.5 dark:bg-white/[0.09]">
+      <div className={`relative flex gap-0.5 rounded-full p-0.5 ${onDark ? "bg-white/[0.14]" : "bg-black/[0.05] dark:bg-white/[0.09]"}`}>
         {panels.map((p) => {
           const { Icon, label } = PANEL_META[p];
           const active = p === current;
@@ -596,13 +672,21 @@ function PanelSwitcher({ panels, current, onPick }) {
               aria-label={label}
               title={label}
               className={`relative flex h-6 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition-colors ${
-                active ? "text-black dark:text-white" : "text-black/45 hover:text-black/75 dark:text-white/45 dark:hover:text-white/80"
+                onDark
+                  ? active
+                    ? "text-black"
+                    : "text-white/60 hover:text-white/90"
+                  : active
+                    ? "text-black dark:text-white"
+                    : "text-black/45 hover:text-black/75 dark:text-white/45 dark:hover:text-white/80"
               }`}
             >
               {active && (
                 <motion.span
                   layoutId="panel-pill"
-                  className="absolute inset-0 rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.15)] dark:bg-white/[0.16] dark:shadow-none"
+                  className={`absolute inset-0 rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.15)] ${
+                    onDark ? "" : "dark:bg-white/[0.16] dark:shadow-none"
+                  }`}
                   transition={SPRING}
                 />
               )}

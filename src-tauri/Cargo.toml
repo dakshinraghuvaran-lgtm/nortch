@@ -1,6 +1,6 @@
 [package]
 name = "nortch"
-version = "1.7.2"
+version = "1.8.0"
 description = "Divine glass Dynamic Island + macOS-style Dock for Windows"
 edition = "2021"
 default-run = "nortch"
@@ -69,6 +69,8 @@ windows = { version = "0.62", features = [
   "Devices_Enumeration",
   "Foundation_Collections",
   "Networking_Connectivity",
+  "Web_Http",
+  "Web_Http_Headers",
 ] }
 png = "0.18"
 # For #[implement] (the Shelf's drag-out source).

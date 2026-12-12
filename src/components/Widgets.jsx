@@ -1,11 +1,12 @@
 import { trueNow, zonedNow } from "../lib/zone";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { BatteryCharging, MapPin, Pause, Play, PlugZap, RotateCcw, Quote } from "lucide-react";
 import { GlassBackdrop } from "./GlassBackdrop";
 import { PlayPause } from "./IslandMedia";
 import { useHitArea, setHitPinned } from "../hooks/useHitArea";
 import { useNowPlaying, mmss } from "../hooks/useNowPlaying";
+import { useLyrics } from "../hooks/useLyrics";
 import { useWeather } from "../hooks/useWeather";
 import { assetUrl, invoke, isTauri } from "../lib/tauri";
 import { demoWallpaper } from "../lib/demoWallpaper";
@@ -344,6 +345,7 @@ function ForecastWidget({ config }) {
 
 function MusicWidget() {
   const media = useNowPlaying();
+  const lyrics = useLyrics(media);
   if (!media) {
     return (
       <div className="flex h-full items-center gap-4 bg-gradient-to-br from-[#fa233b] to-[#fb5c74] px-5 text-white">
@@ -353,45 +355,101 @@ function MusicWidget() {
     );
   }
   const dur = media.durationMs;
+  const key = `${media.title}\u0001${media.artist}`;
+  const synced = !!lyrics?.synced;
+  const line = synced ? (lyrics.index >= 0 && lyrics.line ? lyrics.line : "♪") : "";
   return (
     <div className="relative flex h-full items-center gap-4 overflow-hidden p-4 text-white">
-      {media.artUrl && (
-        <img src={media.artUrl} alt="" className="absolute inset-0 h-full w-full scale-150 object-cover blur-2xl" draggable={false} />
-      )}
+      {/* Background: the album art, blurred; cross-fades when the song changes */}
+      <AnimatePresence initial={false}>
+        <motion.div
+          key={media.artUrl ?? "none"}
+          className="absolute inset-0"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.9 }}
+        >
+          {media.artUrl ? (
+            <img src={media.artUrl} alt="" className="h-full w-full scale-150 object-cover blur-2xl saturate-150" draggable={false} />
+          ) : (
+            <div className="h-full w-full bg-gradient-to-br from-[#fa233b] to-[#fb5c74]" />
+          )}
+        </motion.div>
+      </AnimatePresence>
       <div className="absolute inset-0 bg-black/35" />
-      <button onClick={media.openSource} className="relative h-[130px] w-[130px] shrink-0 overflow-hidden rounded-2xl shadow-xl" title="Open the app that's playing">
-        {media.artUrl && (
-          <motion.img
-            key={media.artUrl}
-            src={media.artUrl}
-            alt=""
-            className="h-full w-full object-cover"
-            draggable={false}
-            initial={{ scale: 1.2, opacity: 0 }}
-            animate={{ scale: media.playing ? 1 : 0.92, opacity: 1 }}
-          />
-        )}
+      <button
+        onClick={media.openSource}
+        className="relative shrink-0 overflow-hidden rounded-2xl shadow-xl transition-[width,height] duration-500"
+        style={{ width: synced ? 108 : 130, height: synced ? 108 : 130 }}
+        title="Open the app that's playing"
+      >
+        <AnimatePresence initial={false}>
+          {media.artUrl && (
+            <motion.img
+              key={media.artUrl}
+              src={media.artUrl}
+              alt=""
+              className="absolute inset-0 h-full w-full object-cover"
+              draggable={false}
+              initial={{ scale: 1.25, opacity: 0, rotate: -4 }}
+              animate={{ scale: media.playing ? 1 : 0.92, opacity: 1, rotate: 0 }}
+              exit={{ opacity: 0, scale: 0.85 }}
+              transition={{ type: "spring", stiffness: 220, damping: 24 }}
+            />
+          )}
+        </AnimatePresence>
       </button>
-      <div className="relative flex min-w-0 flex-1 flex-col justify-center gap-1">
-        <div className="truncate text-[15px] font-semibold">{media.title}</div>
-        <div className="truncate text-[12.5px] opacity-75">{media.artist || media.source}</div>
-        <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/25">
-          <div className="h-full rounded-full bg-white" style={{ width: `${dur ? (media.positionMs / dur) * 100 : 0}%` }} />
+      <div className="relative flex min-w-0 flex-1 flex-col justify-center gap-0.5">
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.div
+            key={key}
+            initial={{ opacity: 0, y: 10, filter: "blur(4px)" }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={{ opacity: 0, y: -10, filter: "blur(4px)" }}
+            transition={{ type: "spring", stiffness: 260, damping: 26 }}
+          >
+            <div className="truncate text-[15px] font-semibold">{media.title}</div>
+            <div className="truncate text-[12.5px] opacity-75">{media.artist || media.source}</div>
+          </motion.div>
+        </AnimatePresence>
+        {synced && (
+          <div className="relative mt-1 h-[34px] overflow-hidden">
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.div
+                key={`${key}#${lyrics.index}`}
+                dir="auto"
+                className="line-clamp-2 text-[12.5px] font-bold leading-[17px]"
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -14 }}
+                transition={{ type: "spring", stiffness: 240, damping: 26 }}
+              >
+                {line}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        )}
+        <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/25">
+          <div
+            className="h-full rounded-full bg-white transition-[width] duration-300 ease-linear"
+            style={{ width: `${dur ? Math.min(100, (media.positionMs / dur) * 100) : 0}%` }}
+          />
         </div>
         <div className="flex justify-between text-[10px] tabular-nums opacity-70">
           <span>{dur ? mmss(media.positionMs) : ""}</span>
           <span>{dur ? `-${mmss(dur - media.positionMs)}` : ""}</span>
         </div>
-        <div className="mt-1 flex items-center gap-5">
-          <button onClick={media.previous} aria-label="Previous" className="opacity-85 hover:opacity-100">
+        <div className="mt-0.5 flex items-center gap-5">
+          <button onClick={media.previous} aria-label="Previous" className="opacity-85 transition-transform hover:opacity-100 active:scale-90">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
               <path d="M21 6.2v11.6a.8.8 0 0 1-1.25.66L12 13.1v4.7a.8.8 0 0 1-1.25.66l-8.2-5.8a.8.8 0 0 1 0-1.32l8.2-5.8A.8.8 0 0 1 12 6.2v4.7l7.75-5.36A.8.8 0 0 1 21 6.2Z" />
             </svg>
           </button>
-          <button onClick={media.toggle} aria-label="Play or pause">
+          <button onClick={media.toggle} aria-label="Play or pause" className="transition-transform active:scale-90">
             <PlayPause playing={media.playing} size={26} />
           </button>
-          <button onClick={media.next} aria-label="Next" className="opacity-85 hover:opacity-100">
+          <button onClick={media.next} aria-label="Next" className="opacity-85 transition-transform hover:opacity-100 active:scale-90">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
               <path d="M3 6.2v11.6a.8.8 0 0 0 1.25.66L12 13.1v4.7a.8.8 0 0 0 1.25.66l8.2-5.8a.8.8 0 0 0 0-1.32l-8.2-5.8A.8.8 0 0 0 12 6.2v4.7L4.25 5.54A.8.8 0 0 0 3 6.2Z" />
             </svg>

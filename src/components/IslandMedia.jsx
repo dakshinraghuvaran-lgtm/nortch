@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useAnimationControls } from "framer-motion";
+import { MicVocal } from "lucide-react";
 import { mmss } from "../hooks/useNowPlaying";
 import { setHitPinned } from "../hooks/useHitArea";
 
@@ -16,9 +17,164 @@ export function CompactMedia({ media, accent }) {
   );
 }
 
+/** The small island while a song with synced lyrics plays: art · the line being sung · waveform. */
+export function CompactLyrics({ media, lyrics }) {
+  const intro = lyrics.index < 0 || !lyrics.line;
+  return (
+    <div className="flex h-full items-center gap-2.5 pl-[6px] pr-3.5 text-white">
+      <Art url={media.artUrl} trackKey={trackKey(media)} size={26} radius={8} playing={media.playing} compact />
+      <div className="relative h-full min-w-0 flex-1 overflow-hidden">
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.div
+            key={`${trackKey(media)}#${intro ? "intro" : lyrics.index}`}
+            className="absolute inset-0 flex items-center"
+            initial={{ y: 16, opacity: 0, filter: "blur(4px)" }}
+            animate={{ y: 0, opacity: 1, filter: "blur(0px)" }}
+            exit={{ y: -16, opacity: 0, filter: "blur(4px)" }}
+            transition={{ type: "spring", stiffness: 260, damping: 26 }}
+          >
+            {intro ? (
+              <span className="truncate text-[12px] font-medium text-white/70">
+                {media.title}
+                {media.artist ? ` · ${media.artist}` : ""}
+              </span>
+            ) : (
+              <span dir="auto" className={`truncate font-semibold ${lyrics.line.length > 42 ? "text-[11.5px]" : "text-[13px]"}`}>
+                {lyrics.line}
+              </span>
+            )}
+          </motion.div>
+        </AnimatePresence>
+      </div>
+      <Waveform playing={media.playing} color="#ffffff" height={13} bars={4} />
+    </div>
+  );
+}
+
+/**
+ * The open island with lyrics: album art, song name and the words, scrolling
+ * along with the song (the line being sung is bright, the rest fade back).
+ * Click a line to jump there.
+ */
+export function LyricsPanel({ media, lyrics, onHold, onClassic }) {
+  return (
+    <div className="flex h-full flex-col px-5 pt-4 text-white">
+      <div className="flex items-center gap-3">
+        <button
+          onClick={media.openSource}
+          title={`Open ${media.source || "the app that's playing"}`}
+          className="shrink-0 rounded-[12px] transition-transform active:scale-95"
+        >
+          <Art url={media.artUrl} trackKey={trackKey(media)} size={48} radius={12} playing={media.playing} />
+        </button>
+        <button onClick={media.openSource} className="min-w-0 flex-1 text-left" title={`Open ${media.source || "the app that's playing"}`}>
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.div key={trackKey(media)} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={SPRING}>
+              <Marquee className="text-[15px] font-bold leading-tight">{media.title}</Marquee>
+              <Marquee className="mt-0.5 text-[12.5px] text-white/70">{media.artist || media.album || media.source}</Marquee>
+            </motion.div>
+          </AnimatePresence>
+        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          <SkipButton dir={-1} onClick={media.previous} label="Previous" small />
+          <motion.button
+            onClick={media.toggle}
+            aria-label={media.playing ? "Pause" : "Play"}
+            whileHover={{ scale: 1.06 }}
+            whileTap={{ scale: 0.86 }}
+            transition={SPRING}
+            className="grid h-9 w-9 place-items-center rounded-full bg-white/20"
+          >
+            <PlayPause playing={media.playing} size={22} />
+          </motion.button>
+          <SkipButton dir={1} onClick={media.next} label="Next" small />
+          <motion.button
+            onClick={onClassic}
+            whileHover={{ scale: 1.08 }}
+            whileTap={{ scale: 0.9 }}
+            title="Hide lyrics"
+            className="ml-1 grid h-8 w-8 place-items-center rounded-full bg-white text-black/80"
+          >
+            <MicVocal size={15} strokeWidth={2.3} />
+          </motion.button>
+        </div>
+      </div>
+
+      {lyrics.synced ? (
+        <SyncedLines media={media} lyrics={lyrics} />
+      ) : (
+        <div
+          onWheel={(e) => e.stopPropagation()}
+          className="mt-2 h-[136px] overflow-y-auto pr-1 text-[14px] font-semibold leading-relaxed text-white/85 [mask-image:linear-gradient(transparent,#000_10%,#000_88%,transparent)] [scrollbar-width:none]"
+        >
+          <div dir="auto" className="whitespace-pre-line py-2">
+            {lyrics.plain}
+          </div>
+        </div>
+      )}
+
+      <Scrubber media={media} fill="#ffffff" onHold={onHold} onDark compact />
+    </div>
+  );
+}
+
+function SyncedLines({ media, lyrics }) {
+  const box = useRef(null);
+  const refs = useRef([]);
+  const [y, setY] = useState(0);
+  const { lines, index } = lyrics;
+  const key = trackKey(media);
+
+  useLayoutEffect(() => {
+    const b = box.current;
+    const el = refs.current[Math.max(0, index)];
+    if (!b || !el) return;
+    // The line being sung sits a bit above the middle, like Apple Music.
+    setY(Math.round(b.clientHeight * 0.36 - el.offsetTop - el.offsetHeight / 2));
+  }, [index, key, lines.length]);
+
+  return (
+    <div
+      ref={box}
+      className="relative mt-2 h-[136px] overflow-hidden [mask-image:linear-gradient(transparent,#000_18%,#000_80%,transparent)]"
+    >
+      <motion.div
+        key={key}
+        initial={{ opacity: 0, y: y + 30 }}
+        animate={{ opacity: 1, y }}
+        transition={{ y: { type: "spring", stiffness: 110, damping: 20, mass: 0.9 }, opacity: { duration: 0.35 } }}
+      >
+        {lines.map((l, i) => {
+          const d = i - index;
+          const current = d === 0;
+          return (
+            <motion.div
+              key={i}
+              ref={(el) => (refs.current[i] = el)}
+              dir="auto"
+              onClick={() => media.canSeek && media.seek(l.t)}
+              className={`origin-left py-[5px] font-bold leading-snug ${media.canSeek ? "cursor-pointer" : ""} ${
+                l.text.length > 60 ? "text-[15px]" : "text-[17.5px]"
+              }`}
+              animate={{
+                opacity: current ? 1 : d > 0 ? Math.max(0.28, 0.55 - (d - 1) * 0.1) : 0.32,
+                scale: current ? 1 : 0.94,
+                filter: current || Math.abs(d) <= 1 ? "blur(0px)" : "blur(1.2px)",
+              }}
+              transition={{ type: "spring", stiffness: 200, damping: 24 }}
+            >
+              {l.text || <span className="tracking-[0.3em] opacity-80">♪ ♪ ♪</span>}
+            </motion.div>
+          );
+        })}
+      </motion.div>
+    </div>
+  );
+}
+
 /* ---------------- expanded ---------------- */
 
-export function MediaPanel({ media, accent, onHold }) {
+export function MediaPanel({ media, accent, onHold, onLyrics = null }) {
   const fill = accent ?? "currentColor";
   return (
     <div className="flex h-full flex-col px-[22px] pt-[18px]">
@@ -50,7 +206,20 @@ export function MediaPanel({ media, accent, onHold }) {
             </motion.div>
           </AnimatePresence>
         </button>
-        <Waveform playing={media.playing} color={accent} height={22} bars={6} />
+        {onLyrics ? (
+          <motion.button
+            onClick={onLyrics}
+            whileHover={{ scale: 1.08 }}
+            whileTap={{ scale: 0.9 }}
+            title="Show lyrics"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-black/[0.06] dark:bg-white/[0.12]"
+            style={{ color: accent ?? undefined }}
+          >
+            <MicVocal size={17} strokeWidth={2.2} />
+          </motion.button>
+        ) : (
+          <Waveform playing={media.playing} color={accent} height={22} bars={6} />
+        )}
       </div>
 
       <Scrubber media={media} fill={fill} onHold={onHold} />
@@ -105,7 +274,7 @@ export function PlayPause({ playing, size = 28 }) {
   );
 }
 
-function SkipButton({ dir, onClick, label }) {
+function SkipButton({ dir, onClick, label, small = false }) {
   const controls = useAnimationControls();
   return (
     <motion.button
@@ -117,9 +286,9 @@ function SkipButton({ dir, onClick, label }) {
       whileHover={{ scale: 1.08 }}
       whileTap={{ scale: 0.84 }}
       transition={SPRING}
-      className="grid h-10 w-10 place-items-center rounded-full"
+      className={`grid place-items-center rounded-full ${small ? "h-8 w-8" : "h-10 w-10"}`}
     >
-      <motion.svg animate={controls} width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+      <motion.svg animate={controls} width={small ? 19 : 26} height={small ? 19 : 26} viewBox="0 0 24 24" fill="currentColor">
         {dir > 0 ? (
           <path d="M3 6.2v11.6a.8.8 0 0 0 1.25.66L12 13.1v4.7a.8.8 0 0 0 1.25.66l8.2-5.8a.8.8 0 0 0 0-1.32l-8.2-5.8A.8.8 0 0 0 12 6.2v4.7L4.25 5.54A.8.8 0 0 0 3 6.2Z" />
         ) : (
@@ -214,7 +383,7 @@ export function Waveform({ playing, color, height, bars = 6 }) {
 }
 
 /** Progress bar: thickens on hover, shows a knob, click or drag to seek. */
-function Scrubber({ media, fill, onHold }) {
+function Scrubber({ media, fill, onHold, onDark = false, compact = false }) {
   const dur = media.durationMs;
   const [drag, setDrag] = useState(null); // fraction while dragging
   const [hover, setHover] = useState(false);
@@ -230,7 +399,11 @@ function Scrubber({ media, fill, onHold }) {
   };
 
   return (
-    <div className="mt-4 flex items-center gap-2.5 text-[11px] font-medium tabular-nums text-black/45 dark:text-white/45">
+    <div
+      className={`flex items-center gap-2.5 text-[11px] font-medium tabular-nums ${compact ? "mt-1.5" : "mt-4"} ${
+        onDark ? "text-white/65" : "text-black/45 dark:text-white/45"
+      }`}
+    >
       <span className="w-9">{dur > 0 ? mmss(shownPos) : "--:--"}</span>
       <div
         ref={barRef}
@@ -255,8 +428,8 @@ function Scrubber({ media, fill, onHold }) {
         }}
       >
         <motion.div
-          className="relative w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/20"
-          animate={{ height: hover || drag != null ? 8 : 5 }}
+          className={`relative w-full overflow-hidden rounded-full ${onDark ? "bg-white/25" : "bg-black/10 dark:bg-white/20"}`}
+          animate={{ height: hover || drag != null ? 8 : compact ? 4 : 5 }}
           transition={SPRING}
         >
           <div

@@ -6,7 +6,10 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme {
-  --font-sans: "SF Pro Text", "SF Pro Display", "Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  /* After the Latin fonts: Windows' fonts for Tamil/Hindi/Telugu… (Nirmala UI), Thai, Japanese,
+     Korean and Chinese, so lyrics in any language render cleanly. */
+  --font-sans: "SF Pro Text", "SF Pro Display", "Inter Variable", "Segoe UI Variable Text", "Segoe UI", "Nirmala UI", "Leelawadee UI",
+    "Yu Gothic UI", "Malgun Gothic", "Microsoft YaHei UI", system-ui, sans-serif;
   /* Apple system colours */
   --color-sys-orange: #ff9500;
   --color-sys-orange-dark: #ff9f0a;
