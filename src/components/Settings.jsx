@@ -100,7 +100,7 @@ export default function Settings({ theme }) {
             <span className="relative font-medium">{label}</span>
           </button>
         ))}
-        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 2.0.0</div>
+        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 2.1.0</div>
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
@@ -411,6 +411,27 @@ function IslandPage({ cfg, update }) {
         <Row label="Show lyrics" hint="The open Music panel shows the words with the album art and song name">
           <Toggle on={isl.lyrics !== false} onChange={(v) => update((c) => (c.island.lyrics = v))} />
         </Row>
+        <Row label="Floating lyrics" hint="The words on top of every app, whatever you're doing. Drag to move, pull an edge to size it, lock it so clicks go through. Also the button in the open island and the tray menu.">
+          <Toggle on={!!cfg.music?.floating} onChange={(v) => update((c) => (c.music = { ...(c.music ?? {}), floating: v }))} />
+        </Row>
+        {cfg.music?.floating && (
+          <>
+            <Row label="Floating lyrics look">
+              <select
+                value={cfg.music?.floatingLook ?? "glass"}
+                onChange={(e) => update((c) => (c.music = { ...(c.music ?? {}), floatingLook: e.target.value }))}
+                className="h-7 w-52 rounded-md bg-black/[0.05] px-1.5 outline-none dark:bg-white/[0.08]"
+              >
+                <option value="glass">Dark glass</option>
+                <option value="clear">Just the words</option>
+                <option value="colour">Album colours</option>
+              </select>
+            </Row>
+            <Row label="Lock floating lyrics" hint="Clicks go through to the app underneath; point at it to unlock">
+              <Toggle on={!!cfg.music?.floatingLocked} onChange={(v) => update((c) => (c.music = { ...(c.music ?? {}), floatingLocked: v }))} />
+            </Row>
+          </>
+        )}
         <Row label="Live lyrics in the small island" hint="While a song plays, the pill shows the line being sung">
           <Toggle on={isl.liveLyrics !== false} onChange={(v) => update((c) => (c.island.liveLyrics = v))} />
         </Row>

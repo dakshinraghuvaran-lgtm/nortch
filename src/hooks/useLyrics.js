@@ -17,10 +17,54 @@ import { hasIndic, hasTamil, toLatin, toMixed } from "../lib/translit";
  * { status, synced, lines: [{ t, text, sub? }], plain, index, line, sub, next, progress, gap,
  *   intro, canSwitch, modes, script }
  * `index` is the line being sung at `media.positionMs` (-1 before the first),
- * `progress` (0–1) how far through it the song is, for the karaoke fill.
+ * `progress` (0–1) how far through it the song is, for the karaoke fill,
+ * `span` how long (ms) the line lasts, `offset` / `nudge(ms)` / `resetOffset()` the
+ * song's timing adjustment (saved per song, shared by every window).
  */
+
+const OFFSETS = "nortch.lyricsOffset";
+const readOffsets = () => {
+  try {
+    return JSON.parse(localStorage.getItem(OFFSETS) ?? "{}") ?? {};
+  } catch {
+    return {};
+  }
+};
+
+/** A song's lyrics timing adjustment in ms: + shows the words earlier, − later. */
+export function useLyricsOffset(key) {
+  const [all, setAll] = useState(readOffsets);
+  useEffect(() => {
+    const sync = (e) => (!e.key || e.key === OFFSETS) && setAll(readOffsets());
+    window.addEventListener("storage", sync);
+    window.addEventListener("nortch-lyrics-offset", sync);
+    return () => {
+      window.removeEventListener("storage", sync);
+      window.removeEventListener("nortch-lyrics-offset", sync);
+    };
+  }, []);
+  const offset = Number(all[key]) || 0;
+  const set = (ms) => {
+    const next = readOffsets();
+    if (Math.abs(ms) < 1) delete next[key];
+    else next[key] = Math.max(-15000, Math.min(15000, Math.round(ms)));
+    // Keep the list short: the 300 most recent songs.
+    const keys = Object.keys(next);
+    if (keys.length > 300) keys.slice(0, keys.length - 300).forEach((k) => delete next[k]);
+    try {
+      localStorage.setItem(OFFSETS, JSON.stringify(next));
+    } catch {
+      /* storage unavailable */
+    }
+    setAll(next);
+    window.dispatchEvent(new Event("nortch-lyrics-offset"));
+  };
+  return { offset, nudge: (d) => set(offset + d), resetOffset: () => set(0) };
+}
+
 export function useLyrics(media, enabled = true, script = "latin") {
   const [data, setData] = useState(isTauri ? null : DEMO_DATA);
+  const timing = useLyricsOffset(`${media?.title ?? ""}\u0001${media?.artist ?? ""}`);
 
   useEffect(() => {
     if (!isTauri) return;
@@ -76,7 +120,8 @@ export function useLyrics(media, enabled = true, script = "latin") {
   const modes = !canSwitch ? [] : hasTamil(nativeText) ? ["latin", "mixed", "native", "both"] : ["latin", "native", "both"];
 
   const lines = shown.synced ? shown.lines : [];
-  const pos = media.positionMs + 250; // a little ahead, so a line shows as it starts being sung
+  // A little ahead, so a line shows as it starts being sung; plus your adjustment.
+  const pos = media.positionMs + 250 + timing.offset;
   let index = -1;
   let lo = 0;
   let hi = lines.length - 1;
@@ -114,8 +159,10 @@ export function useLyrics(media, enabled = true, script = "latin") {
     sub: cur?.sub ?? "",
     next: nxt?.text ?? "",
     progress,
+    span: cur && nxt ? nxt.t - cur.t : 5000,
     gap,
     intro,
+    ...timing,
     canSwitch,
     modes,
     script: shown.script,

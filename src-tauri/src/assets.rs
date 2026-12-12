@@ -74,7 +74,7 @@ fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, req: Request<Vec<u8>>) -> Re
             .find(|a| a.id == id)
             .map(|a| PathBuf::from(expand_env(&a.icon)))
             .filter(|p| p.is_file())
-    } else if path.starts_with("/localaudio/") || path.starts_with("/localart/") {
+    } else if path.starts_with("/localaudio/") || path.starts_with("/localart/") || path.starts_with("/localvideo/") {
         let range = req.headers().get("range").and_then(|v| v.to_str().ok());
         return crate::music::serve(app, path, range);
     } else if let Some(rest) = path.strip_prefix("/wmedia/") {

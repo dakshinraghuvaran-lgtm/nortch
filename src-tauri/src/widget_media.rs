@@ -123,11 +123,15 @@ pub fn prune(cfg: &Config) {
             continue;
         }
         let item = cfg.widgets.items.iter().find(|w| safe_id(&w.id) == name);
-        let keep: Vec<String> = item
+        let mut keep: Vec<String> = item
             .and_then(|w| w.opts.get("media"))
             .and_then(|m| m.as_array())
             .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
             .unwrap_or_default();
+        // The Music widget's videos chosen for songs.
+        if let Some(videos) = item.and_then(|w| w.opts.get("videos")).and_then(|v| v.as_object()) {
+            keep.extend(videos.values().filter_map(|v| v.as_str().map(String::from)));
+        }
         if item.is_none() {
             let _ = std::fs::remove_dir_all(entry.path());
             continue;

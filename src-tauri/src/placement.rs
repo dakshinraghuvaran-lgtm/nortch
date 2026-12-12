@@ -43,7 +43,9 @@ pub fn place_all(app: &AppHandle) {
             eprintln!("[nortch] place dock: {e}");
         }
     }
-    for (label, work_area) in [("widgets", true), ("library", false)] {
+    // Widgets cover the whole monitor (the Desktop music player too, under the taskbar's
+    // spot); the page keeps its controls inside the work area (`Placement::work`).
+    for (label, work_area) in [("widgets", false), ("library", false)] {
         if let Some(w) = app.get_webview_window(label) {
             if let Err(e) = cover_monitor(&w, work_area) {
                 eprintln!("[nortch] place {label}: {e}");
@@ -109,6 +111,8 @@ pub struct Point {
 pub struct Placement {
     /// Monitor bounds in this window's CSS px (same space as `window`).
     monitor: Rect,
+    /// The monitor's work area (without the taskbar), in the same CSS px.
+    work: Rect,
     /// Window top-left in CSS px.
     window: Point,
     /// Device pixels per CSS px (wallpaper "center"/"tile" are drawn at native pixel size).
@@ -127,6 +131,12 @@ pub fn get_placement(window: WebviewWindow) -> Option<Placement> {
             y: mon.position().y as f64 / s,
             w: mon.size().width as f64 / s,
             h: mon.size().height as f64 / s,
+        },
+        work: Rect {
+            x: mon.work_area().position.x as f64 / s,
+            y: mon.work_area().position.y as f64 / s,
+            w: mon.work_area().size.width as f64 / s,
+            h: mon.work_area().size.height as f64 / s,
         },
         window: Point { x: pos.x as f64 / s, y: pos.y as f64 / s },
         scale: s,

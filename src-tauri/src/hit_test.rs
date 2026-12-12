@@ -133,6 +133,9 @@ enum Kind {
     Island,
     Dock,
     Widgets,
+    /// Floating lyrics: always on top; also told when the pointer is anywhere over it
+    /// (`hit://over`), so a locked, click-through window can still show its unlock button.
+    Lyrics,
 }
 
 struct Tracked {
@@ -144,6 +147,7 @@ struct Tracked {
     last_inside: Option<bool>,
     last_near: Option<bool>,
     last_drag: Option<bool>,
+    last_over: Option<bool>,
     heartbeat: u32,
     // dock / widgets: z-order
     raised: bool,
@@ -294,6 +298,7 @@ fn new_tracked(window: WebviewWindow) -> Option<Tracked> {
         "island" => Kind::Island,
         "dock" => Kind::Dock,
         "widgets" => Kind::Widgets,
+        "lyrics" => Kind::Lyrics,
         _ => return None,
     };
     // Start fully click-through until the page reports its shape.
@@ -307,6 +312,7 @@ fn new_tracked(window: WebviewWindow) -> Option<Tracked> {
         last_inside: None,
         last_near: None,
         last_drag: None,
+        last_over: None,
         heartbeat: 0,
         raised: false,
         edge_since: None,
@@ -386,6 +392,17 @@ pub fn spawn(app: AppHandle, windows: Vec<WebviewWindow>, others: Vec<WebviewWin
                 let mut drag_near = false;
 
                 match t.kind {
+                    Kind::Lyrics => {
+                        let (l, tp, r, b) = p.win;
+                        let over = !zone.hidden && p.sx >= l && p.sx < r && p.sy >= tp && p.sy < b;
+                        if over {
+                            far = false;
+                        }
+                        if t.last_over != Some(over) || t.heartbeat % 40 == 0 {
+                            let _ = app.emit_to(t.label.as_str(), "hit://over", over);
+                            t.last_over = Some(over);
+                        }
+                    }
                     Kind::Island => {
                         drag_near = dragging && !zone.hidden && dist < DRAG_NEAR;
                         if dragging && !zone.hidden {

@@ -23,7 +23,7 @@ use crate::config::ConfigState;
 use crate::log;
 
 /// Formats the island's web view can play.
-const AUDIO_EXT: &[&str] = &["mp3", "m4a", "aac", "flac", "wav", "ogg", "oga", "opus", "webm", "mp4"];
+const AUDIO_EXT: &[&str] = &["mp3", "m4a", "aac", "flac", "wav", "ogg", "oga", "opus", "webm", "mp4", "m4v"];
 const MAX_TRACKS: usize = 20_000;
 const MAX_DEPTH: usize = 8;
 
@@ -344,10 +344,25 @@ fn cover_from_folder(path: &Path) -> Option<Vec<u8>> {
     }
 }
 
+/// Song files that can carry a picture track (music videos).
+pub fn is_video(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(),
+        Some("mp4" | "m4v" | "webm")
+    )
+}
+
+fn video_type(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
+        Some("webm") => "video/webm",
+        _ => "video/mp4",
+    }
+}
+
 fn audio_type(path: &Path) -> &'static str {
     match path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
         Some("mp3") => "audio/mpeg",
-        Some("m4a" | "mp4" | "aac") => "audio/mp4",
+        Some("m4a" | "mp4" | "m4v" | "aac") => "audio/mp4",
         Some("flac") => "audio/flac",
         Some("wav") => "audio/wav",
         Some("ogg" | "oga" | "opus") => "audio/ogg",
@@ -368,12 +383,18 @@ pub fn image_type(bytes: &[u8]) -> &'static str {
     }
 }
 
-/// `/localaudio/<id>` and `/localart/<id>`.
+/// `/localaudio/<id>`, `/localvideo/<id>` (the picture of a video song) and `/localart/<id>`.
 pub fn serve<R: tauri::Runtime>(app: &AppHandle<R>, path: &str, range: Option<&str>) -> Response<Cow<'static, [u8]>> {
     use crate::widget_media::{serve_path, status};
     if let Some(id) = path.strip_prefix("/localaudio/") {
         return match path_of(app, id) {
             Some(p) => serve_path(&p, audio_type(&p), range),
+            None => status(StatusCode::NOT_FOUND),
+        };
+    }
+    if let Some(id) = path.strip_prefix("/localvideo/") {
+        return match path_of(app, id).filter(|p| is_video(p)) {
+            Some(p) => serve_path(&p, video_type(&p), range),
             None => status(StatusCode::NOT_FOUND),
         };
     }

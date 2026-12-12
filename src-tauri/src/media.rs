@@ -40,6 +40,12 @@ pub struct NowPlaying {
     /// 0 = no artwork; otherwise changes whenever the artwork does.
     pub art_version: u64,
     pub can_seek: bool,
+    /// Your music files: the song's id in the library (`/localvideo/<id>` for its video).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub track_id: Option<String>,
+    /// The file can hold a video (an .mp4, .m4v or .webm song).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub video: bool,
 }
 
 #[derive(Default)]
@@ -148,6 +154,8 @@ pub fn local_media_update(app: AppHandle, now: Option<LocalNow>) {
                 updated_at_ms: now_ms,
                 art_version: 0,
                 can_seek: true,
+                video: crate::music::path_of(&app, &n.id).is_some_and(|p| crate::music::is_video(&p)),
+                track_id: Some(n.id.clone()),
             },
             n.id,
         )
@@ -309,7 +317,58 @@ mod imp {
             updated_at_ms: if updated > 0 { (updated - EPOCH_DIFF) as f64 / 10_000.0 } else { 0.0 },
             art_version: 0,
             can_seek: controls.IsPlaybackPositionEnabled().unwrap_or(false),
+            track_id: None,
+            video: false,
         })
+    }
+
+    /// The last timeline read of the shown track.
+    struct Timeline {
+        key: String,
+        pos: f64,
+        stamp: f64,
+        /// The player moves the position without moving its timestamp.
+        live: bool,
+        /// Our clock when the position last changed.
+        seen_at: f64,
+    }
+    static LAST_TIMELINE: std::sync::Mutex<Option<Timeline>> = std::sync::Mutex::new(None);
+
+    /// Some players move the position without moving its timestamp (or stamp it in the
+    /// future): extrapolating from that runs the lyrics ahead of the song. For those the
+    /// position counts from when we saw it change.
+    fn fix_clock(np: &mut NowPlaying) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_millis() as f64);
+        let key = format!("{}\u{1}{}\u{1}{}", np.source_id, np.title, np.artist);
+        let (pos, stamp) = (np.position_ms, np.updated_at_ms);
+        let mut guard = LAST_TIMELINE.lock().unwrap();
+        let t = match guard.as_mut() {
+            Some(t) if t.key == key => {
+                let moved = (pos - t.pos).abs() > 150.0;
+                let restamped = (stamp - t.stamp).abs() >= 1.0;
+                if moved {
+                    t.seen_at = now;
+                }
+                if restamped {
+                    t.live = false;
+                } else if moved && np.playing {
+                    t.live = true;
+                }
+                t.pos = pos;
+                t.stamp = stamp;
+                t
+            }
+            _ => guard.insert(Timeline { key, pos, stamp, live: false, seen_at: now }),
+        };
+        if t.live {
+            np.updated_at_ms = t.seen_at;
+        }
+        let ahead = np.position_ms + (now - np.updated_at_ms);
+        if np.updated_at_ms > now + 1000.0 || (np.duration_ms > 0.0 && np.playing && ahead > np.duration_ms + 3000.0) {
+            np.updated_at_ms = now;
+        }
     }
 
     /// "Spotify.exe" → "Spotify", "308046B0AF4A39CB" (Firefox) stays as is, AUMIDs keep the readable part.
@@ -393,7 +452,10 @@ mod imp {
                         .and_then(|m| pick(m, &source))
                         .and_then(|s| snapshot(&s).ok().filter(|np| !np.title.is_empty()).map(|np| (s, np)));
                     match now {
-                        Some((session, np)) => super::publish(&app, Some(np), &|| read_art(&session)),
+                        Some((session, mut np)) => {
+                            fix_clock(&mut np);
+                            super::publish(&app, Some(np), &|| read_art(&session))
+                        }
                         // Nothing else: show your own music, paused.
                         None if source == "auto" && local.is_some() => super::publish_local(&app, local),
                         None => super::publish(&app, None, &|| None),

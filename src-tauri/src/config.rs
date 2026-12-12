@@ -101,11 +101,33 @@ pub struct MusicConfig {
     pub repeat: String,
     /// Show the music in the Dynamic Island (off: only in the Music widget).
     pub in_island: bool,
+    /// Floating lyrics: a lyrics window on top of every app, moved and sized as you like.
+    pub floating: bool,
+    /// Clicks go through it to the app underneath (it only shows an unlock button when pointed at).
+    pub floating_locked: bool,
+    /// Where you left it: x, y, width, height in physical px (owned by Rust).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub floating_rect: Option<Vec<i32>>,
+    /// "glass" | "clear" | "colour"
+    pub floating_look: String,
+    /// Show the next line under the one being sung.
+    pub floating_next: bool,
 }
 
 impl Default for MusicConfig {
     fn default() -> Self {
-        Self { source: "auto".into(), folder: String::new(), shuffle: false, repeat: "all".into(), in_island: true }
+        Self {
+            source: "auto".into(),
+            folder: String::new(),
+            shuffle: false,
+            repeat: "all".into(),
+            in_island: true,
+            floating: false,
+            floating_locked: false,
+            floating_rect: None,
+            floating_look: "glass".into(),
+            floating_next: true,
+        }
     }
 }
 
@@ -582,6 +604,7 @@ pub fn save_config(app: AppHandle, config: Config, state: State<'_, ConfigState>
     state.update(|c| {
         let version = c.config_version;
         let system = c.system.clone(); // owned by Rust, never by the page
+        let floating_rect = c.music.floating_rect.clone(); // likewise (moving the window saves it)
         // A feature that's being switched on now is "pending" until Nortch has
         // restarted fine with it.
         let turned_on = LABS.iter().find(|&&l| !c.lab(l) && config.lab(l)).map(|l| l.to_string());
@@ -589,6 +612,7 @@ pub fn save_config(app: AppHandle, config: Config, state: State<'_, ConfigState>
         *c = config;
         c.config_version = version.max(c.config_version);
         c.system = system;
+        c.music.floating_rect = floating_rect;
         c.labs_pending = pending;
     });
     if state.get().labs_pending.is_some() {

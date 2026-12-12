@@ -5,6 +5,7 @@ import Dock from "./components/Dock";
 import Settings from "./components/Settings";
 import Library from "./components/Library";
 import Widgets from "./components/Widgets";
+import FloatingLyrics from "./components/FloatingLyrics";
 import { WallpaperProvider } from "./components/GlassBackdrop";
 import { useConfig } from "./lib/config";
 import { DEMO_LAYOUT, demoWallpaper } from "./lib/demoWallpaper";
@@ -80,6 +81,11 @@ export default function App() {
       {(surface === "dock" || preview) && (
         <Guard name="dock">
           <Dock config={config} />
+        </Guard>
+      )}
+      {surface === "lyrics" && (
+        <Guard name="lyrics">
+          <FloatingLyrics config={config} />
         </Guard>
       )}
       {surface === "library" && (

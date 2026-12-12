@@ -79,6 +79,10 @@ export const DEFAULT_CONFIG = {
     shuffle: false,
     repeat: "all",
     inIsland: true,
+    floating: false,
+    floatingLocked: false,
+    floatingLook: "glass",
+    floatingNext: true,
   },
 };
 

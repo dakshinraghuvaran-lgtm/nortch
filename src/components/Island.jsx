@@ -273,6 +273,8 @@ export default function Island({ config, theme }) {
                     onHold={setHold}
                     onClassic={() => setClassic(true)}
                     onScript={isTauri ? setLyricsScript : null}
+                    floating={!!config.music?.floating}
+                    onFloat={() => invoke("save_config", { config: { ...config, music: { ...(config.music ?? {}), floating: !config.music?.floating } } })}
                   />
                 ) : (
                   <MediaPanel media={media} accent={accent} onHold={setHold} onLyrics={hasLyrics ? () => setClassic(false) : null} />

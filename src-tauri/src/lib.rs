@@ -27,6 +27,7 @@ mod log;
 mod lyrics;
 mod media;
 mod music;
+mod spectrum;
 mod netclock;
 mod placement;
 mod shelf;
@@ -49,7 +50,7 @@ use hit_test::HitZones;
 /// Transparent, click-through surfaces made at startup (hit-tested by hit_test.rs).
 /// The widgets and library windows are only made when they're first needed.
 const SURFACES: [&str; 2] = ["island", "dock"];
-const ALL_PAGES: [&str; 5] = ["island", "dock", "widgets", "library", "settings"];
+const ALL_PAGES: [&str; 6] = ["island", "dock", "widgets", "library", "settings", "lyrics"];
 /// Passed by the "Start with Windows" entry, so sign-in doesn't pop the settings window.
 const AUTOSTART_ARG: &str = "--autostart";
 
@@ -60,7 +61,7 @@ fn set_visible(app: &AppHandle, label: &str, visible: bool) {
             return;
         }
         let _ = if visible { w.show() } else { w.hide() };
-        if visible && label == "island" {
+        if visible && (label == "island" || label == "lyrics") {
             // Showing can drop the topmost flag on Windows; set it again.
             // (The dock and widgets live on the desktop layer: hit_test.rs keeps them there.)
             let _ = w.set_always_on_top(true);
@@ -73,6 +74,7 @@ struct TrayItems {
     island: CheckMenuItem<Wry>,
     dock: CheckMenuItem<Wry>,
     widgets: CheckMenuItem<Wry>,
+    lyrics: CheckMenuItem<Wry>,
     autostart: CheckMenuItem<Wry>,
     themes: Vec<CheckMenuItem<Wry>>,
 }
@@ -86,12 +88,17 @@ pub fn apply_config(app: &AppHandle) {
         ensure_widgets(app);
     }
     set_visible(app, "widgets", cfg.widgets.enabled && !safe());
+    if cfg.music.floating && !safe() {
+        ensure_lyrics(app);
+    }
+    set_visible(app, "lyrics", cfg.music.floating && !safe());
     app.state::<HitZones>().set_dock_on_top(cfg.dock.always_on_top || safe());
     apply_system(app);
     if let Some(items) = app.try_state::<TrayItems>() {
         let _ = items.island.set_checked(cfg.show_island);
         let _ = items.dock.set_checked(cfg.show_dock);
         let _ = items.widgets.set_checked(cfg.widgets.enabled);
+        let _ = items.lyrics.set_checked(cfg.music.floating);
         for item in &items.themes {
             let _ = item.set_checked(item.id().as_ref() == format!("theme:{}", cfg.theme));
         }
@@ -310,6 +317,109 @@ fn ensure_widgets(app: &AppHandle) {
             Err(e) => log::line(format!("widgets: {e}")),
         }
     });
+}
+
+/* ---------- floating lyrics ---------- */
+
+/// Makes the floating lyrics window the first time it's switched on: on top of every app,
+/// where you left it (default: low in the middle of the screen, above the Dock).
+fn ensure_lyrics(app: &AppHandle) {
+    if app.get_webview_window("lyrics").is_some() {
+        return;
+    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if handle.get_webview_window("lyrics").is_some() {
+            return;
+        }
+        log::line("lyrics: creating floating window");
+        let built = surface_builder(&handle, "lyrics", "Nortch Lyrics", true)
+            .resizable(true)
+            .min_inner_size(240.0, 64.0)
+            .inner_size(760.0, 150.0)
+            .build();
+        match built {
+            Ok(w) => {
+                let cfg = handle.state::<ConfigState>().get();
+                let rect = cfg.music.floating_rect.clone().filter(|r| r.len() == 4 && r[2] >= 120 && r[3] >= 40 && on_some_monitor(&w, r));
+                if let Some(r) = rect {
+                    let _ = w.set_size(tauri::PhysicalSize::new(r[2] as u32, r[3] as u32));
+                    let _ = w.set_position(tauri::PhysicalPosition::new(r[0], r[1]));
+                } else if let Ok(Some(mon)) = w.primary_monitor() {
+                    let s = mon.scale_factor();
+                    let (pw, ph) = ((760.0 * s) as i32, (150.0 * s) as i32);
+                    let x = mon.position().x + (mon.size().width as i32 - pw) / 2;
+                    let y = mon.position().y + mon.size().height as i32 - ph - (170.0 * s) as i32;
+                    let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+                }
+                watch_lyrics_rect(&handle, &w);
+                hit_test::track(&handle, w.clone());
+                set_visible(&handle, "lyrics", cfg.music.floating && !safe());
+            }
+            Err(e) => log::line(format!("lyrics: {e}")),
+        }
+    });
+}
+
+/// Is a saved rect still on a connected monitor (a second screen may be gone)?
+fn on_some_monitor(w: &WebviewWindow, r: &[i32]) -> bool {
+    let (cx, cy) = (r[0] + r[2] / 2, r[1] + r[3] / 2);
+    w.available_monitors().map_or(true, |list| {
+        list.iter().any(|m| {
+            let (p, sz) = (m.position(), m.size());
+            cx >= p.x && cx < p.x + sz.width as i32 && cy >= p.y && cy < p.y + sz.height as i32
+        })
+    })
+}
+
+/// Saves where the floating lyrics are, a moment after you stop moving or sizing them.
+fn watch_lyrics_rect(app: &AppHandle, w: &WebviewWindow) {
+    static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let handle = app.clone();
+    let win = w.clone();
+    w.on_window_event(move |e| {
+        if !matches!(e, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)) {
+            return;
+        }
+        let gen = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+        let (handle, win) = (handle.clone(), win.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            if GENERATION.load(Ordering::Relaxed) != gen || !win.is_visible().unwrap_or(false) {
+                return;
+            }
+            if let (Ok(p), Ok(sz)) = (win.outer_position(), win.outer_size()) {
+                if sz.width >= 120 && sz.height >= 40 && p.x > -20000 {
+                    handle
+                        .state::<ConfigState>()
+                        .update(|c| c.music.floating_rect = Some(vec![p.x, p.y, sz.width as i32, sz.height as i32]));
+                }
+            }
+        });
+    });
+}
+
+/// Move the floating lyrics with the mouse (from a press on them).
+#[tauri::command]
+fn lyrics_window_drag(window: WebviewWindow) -> Result<(), String> {
+    window.start_dragging().map_err(|e| e.to_string())
+}
+
+/// Size the floating lyrics from an edge or corner: "n", "ne", "e", "se", "s", "sw", "w", "nw".
+#[tauri::command]
+fn lyrics_window_resize(window: tauri::Window, edge: String) -> Result<(), String> {
+    use tauri_runtime::ResizeDirection as D;
+    let dir = match edge.as_str() {
+        "n" => D::North,
+        "ne" => D::NorthEast,
+        "e" => D::East,
+        "se" => D::SouthEast,
+        "s" => D::South,
+        "sw" => D::SouthWest,
+        "w" => D::West,
+        _ => D::NorthWest,
+    };
+    window.start_resize_dragging(dir).map_err(|e| e.to_string())
 }
 
 /* ---------- App Library ---------- */
@@ -772,6 +882,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let island = CheckMenuItem::with_id(app, "island", "Show Island", true, cfg.show_island, None::<&str>)?;
     let dock = CheckMenuItem::with_id(app, "dock", "Show Dock", true, cfg.show_dock, None::<&str>)?;
     let widgets = CheckMenuItem::with_id(app, "widgets", "Show Widgets", true, cfg.widgets.enabled, None::<&str>)?;
+    let lyrics = CheckMenuItem::with_id(app, "lyrics", "Floating Lyrics", true, cfg.music.floating, None::<&str>)?;
     let library = MenuItem::with_id(app, "library", "App Library", true, None::<&str>)?;
     let autostart_on = app.state::<ConfigState>().get().start_with_windows;
     let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, autostart_on, None::<&str>)?;
@@ -786,12 +897,13 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
     let menu = Menu::with_items(
         app,
-        &[&settings, &library, &sep()?, &island, &dock, &widgets, &appearance, &sep()?, &autostart, &reload_item, &sep()?, &quit],
+        &[&settings, &library, &sep()?, &island, &dock, &widgets, &lyrics, &appearance, &sep()?, &autostart, &reload_item, &sep()?, &quit],
     )?;
     app.manage(TrayItems {
         island: island.clone(),
         dock: dock.clone(),
         widgets: widgets.clone(),
+        lyrics: lyrics.clone(),
         autostart: autostart.clone(),
         themes,
     });
@@ -808,6 +920,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 "widgets" => {
                     let on = widgets.is_checked().unwrap_or(true);
                     state.update(|c| c.widgets.enabled = on);
+                    apply_config(app);
+                }
+                "lyrics" => {
+                    let on = lyrics.is_checked().unwrap_or(false);
+                    state.update(|c| c.music.floating = on);
                     apply_config(app);
                 }
                 "island" => {
@@ -899,6 +1016,9 @@ pub fn run() {
             music::music_library,
             music::music_pick_folder,
             music::local_control,
+            lyrics_window_drag,
+            lyrics_window_resize,
+            spectrum::set_spectrum,
             media::media_open_source,
             launcher::quick_action,
             netclock::network_time_offset,
@@ -1048,6 +1168,9 @@ pub fn run() {
             }
             if cfg.widgets.enabled && !safe() {
                 ensure_widgets(&handle);
+            }
+            if cfg.music.floating && !safe() {
+                ensure_lyrics(&handle);
             }
 
             media::spawn(handle.clone());

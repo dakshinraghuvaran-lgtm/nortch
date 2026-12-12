@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AudioLines,
+  AudioWaveform,
+  Clapperboard,
   Disc3,
+  Film,
   FolderOpen,
   Globe,
   ListMusic,
@@ -10,6 +13,7 @@ import {
   Minimize2,
   MoreHorizontal,
   Music2,
+  PictureInPicture2,
   RefreshCw,
   Repeat,
   Repeat1,
@@ -21,12 +25,14 @@ import {
 } from "lucide-react";
 import { Dots, FluidArt, Marquee, PlayPause, Scrubber, SkipButton, SyncedLines, trackKey } from "./IslandMedia";
 import { mmss, useNowPlaying } from "../hooks/useNowPlaying";
-import { lyricsScriptOf, useLyrics } from "../hooks/useLyrics";
-import { useArtColor } from "../hooks/useArtColor";
+import { lyricsScriptOf, useLyrics, useLyricsOffset } from "../hooks/useLyrics";
+import { tintFor, useArtColor } from "../hooks/useArtColor";
 import { useClock } from "../hooks/useClock";
 import { assetUrl, invoke, isTauri, listenHere } from "../lib/tauri";
 import { useExtraHit, useWidgetCtx } from "../lib/widgetLayer";
 import { Label, MenuRow, Popover, Segmented, Switch } from "./WidgetMenu";
+import { useWorkArea } from "../lib/workArea";
+import { SpectrumBars, useBassPulse, useSpectrum } from "./Visualizer";
 
 /*
  * The Music widget. Its ••• menu picks where the music comes from (whatever's
@@ -46,7 +52,63 @@ export const MUSIC_SIZES = [
 export const MUSIC_STYLES = [
   ["art", "Album art"],
   ["vinyl", "Vinyl"],
+  ["video", "Video"],
 ];
+
+/* ================= song videos ================= */
+
+const songKey = (m) => `${m?.title ?? ""}\u0001${m?.artist ?? ""}`;
+
+/** The video for the song playing: one you chose for it, or the picture of a video file in your music. */
+function songVideo(media, item, opts) {
+  if (!media) return null;
+  const chosen = opts?.videos?.[songKey(media)];
+  if (chosen && item?.id && !String(item.id).startsWith("preview-"))
+    return { src: isTauri ? assetUrl(`/wmedia/${encodeURIComponent(item.id)}/${encodeURIComponent(chosen)}`) : chosen, chosen };
+  if (media.video && media.trackId) return { src: assetUrl(`/localvideo/${encodeURIComponent(media.trackId)}`), chosen: null };
+  return null;
+}
+
+function useSongVideo(media, item, opts) {
+  const [failed, setFailed] = useState(null);
+  const v = songVideo(media, item, opts);
+  const ok = v && failed !== v.src;
+  return useMemo(() => ({ video: ok ? v : null, fail: () => v && setFailed(v.src) }), [ok, v?.src]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+const SongVideoCtx = createContext(null);
+
+/**
+ * A song's video, muted (the sound is the song). A music video as long as the song
+ * follows its position; a shorter clip just loops.
+ */
+export function SongVideo({ media, video, className = "", onNone }) {
+  const ref = useRef(null);
+  const pos = (media?.positionMs ?? 0) / 1000;
+  useEffect(() => {
+    const v = ref.current;
+    if (!v || !media) return;
+    const dur = v.duration;
+    const songDur = (media.durationMs ?? 0) / 1000;
+    const synced = Number.isFinite(dur) && dur > 0 && (!songDur || dur >= songDur - 6);
+    v.loop = !synced;
+    if (synced && pos < dur && Math.abs(v.currentTime - pos) > 0.45) v.currentTime = pos;
+    if (media.playing && v.paused) v.play()?.catch(() => {});
+    if (!media.playing && !v.paused) v.pause();
+  });
+  return (
+    <video
+      ref={ref}
+      src={video.src}
+      muted
+      playsInline
+      preload="auto"
+      className={`h-full w-full object-cover ${className}`}
+      onLoadedMetadata={(e) => !e.currentTarget.videoWidth && onNone?.()}
+      onError={() => onNone?.()}
+    />
+  );
+}
 
 const SOURCES = [
   { id: "auto", name: "Auto", hint: "Whatever's playing", Icon: Sparkles, color: "linear-gradient(135deg,#8e8cff,#ff6fae)" },
@@ -148,9 +210,28 @@ export function Record({ art, playing }) {
 }
 
 /** The cover: album art, or the sleeve with a record sliding out and spinning while playing. */
-export function Cover({ media, style, size, radius = 12, slide = 0.4 }) {
+export function Cover({ media, style, size, radius = 12, slide = 0.4, wide = false }) {
   const art = media?.artUrl ?? null;
   const k = trackKey(media);
+  const sv = useContext(SongVideoCtx);
+  if (style === "video" && sv?.video && media) {
+    return (
+      <motion.div animate={{ scale: media.playing === false ? 0.95 : 1 }} transition={{ type: "spring", stiffness: 260, damping: 24 }}>
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.div
+            key={sv.video.src}
+            className="overflow-hidden bg-black shadow-[0_18px_40px_-12px_rgb(0_0_0/0.6)]"
+            style={{ width: wide ? (size * 16) / 9 : size, height: size, borderRadius: radius }}
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 1.05 }}
+          >
+            <SongVideo media={media} video={sv.video} onNone={sv.fail} />
+          </motion.div>
+        </AnimatePresence>
+      </motion.div>
+    );
+  }
   if (style !== "vinyl") {
     return (
       <motion.div animate={{ scale: media?.playing === false ? 0.94 : 1 }} transition={{ type: "spring", stiffness: 260, damping: 24 }}>
@@ -179,8 +260,9 @@ export function Cover({ media, style, size, radius = 12, slide = 0.4 }) {
 /* ================= menu & song list (open over the desktop) ================= */
 
 
-function MusicMenu({ config, opts, itemId, onClose, onSongs }) {
+function MusicMenu({ config, opts, itemId, media, onClose, onSongs }) {
   const ctx = useWidgetCtx();
+  const timing = useLyricsOffset(`${media?.title ?? ""}\u0001${media?.artist ?? ""}`);
   const music = config.music ?? {};
   const source = music.source ?? "auto";
   const repeat = music.repeat ?? "all";
@@ -227,8 +309,95 @@ function MusicMenu({ config, opts, itemId, onClose, onSongs }) {
       <div className="px-1.5 pb-1">
         <Segmented value={opts.style} choices={MUSIC_STYLES} onChange={(v) => setOpt({ style: v })} />
       </div>
+      {media && (
+        <div className="px-0.5">
+          <MenuRow
+            Icon={Film}
+            label={opts.videos?.[songKey(media)] ? "Change this song's video…" : "Video for this song…"}
+            hint={media.video ? "This song's own video plays by itself" : "Shows in place of the album art"}
+            onClick={async () => {
+              onClose();
+              const names = await invoke("pick_widget_media", { id: itemId, have: 0 }, []);
+              if (!names?.length) return;
+              const [first, ...extra] = names;
+              const old = opts.videos?.[songKey(media)];
+              [old, ...extra].filter(Boolean).forEach((file) => invoke("remove_widget_media", { id: itemId, file }));
+              setOpt({ videos: { ...(opts.videos ?? {}), [songKey(media)]: first }, style: opts.videoBg ? opts.style : "video" });
+            }}
+          />
+          {opts.videos?.[songKey(media)] && (
+            <MenuRow
+              Icon={Trash2}
+              label="Remove this song's video"
+              onClick={() => {
+                const file = opts.videos[songKey(media)];
+                invoke("remove_widget_media", { id: itemId, file });
+                const next = { ...opts.videos };
+                delete next[songKey(media)];
+                setOpt({ videos: next });
+              }}
+            />
+          )}
+          {opts.size === "desktop" && (
+            <MenuRow Icon={Clapperboard} label="Video fills the screen" hint="When the song has a video" right={<Switch on={!!opts.videoBg} />} onClick={() => setOpt({ videoBg: !opts.videoBg })} />
+          )}
+        </div>
+      )}
+      {opts.size === "desktop" && (
+        <>
+          <Label>Lyrics style</Label>
+          <div className="px-1.5 pb-1">
+            <Segmented
+              value={opts.lyricsStyle === "scroll" ? "scroll" : "cinematic"}
+              choices={[
+                ["cinematic", "Cinematic"],
+                ["scroll", "Scroll"],
+              ]}
+              onChange={(v) => setOpt({ lyricsStyle: v })}
+            />
+          </div>
+          <Label>Clock</Label>
+          <div className="px-1.5 pb-1">
+            <Segmented
+              value={["big", "small", "off"].includes(opts.clock) ? opts.clock : "big"}
+              choices={[
+                ["big", "Big"],
+                ["small", "Small"],
+                ["off", "Off"],
+              ]}
+              onChange={(v) => setOpt({ clock: v })}
+            />
+          </div>
+          <div className="px-0.5 pt-1">
+            <MenuRow Icon={AudioWaveform} label="Beat visualizer" hint="Moves with whatever the PC is playing" right={<Switch on={opts.visualizer !== false} />} onClick={() => setOpt({ visualizer: opts.visualizer === false })} />
+          </div>
+        </>
+      )}
+      {media && (
+        <>
+          <Label>Lyrics timing (this song)</Label>
+          <div className="flex items-center gap-1 px-1.5 pb-1">
+            <button onClick={() => timing.nudge(-500)} className="flex-1 rounded-[9px] bg-white/[0.08] py-[6px] text-[12px] font-semibold hover:bg-white/15" title="Lyrics are early">
+              ‹ Later
+            </button>
+            <button onClick={timing.resetOffset} className="w-[74px] rounded-[9px] py-[6px] text-center text-[12px] font-semibold tabular-nums text-white/70 hover:bg-white/10" title="Reset">
+              {timing.offset === 0 ? "On time" : `${timing.offset > 0 ? "+" : "−"}${(Math.abs(timing.offset) / 1000).toFixed(1)} s`}
+            </button>
+            <button onClick={() => timing.nudge(500)} className="flex-1 rounded-[9px] bg-white/[0.08] py-[6px] text-[12px] font-semibold hover:bg-white/15" title="Lyrics are late">
+              Earlier ›
+            </button>
+          </div>
+        </>
+      )}
       <div className="mt-1.5 border-t border-white/10 pt-1.5">
         <MenuRow Icon={MicVocal} label="Lyrics" right={<Switch on={opts.lyrics !== false} />} onClick={() => setOpt({ lyrics: opts.lyrics === false })} />
+        <MenuRow
+          Icon={PictureInPicture2}
+          label="Floating lyrics"
+          hint="On top of every app — move and size it"
+          right={<Switch on={!!music.floating} />}
+          onClick={() => saveMusic(config, { floating: !music.floating })}
+        />
         <MenuRow
           Icon={Disc3}
           label="Show in the Dynamic Island"
@@ -398,6 +567,7 @@ function useMusicMenus({ config, opts, itemId, media }) {
             config={config}
             opts={opts}
             itemId={itemId}
+            media={media}
             onClose={() => setMenu(null)}
             onSongs={() => {
               setSongs(menu);
@@ -526,6 +696,7 @@ export default function MusicWidget({ config, opts, item }) {
   const media = useNowPlaying();
   const lyrics = useLyrics(media, config?.island?.lyrics !== false && opts.lyrics !== false, lyricsScriptOf(config));
   const { button, songsButton, layers } = useMusicMenus({ config, opts, itemId: item?.id, media });
+  const sv = useSongVideo(media, item, opts);
   const size = opts.size === "desktop" ? "medium" : opts.size ?? "medium";
   const style = opts.style ?? "art";
   const src = sourceInfo(config.music?.source ?? "auto");
@@ -546,11 +717,13 @@ export default function MusicWidget({ config, opts, item }) {
     body = <MediumMusic media={media} lyrics={lyrics} style={style} config={config} />;
   }
   return (
-    <div className="group relative h-full overflow-hidden text-white">
-      {body}
-      <div className="absolute right-2.5 top-2.5 z-20 opacity-0 transition-opacity group-hover:opacity-100">{button()}</div>
-      {layers}
-    </div>
+    <SongVideoCtx.Provider value={sv}>
+      <div className="group relative h-full overflow-hidden text-white">
+        {body}
+        <div className="absolute right-2.5 top-2.5 z-20 opacity-0 transition-opacity group-hover:opacity-100">{button()}</div>
+        {layers}
+      </div>
+    </SongVideoCtx.Provider>
   );
 }
 
@@ -690,10 +863,62 @@ function DesktopBackdrop({ art, tint, playing }) {
   );
 }
 
-const LINE_IN = { opacity: 0, rotate: -90, scale: 0.28, filter: "blur(18px)" };
+/*
+ * How a line comes in depends on how long it's sung: long lines grow out of the
+ * middle standing on their side and turn flat; quick lines (fast songs) slide in
+ * with a lighter touch, so the screen never churns.
+ */
+const PACE = {
+  slow: {
+    from: { opacity: 0, rotate: -90, scale: 0.28, y: 0, filter: "blur(18px)" },
+    in: {
+      rotate: { type: "spring", stiffness: 62, damping: 11, mass: 1 },
+      scale: { type: "spring", stiffness: 74, damping: 10, mass: 1 },
+      y: { duration: 0 },
+      opacity: { duration: 0.35 },
+      filter: { duration: 0.7 },
+    },
+    out: { opacity: 0, scale: 1.75, y: -36, filter: "blur(26px)", transition: { duration: 0.75, ease: [0.4, 0, 0.2, 1] } },
+    stagger: 0.055,
+    delay: 0.14,
+    word: { opacity: 0, y: 46, rotateX: -75, scale: 0.8 },
+    flash: true,
+  },
+  mid: {
+    from: { opacity: 0, rotate: -24, scale: 0.62, y: 34, filter: "blur(12px)" },
+    in: {
+      rotate: { type: "spring", stiffness: 150, damping: 17 },
+      scale: { type: "spring", stiffness: 160, damping: 15 },
+      y: { type: "spring", stiffness: 170, damping: 18 },
+      opacity: { duration: 0.22 },
+      filter: { duration: 0.4 },
+    },
+    out: { opacity: 0, scale: 1.3, y: -30, filter: "blur(16px)", transition: { duration: 0.42, ease: [0.4, 0, 0.2, 1] } },
+    stagger: 0.028,
+    delay: 0.05,
+    word: { opacity: 0, y: 28, rotateX: -45, scale: 0.9 },
+    flash: true,
+  },
+  fast: {
+    from: { opacity: 0, rotate: 0, scale: 0.94, y: 44, filter: "blur(8px)" },
+    in: {
+      rotate: { duration: 0 },
+      scale: { type: "spring", stiffness: 300, damping: 26 },
+      y: { type: "spring", stiffness: 300, damping: 28 },
+      opacity: { duration: 0.16 },
+      filter: { duration: 0.22 },
+    },
+    out: { opacity: 0, scale: 1.04, y: -44, filter: "blur(8px)", transition: { duration: 0.24, ease: "easeIn" } },
+    stagger: 0.01,
+    delay: 0,
+    word: { opacity: 0.4, y: 10, rotateX: 0, scale: 1 },
+    flash: false,
+  },
+};
+export const paceOf = (span) => (span >= 3200 ? "slow" : span >= 1900 ? "mid" : "fast");
 
-/** One lyric line: grows out of the middle standing on its side, turns flat, words flowing in. */
-function FlowLine({ text, sub, progress }) {
+function FlowLine({ text, sub, progress, pace = "slow" }) {
+  const P = PACE[pace];
   const parts = text.split(/(\s+)/).filter(Boolean);
   const total = Math.max(1, text.length);
   let acc = 0;
@@ -706,34 +931,27 @@ function FlowLine({ text, sub, progress }) {
   return (
     <motion.div
       className="col-start-1 row-start-1 flex w-full flex-col items-center px-[2vw] text-center"
-      initial={LINE_IN}
-      animate={{
-        opacity: 1,
-        rotate: 0,
-        scale: 1,
-        filter: "blur(0px)",
-        transition: {
-          rotate: { type: "spring", stiffness: 62, damping: 11, mass: 1 },
-          scale: { type: "spring", stiffness: 74, damping: 10, mass: 1 },
-          opacity: { duration: 0.35 },
-          filter: { duration: 0.7 },
-        },
-      }}
-      exit={{ opacity: 0, scale: 1.75, y: -36, filter: "blur(26px)", transition: { duration: 0.75, ease: [0.4, 0, 0.2, 1] } }}
+      initial={P.from}
+      animate={{ opacity: 1, rotate: 0, scale: 1, y: 0, filter: "blur(0px)", transition: P.in }}
+      // The line that's leaving goes as fast as the one coming in.
+      variants={{ out: (incoming) => PACE[incoming ?? pace].out }}
+      exit="out"
     >
-      <motion.div
-        className="pointer-events-none absolute left-1/2 top-1/2 h-[46vh] w-[46vh] -translate-x-1/2 -translate-y-1/2 rounded-full"
-        style={{ background: "radial-gradient(circle, rgb(255 255 255 / 0.32), transparent 62%)" }}
-        initial={{ scale: 0.15, opacity: 0.9 }}
-        animate={{ scale: 2.2, opacity: 0 }}
-        transition={{ duration: 1.2, ease: [0.16, 1, 0.3, 1] }}
-      />
+      {P.flash && (
+        <motion.div
+          className="pointer-events-none absolute left-1/2 top-1/2 h-[46vh] w-[46vh] -translate-x-1/2 -translate-y-1/2 rounded-full"
+          style={{ background: "radial-gradient(circle, rgb(255 255 255 / 0.32), transparent 62%)" }}
+          initial={{ scale: 0.15, opacity: pace === "slow" ? 0.9 : 0.5 }}
+          animate={{ scale: 2.2, opacity: 0 }}
+          transition={{ duration: pace === "slow" ? 1.2 : 0.7, ease: [0.16, 1, 0.3, 1] }}
+        />
+      )}
       <motion.div
         dir="auto"
         className={`relative font-extrabold leading-[1.08] tracking-[-0.02em] [text-wrap:balance] [filter:drop-shadow(0_0_24px_rgb(255_255_255/0.28))] ${size}`}
         initial="hidden"
         animate="show"
-        variants={{ show: { transition: { staggerChildren: 0.055, delayChildren: 0.14 } } }}
+        variants={{ show: { transition: { staggerChildren: P.stagger, delayChildren: P.delay } } }}
       >
         {parts.map((w, k) => {
           const start = acc / total;
@@ -746,8 +964,8 @@ function FlowLine({ text, sub, progress }) {
               key={k}
               className="inline-block [transform-style:preserve-3d]"
               variants={{
-                hidden: { opacity: 0, y: 46, rotateX: -75, scale: 0.8 },
-                show: { opacity: 1, y: 0, rotateX: 0, scale: 1, transition: { type: "spring", stiffness: 150, damping: 15 } },
+                hidden: P.word,
+                show: { opacity: 1, y: 0, rotateX: 0, scale: 1, transition: { type: "spring", stiffness: pace === "fast" ? 320 : 150, damping: pace === "fast" ? 28 : 15 } },
               }}
             >
               <span className="lyric-word" style={{ "--p": `${Math.round(p * 100)}%` }}>
@@ -761,12 +979,85 @@ function FlowLine({ text, sub, progress }) {
         <motion.div
           className="relative mt-3 text-[clamp(15px,1.4vw,24px)] font-semibold text-white/70"
           initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0, transition: { delay: 0.35 } }}
+          animate={{ opacity: 1, y: 0, transition: { delay: pace === "fast" ? 0.05 : 0.35 } }}
         >
           {sub}
         </motion.div>
       )}
     </motion.div>
+  );
+}
+
+/** Lyrics in a column that glides up line by line (calm for fast songs). */
+function ScrollLyrics({ media, lyrics }) {
+  const box = useRef(null);
+  const refs = useRef([]);
+  const [y, setY] = useState(0);
+  const index = Math.max(0, lyrics.index);
+  useLayoutEffect(() => {
+    const el = refs.current[index];
+    const b = box.current;
+    if (!el || !b) return;
+    setY(b.clientHeight * 0.42 - (el.offsetTop + el.offsetHeight / 2));
+  }, [index, lyrics.lines.length, trackKey(media)]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div ref={box} className="relative h-[66vh] overflow-hidden [mask-image:linear-gradient(transparent,#000_16%,#000_80%,transparent)]">
+      <motion.div animate={{ y }} transition={{ type: "spring", stiffness: 120, damping: 22, mass: 0.9 }} className="flex flex-col gap-[2.2vh] px-[1vw]">
+        {lyrics.lines.map((l, i) => {
+          const d = i - lyrics.index;
+          const cur = d === 0;
+          return (
+            <motion.div
+              key={i}
+              ref={(el) => (refs.current[i] = el)}
+              dir="auto"
+              animate={{ opacity: cur ? 1 : d > 0 ? Math.max(0.16, 0.5 - (d - 1) * 0.1) : Math.max(0.1, 0.32 + d * 0.07), scale: cur ? 1 : 0.9, filter: `blur(${cur ? 0 : Math.min(3, Math.abs(d) * 0.6)}px)` }}
+              transition={{ type: "spring", stiffness: 170, damping: 24 }}
+              className="origin-left text-[clamp(26px,2.9vw,52px)] font-extrabold leading-[1.12] tracking-[-0.02em]"
+            >
+              {l.text ? (
+                cur ? (
+                  <span className="lyric-word" style={{ "--p": `${Math.round(lyrics.progress * 100)}%` }}>
+                    {l.text}
+                  </span>
+                ) : (
+                  l.text
+                )
+              ) : (
+                <span className="opacity-60">• • •</span>
+              )}
+              {l.sub && <div className="mt-1 text-[0.5em] font-semibold text-white/70">{l.sub}</div>}
+            </motion.div>
+          );
+        })}
+      </motion.div>
+    </div>
+  );
+}
+
+/** "Lyrics early or late?" — moves this song's lyrics by half a second. */
+export function TimingPill({ lyrics, className = "" }) {
+  const ref = useRef(null);
+  useExtraHit(ref);
+  const ctx = useWidgetCtx();
+  if (ctx.preview) return null;
+  const o = lyrics.offset ?? 0;
+  const label = o === 0 ? "Lyrics timing" : `Lyrics ${o > 0 ? "+" : "−"}${(Math.abs(o) / 1000).toFixed(1)} s`;
+  return (
+    <div
+      ref={ref}
+      className={`pointer-events-auto flex items-center gap-0.5 rounded-full bg-black/30 p-0.5 text-[12px] font-semibold text-white/85 opacity-55 backdrop-blur-md transition-opacity hover:opacity-100 ${className}`}
+    >
+      <button onClick={() => lyrics.nudge(-500)} title="Lyrics are early: show them later" className="rounded-full px-2.5 py-1 hover:bg-white/15">
+        ‹ Later
+      </button>
+      <button onClick={lyrics.resetOffset} title="Back to the original timing" className="min-w-[96px] rounded-full px-2 py-1 tabular-nums hover:bg-white/15">
+        {label}
+      </button>
+      <button onClick={() => lyrics.nudge(500)} title="Lyrics are late: show them earlier" className="rounded-full px-2.5 py-1 hover:bg-white/15">
+        Earlier ›
+      </button>
+    </div>
   );
 }
 
@@ -789,9 +1080,10 @@ export function CinematicLyrics({ media, lyrics }) {
     );
   }
   const waiting = !!lyrics.gap || lyrics.index < 0 || !lyrics.line;
+  const pace = paceOf(lyrics.span ?? 5000);
   return (
     <div className="relative grid h-[64vh] place-items-center [perspective:1100px]">
-      <AnimatePresence initial={false}>
+      <AnimatePresence initial={false} custom={waiting ? "mid" : pace}>
         {waiting ? (
           <motion.div
             key={`${key}#wait${lyrics.index}`}
@@ -804,7 +1096,7 @@ export function CinematicLyrics({ media, lyrics }) {
             <Dots progress={lyrics.gap?.progress ?? 0} size={16} />
           </motion.div>
         ) : (
-          <FlowLine key={`${key}#${lyrics.index}`} text={lyrics.line} sub={lyrics.sub} progress={lyrics.progress} />
+          <FlowLine key={`${key}#${lyrics.index}`} text={lyrics.line} sub={lyrics.sub} progress={lyrics.progress} pace={pace} />
         )}
       </AnimatePresence>
       <div className="pointer-events-none absolute inset-x-0 bottom-[2%] grid place-items-center">
@@ -836,6 +1128,10 @@ export function DesktopPlayer({ item, config }) {
   const tint = useArtColor(media?.artUrl);
   const now = useClock();
   const { button, songsButton, layers } = useMusicMenus({ config, opts, itemId: item.id, media });
+  const sv = useSongVideo(media, item, opts);
+  // With the video filling the screen the cover shows the album art (one video playing, not two).
+  const bgVideo = opts.videoBg && sv.video ? sv.video : null;
+  const coverCtx = useMemo(() => (bgVideo ? { video: null, fail: sv.fail } : sv), [bgVideo, sv]);
   const top = useRef(null);
   const panel = useRef(null);
   useExtraHit(top);
@@ -846,6 +1142,22 @@ export function DesktopPlayer({ item, config }) {
   const hasLyrics = !!media && !!lyrics && (lyrics.synced || !!lyrics.plain);
   const local = (config.music?.source ?? "auto") === "local";
   const cover = "min(30vh, 25vw, 400px)";
+  // The backdrop fills the whole screen; everything you read or click stays clear of the
+  // taskbar (when it shows) and the Dock.
+  const ins = useWorkArea();
+  const dock = config.showDock === false ? 0 : 84;
+  // Beat visualizer: bars along the bottom, a glow and the cover throbbing with the bass.
+  const viz = opts.visualizer !== false && !!media?.playing;
+  const spec = useSpectrum(viz);
+  const glow = useRef(null);
+  const coverBox = useRef(null);
+  useBassPulse(spec, glow, (el, b) => {
+    el.style.opacity = String(0.08 + b * 0.5);
+    el.style.transform = `translate(-50%, -50%) scale(${0.9 + b * 0.35})`;
+  });
+  useBassPulse(spec, coverBox, (el, b) => (el.style.transform = `scale(${1 + b * 0.035})`));
+  const clock = ["big", "small", "off"].includes(opts.clock) ? opts.clock : "big";
+  const safe = { top: ins.top, left: ins.left, right: ins.right, bottom: Math.max(ins.bottom, dock) };
 
   return (
     <motion.div
@@ -856,11 +1168,39 @@ export function DesktopPlayer({ item, config }) {
       transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
     >
       <DesktopBackdrop art={media?.artUrl} tint={tint} playing={media?.playing} />
+      <AnimatePresence>
+        {bgVideo && media && (
+          <motion.div key={bgVideo.src} className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 1 }}>
+            <SongVideo media={media} video={bgVideo} onNone={sv.fail} />
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_40%,rgb(0_0_0/0.35),rgb(0_0_0/0.68))]" />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      <div className="absolute left-[5vw] top-[6vh] [text-shadow:0_4px_30px_rgb(0_0_0/0.25)]">
-        <div className="text-[clamp(64px,8.5vw,150px)] font-semibold leading-[0.95] tracking-[-0.045em] tabular-nums">{time}</div>
-        <div className="mt-2 text-[clamp(16px,1.45vw,24px)] font-medium text-white/80">{date}</div>
-      </div>
+      <AnimatePresence>
+        {viz && (
+          <motion.div key="viz" className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.8 }}>
+            <div
+              ref={glow}
+              className="absolute left-[62%] top-1/2 h-[70vh] w-[70vh] rounded-full opacity-0 mix-blend-screen"
+              style={{ background: `radial-gradient(circle, ${tint ? tintFor(tint, 0.55) : "rgb(255 255 255 / 0.3)"}, transparent 65%)` }}
+            />
+            <SpectrumBars spec={spec} className="absolute inset-x-0 bottom-0 h-[20vh] w-full opacity-40" />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <div className="absolute" style={safe}>
+      {clock !== "off" && (
+        <div className="absolute left-[5vw] top-[6vh] [text-shadow:0_4px_30px_rgb(0_0_0/0.25)]">
+          <div
+            className={`font-semibold leading-[0.95] tracking-[-0.045em] tabular-nums ${clock === "small" ? "text-[clamp(34px,3.6vw,64px)]" : "text-[clamp(64px,8.5vw,150px)]"}`}
+          >
+            {time}
+          </div>
+          <div className={`mt-2 font-medium text-white/80 ${clock === "small" ? "text-[clamp(13px,1.1vw,18px)]" : "text-[clamp(16px,1.45vw,24px)]"}`}>{date}</div>
+        </div>
+      )}
 
       <div ref={top} className="pointer-events-auto absolute right-[2.4vw] top-[3vh] flex items-center gap-2">
         {local && songsButton("h-9 w-9 bg-black/25 text-white backdrop-blur-md hover:bg-black/40")}
@@ -876,12 +1216,22 @@ export function DesktopPlayer({ item, config }) {
 
       {media ? (
         <div
-          className="absolute bottom-[7vh] flex flex-col"
+          className="absolute bottom-[5vh] flex flex-col"
           style={hasLyrics ? { left: "5vw", width: "min(34vw, 480px)" } : { left: "50%", transform: "translateX(-50%)", width: "min(40vw, 520px)", alignItems: "center" }}
         >
-          <div style={{ width: opts.style === "vinyl" ? `calc(${cover} * 1.42)` : cover, height: cover }}>
-            <DesktopCover media={media} style={opts.style} />
-          </div>
+          <SongVideoCtx.Provider value={coverCtx}>
+            <div
+              style={{
+                width: opts.style === "vinyl" ? `calc(${cover} * 1.42)` : opts.style === "video" && coverCtx.video ? `calc(${cover} * 1.778)` : cover,
+                height: cover,
+                maxWidth: "100%",
+              }}
+            >
+              <div ref={coverBox} className="h-full w-full origin-bottom-left will-change-transform">
+                <DesktopCover media={media} style={opts.style} />
+              </div>
+            </div>
+          </SongVideoCtx.Provider>
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.div
               key={trackKey(media)}
@@ -912,9 +1262,15 @@ export function DesktopPlayer({ item, config }) {
 
       {hasLyrics && (
         <div className="absolute right-[3vw] top-1/2 w-[52vw] -translate-y-1/2">
-          <CinematicLyrics media={media} lyrics={lyrics} />
+          {opts.lyricsStyle === "scroll" && lyrics.synced ? <ScrollLyrics media={media} lyrics={lyrics} /> : <CinematicLyrics media={media} lyrics={lyrics} />}
         </div>
       )}
+      {hasLyrics && lyrics.synced && (
+        <div className="absolute bottom-[3vh] right-[3vw] flex w-[52vw] justify-center">
+          <TimingPill lyrics={lyrics} />
+        </div>
+      )}
+      </div>
       {layers}
     </motion.div>
   );
@@ -934,7 +1290,7 @@ function DesktopCover({ media, style }) {
   }, []);
   return (
     <div ref={box} className="h-full w-full">
-      <Cover media={media} style={style} size={px} radius={Math.round(px * 0.06)} slide={0.42} />
+      <Cover media={media} style={style} size={px} radius={Math.round(px * 0.06)} slide={0.42} wide />
     </div>
   );
 }

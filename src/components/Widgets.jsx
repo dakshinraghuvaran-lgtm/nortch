@@ -35,6 +35,7 @@ import { WidgetCtx, extraHits } from "../lib/widgetLayer";
 import { AppLauncherWidget, FlipClockWidget, LiveClockWidget, SCENES, ScreensWidget, TodoWidget, VolumeWidget, launcherGlass } from "./MoreWidgets";
 import { demoWallpaper } from "../lib/demoWallpaper";
 import { widgetMedia } from "../lib/widgetMedia";
+import { useWorkArea, workArea } from "../lib/workArea";
 
 /*
  * Desktop widgets: a gallery of live widgets, each with its own look and
@@ -1441,6 +1442,7 @@ export function WidgetFace({ item, config }) {
 export const scaleOf = (item) => Math.min(2.2, Math.max(0.6, Number(item?.opts?.scale) || 1));
 
 export default function Widgets({ config }) {
+  useWorkArea(); // keeps widgets dragged inside the work area (off the taskbar)
   const cfg = config.widgets ?? { items: [] };
   const [items, setItems] = useState(cfg.items ?? []);
   const dragging = useRef(null);
@@ -1504,10 +1506,11 @@ export default function Widgets({ config }) {
         if (it.id !== d.id) return it;
         const [w0, h0] = sizeOf(it.kind, it);
         const k = scaleOf(it);
+        const ins = workArea();
         return {
           ...it,
-          x: Math.max(0, Math.min(window.innerWidth - w0 * k, d.ox + dx)),
-          y: Math.max(0, Math.min(window.innerHeight - h0 * k, d.oy + dy)),
+          x: Math.max(ins.left, Math.min(window.innerWidth - ins.right - w0 * k, d.ox + dx)),
+          y: Math.max(ins.top, Math.min(window.innerHeight - ins.bottom - h0 * k, d.oy + dy)),
         };
       })
     );

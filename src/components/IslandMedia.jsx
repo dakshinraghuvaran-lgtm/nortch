@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useAnimationControls } from "framer-motion";
-import { MicVocal } from "lucide-react";
+import { MicVocal, PictureInPicture2 } from "lucide-react";
 import { mmss } from "../hooks/useNowPlaying";
 import { setHitPinned } from "../hooks/useHitArea";
 import { SCRIPT_INFO } from "../hooks/useLyrics";
@@ -70,7 +70,7 @@ export function CompactLyrics({ media, lyrics }) {
  * along with the song (the line being sung is bright, the rest fade back).
  * Click a line to jump there.
  */
-export function LyricsPanel({ media, lyrics, onHold, onClassic, onScript, look = "nortch" }) {
+export function LyricsPanel({ media, lyrics, onHold, onClassic, onScript, onFloat, floating = false, look = "nortch" }) {
   return (
     <div className="flex h-full flex-col px-5 pt-4 text-white">
       <div className="flex items-center gap-3">
@@ -103,6 +103,17 @@ export function LyricsPanel({ media, lyrics, onHold, onClassic, onScript, look =
           </motion.button>
           <SkipButton dir={1} onClick={media.next} label="Next" small />
           {lyrics.modes?.length > 1 && onScript && <ScriptButton lyrics={lyrics} onScript={onScript} />}
+          {onFloat && (
+            <motion.button
+              onClick={onFloat}
+              whileHover={{ scale: 1.08 }}
+              whileTap={{ scale: 0.9 }}
+              title={floating ? "Close floating lyrics" : "Floating lyrics: keep the words on top of every app"}
+              className={`ml-1 grid h-8 w-8 place-items-center rounded-full ${floating ? "bg-white text-black/80" : "bg-white/20 text-white"}`}
+            >
+              <PictureInPicture2 size={15} strokeWidth={2.3} />
+            </motion.button>
+          )}
           <motion.button
             onClick={onClassic}
             whileHover={{ scale: 1.08 }}
