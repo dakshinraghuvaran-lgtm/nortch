@@ -1,6 +1,6 @@
 [package]
 name = "nortch"
-version = "2.2.0"
+version = "2.2.1"
 description = "Divine glass Dynamic Island + macOS-style Dock for Windows"
 edition = "2021"
 default-run = "nortch"

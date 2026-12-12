@@ -664,6 +664,16 @@ fn open_log_folder() {
     let _ = launcher::open(&log::dir().display().to_string(), None);
 }
 
+/// Opens nortch.log in Notepad (what went wrong, to send for a fix).
+#[tauri::command(async)]
+fn open_log_file() {
+    let path = log::dir().join("nortch.log");
+    #[cfg(windows)]
+    let _ = launcher::open("notepad.exe", Some(&format!("\"{}\"", path.display())));
+    #[cfg(not(windows))]
+    let _ = launcher::open(&path.display().to_string(), None);
+}
+
 #[tauri::command]
 fn open_config_file(state: State<'_, ConfigState>) {
     let path = state.path.clone();
@@ -1153,18 +1163,26 @@ pub fn run() {
             set_autostart,
             open_config_file,
             open_log_folder,
+            open_log_file,
             quit_app,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
             // Only the instance that actually starts gets here (a second launch is handed to
             // the running one by the single-instance plugin before this).
-            let failed_before = log::begin_start();
-            SAFE_MODE.store(failed_before, Ordering::Relaxed);
+            let missed = log::begin_start();
+            let failed_before = missed >= 1;
+            // Safe mode only after two unfinished starts in a row: one alone is usually the
+            // installer closing Nortch during an update, or a double launch.
+            SAFE_MODE.store(missed >= 2, Ordering::Relaxed);
             log::line(format!(
                 "start: Nortch {}{}",
                 env!("CARGO_PKG_VERSION"),
-                if failed_before { " (SAFE MODE: the last start didn't finish)" } else { "" }
+                match missed {
+                    0 => String::new(),
+                    1 => " (the last start didn't finish; starting normally)".into(),
+                    n => format!(" (SAFE MODE: the last {n} starts didn't finish)"),
+                }
             ));
             app.manage(ConfigState::load(&handle));
             let cfg = handle.state::<ConfigState>().get();
@@ -1294,6 +1312,7 @@ pub fn run() {
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 restore_system(app);
+                log::clean_exit();
             }
         });
 }

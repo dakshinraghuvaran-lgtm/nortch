@@ -508,7 +508,7 @@ pub fn end_stuck_instances() {
     }
 }
 
-/// Started less than 15 seconds ago?
+/// Started less than 45 seconds ago? (A first start after an update can be slow.)
 fn is_young(pid: u32) -> bool {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
@@ -525,7 +525,7 @@ fn is_young(pid: u32) -> bool {
         CloseHandle(h);
         let mut now = z;
         GetSystemTimeAsFileTime(&mut now);
-        ok && ft(now).saturating_sub(ft(created)) < 15 * 10_000_000
+        ok && ft(now).saturating_sub(ft(created)) < 45 * 10_000_000
     }
 }
 

@@ -134,11 +134,22 @@ fn marker() -> PathBuf {
     dir().join("starting.flag")
 }
 
-/// True if the previous start never finished. Marks this start as in progress.
-pub fn begin_start() -> bool {
-    let failed_before = marker().exists();
-    let _ = std::fs::write(marker(), b"1");
-    failed_before
+/// How many starts in a row never finished (0 = the last one went fine). Marks this
+/// start as in progress. A start counts as finished after 20 s, or when Nortch is
+/// quit normally (see `clean_exit`); being closed by the installer during an update
+/// or a double launch is a single miss, so safe mode needs two in a row.
+pub fn begin_start() -> u32 {
+    let before = std::fs::read_to_string(marker())
+        .ok()
+        .map(|s| s.trim().parse::<u32>().unwrap_or(1))
+        .unwrap_or(0);
+    let _ = std::fs::write(marker(), (before + 1).to_string());
+    before
+}
+
+/// Nortch is closing normally: that start wasn't a failed one.
+pub fn clean_exit() {
+    let _ = std::fs::remove_file(marker());
 }
 
 /// This start went fine: clear the marker after Nortch has run for a while.

@@ -100,7 +100,7 @@ export default function Settings({ theme }) {
             <span className="relative font-medium">{label}</span>
           </button>
         ))}
-        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 2.2.0</div>
+        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 2.2.1</div>
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
@@ -150,12 +150,14 @@ function GeneralPage({ cfg, update }) {
       {safe && (
         <div className="mb-6 rounded-xl bg-[#fff4d6] p-4 text-[13px] leading-relaxed text-[#6b4e00] ring-1 ring-[#f0c040]/60 dark:bg-[#3a2f10] dark:text-[#ffd66b]">
           <div className="mb-1 font-semibold">Nortch is in safe mode</div>
-          The last time Nortch started, it didn't finish starting. So for now the Dock stays on top, and widgets, the
-          minimize effect and taskbar hiding are paused. What went wrong is in <b>nortch.log</b>.
-          <div className="mt-3 flex gap-2">
+          Nortch didn't finish starting twice in a row, so for now the Dock stays on top, and widgets, the minimize
+          effect and taskbar hiding are paused. Press <b>Restart Nortch normally</b> to try again. If it keeps
+          happening, open <b>nortch.log</b> and send it — it says exactly what went wrong.
+          <div className="mt-3 flex flex-wrap gap-2">
             <Button tone="primary" onClick={() => invoke("restart_app")}>
               Restart Nortch normally
             </Button>
+            <Button onClick={() => invoke("open_log_file")}>Open nortch.log</Button>
             <Button onClick={() => invoke("open_config_file")}>Open config file</Button>
           </div>
         </div>
@@ -226,6 +228,7 @@ function GeneralPage({ cfg, update }) {
 
       <div className="mt-6 flex gap-2">
         <Button onClick={() => invoke("open_config_file")}>Open config file</Button>
+        <Button onClick={() => invoke("open_log_file")}>Open nortch.log</Button>
         <Button onClick={() => invoke("open_log_folder")}>Open log folder</Button>
         <Button onClick={() => invoke("quit_app")} tone="danger">
           Quit Nortch
