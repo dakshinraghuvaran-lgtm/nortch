@@ -30,6 +30,7 @@ mod netclock;
 mod placement;
 mod shelf;
 mod system;
+mod widget_media;
 #[cfg(windows)]
 mod win;
 
@@ -431,17 +432,50 @@ async fn show_settings(app: AppHandle, page: Option<String>) {
 
 #[tauri::command]
 fn get_autostart(app: AppHandle) -> bool {
-    app.autolaunch().is_enabled().unwrap_or(false)
+    app.autolaunch().is_enabled().unwrap_or(false) && !startup_blocked()
 }
 
 #[tauri::command]
 fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
     let al = app.autolaunch();
     let r = if enabled { al.enable() } else { al.disable() };
+    app.state::<ConfigState>().update(|c| c.start_with_windows = enabled);
     if let Some(items) = app.try_state::<TrayItems>() {
-        let _ = items.autostart.set_checked(al.is_enabled().unwrap_or(false));
+        let _ = items.autostart.set_checked(enabled && al.is_enabled().unwrap_or(false));
     }
+    for label in ALL_PAGES {
+        let _ = app.emit_to(label, "nortch://config", ());
+    }
+    log::line(format!("startup: Start with Windows {}", if enabled { "on" } else { "off" }));
     r.map_err(|e| e.to_string())
+}
+
+/// Windows keeps its own on/off for each startup app (Settings → Apps → Startup,
+/// Task Manager → Startup apps) next to the Run entry. Registering Nortch sets it to "on".
+#[cfg(windows)]
+fn startup_blocked() -> bool {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY};
+    const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+    let mut buf = [0u8; 12];
+    let mut len = buf.len() as u32;
+    let ok = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            win::wide(KEY).as_ptr(),
+            win::wide("Nortch").as_ptr(),
+            RRF_RT_REG_BINARY,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut len,
+        )
+    } == 0;
+    // First byte: 2 or 6 = on, 3 or 7 = off.
+    ok && len > 0 && buf[0] & 1 == 1
+}
+
+#[cfg(not(windows))]
+fn startup_blocked() -> bool {
+    false
 }
 
 /// Opens %APPDATA%\com.nortch.app (config.json, nortch.log) in File Explorer.
@@ -729,7 +763,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let dock = CheckMenuItem::with_id(app, "dock", "Show Dock", true, cfg.show_dock, None::<&str>)?;
     let widgets = CheckMenuItem::with_id(app, "widgets", "Show Widgets", true, cfg.widgets.enabled, None::<&str>)?;
     let library = MenuItem::with_id(app, "library", "App Library", true, None::<&str>)?;
-    let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
+    let autostart_on = app.state::<ConfigState>().get().start_with_windows;
     let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, autostart_on, None::<&str>)?;
     let mut themes = Vec::new();
     for (t, label) in [("system", "Match Windows"), ("light", "Light"), ("dark", "Dark")] {
@@ -872,6 +906,10 @@ pub fn run() {
             hit_test::set_hit_rects,
             genie::set_dock_targets,
             system::system_stats,
+            system::drives,
+            system::net_bytes,
+            widget_media::pick_widget_media,
+            widget_media::remove_widget_media,
             shelf::shelf_list,
             shelf::shelf_add,
             shelf::shelf_remove,
@@ -914,6 +952,10 @@ pub fn run() {
             app.manage(ConfigState::load(&handle));
             let cfg = handle.state::<ConfigState>().get();
             log::line("setup: config loaded");
+            {
+                let cfg = cfg.clone();
+                std::thread::spawn(move || widget_media::prune(&cfg));
+            }
             if failed_before {
                 // A feature switched on just before the failed start is the likely cause: switch it off.
                 if let Some(lab) = cfg.labs_pending.clone() {
@@ -937,16 +979,31 @@ pub fn run() {
             }
             log::line("setup: island created");
 
-            // Re-register "Start with Windows" so it carries --autostart (older builds didn't),
-            // and switch it on once, so Nortch runs whenever the PC starts (it can be
-            // switched off in Settings or the tray).
+            // "Start with Windows" is a saved setting (on unless switched off in Settings or the
+            // tray), written again at every start: installing an update removes Windows' entry,
+            // and the path must point at this copy of nortch.exe.
             let al = handle.autolaunch();
-            if !cfg.system.autostart_set {
-                let _ = al.enable();
-                handle.state::<ConfigState>().update(|c| c.system.autostart_set = true);
-                log::line("startup: Start with Windows switched on");
+            if cfg.start_with_windows && cfg.system.startup_unblocked && startup_blocked() {
+                // Switched off in Windows' own Startup apps list since: that's the user's choice.
+                handle.state::<ConfigState>().update(|c| c.start_with_windows = false);
+                log::line("startup: switched off in Windows' Startup apps; leaving it off");
+            } else if cfg.start_with_windows {
+                // (This also clears an older "off" in that list, once.)
+                match al.enable() {
+                    Ok(()) => log::line("startup: Start with Windows is on"),
+                    Err(e) => log::line(format!("startup: couldn't register Start with Windows: {e}")),
+                }
+                if !cfg.system.startup_unblocked {
+                    handle.state::<ConfigState>().update(|c| {
+                        c.system.startup_unblocked = true;
+                        c.system.autostart_set = true;
+                    });
+                }
             } else if al.is_enabled().unwrap_or(false) {
-                let _ = al.enable();
+                let _ = al.disable();
+            }
+            if std::env::args().any(|a| a == AUTOSTART_ARG) {
+                log::line("startup: started by Windows at sign-in");
             }
 
             placement::place_all(&handle);

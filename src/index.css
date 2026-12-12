@@ -121,3 +121,40 @@ button {
 /* Animations always run: they are the point of the app (Windows' "Animation
    effects" setting would otherwise switch them off in the WebView). */
 
+
+/* Karaoke fill for the line being sung: --p goes 0% → 100% as the line plays.
+   On an inline element the gradient flows across wrapped lines, first to last. */
+@property --p {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+.lyric-fill {
+  background-image: linear-gradient(90deg, #fff calc(var(--p) - 3%), rgb(255 255 255 / 0.42) calc(var(--p) + 3%));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-box-decoration-break: slice;
+  box-decoration-break: slice;
+  transition: --p 0.3s linear;
+}
+
+/* Echo look: the line being sung glows a little. */
+.lyric-glow {
+  text-shadow: 0 0 18px rgb(255 255 255 / 0.28);
+}
+
+/* Echo look: the wavy progress line. */
+.wavy-fill {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='8' viewBox='0 0 16 8'%3E%3Cpath d='M0 4 Q4 1 8 4 T16 4' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E")
+    repeat-x left center / 16px 8px;
+  animation: wavy-move 0.9s linear infinite;
+}
+.wavy-fill.wavy-still {
+  animation-play-state: paused;
+}
+@keyframes wavy-move {
+  to {
+    background-position-x: 16px;
+  }
+}

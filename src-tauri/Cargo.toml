@@ -1,6 +1,6 @@
 [package]
 name = "nortch"
-version = "1.8.0"
+version = "1.9.0"
 description = "Divine glass Dynamic Island + macOS-style Dock for Windows"
 edition = "2021"
 default-run = "nortch"
@@ -44,6 +44,8 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_Diagnostics_Debug",
   "Win32_System_Kernel",
   "Win32_System_Shutdown",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
 ] }
 # WinRT media session (Now Playing) and shell icon extraction.
 windows = { version = "0.62", features = [

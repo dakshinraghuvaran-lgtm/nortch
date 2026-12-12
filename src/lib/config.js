@@ -4,9 +4,10 @@ import { invoke, listenHere } from "./tauri";
 // Mirrors `Config::default()` in src-tauri/src/config.rs. The real values live in
 // %APPDATA%\com.nortch.app\config.json (tray → "Edit dock apps…").
 export const DEFAULT_CONFIG = {
-  configVersion: 9,
+  configVersion: 10,
   theme: "system",
   showIsland: true,
+  startWithWindows: true,
   showDock: false,
   wallpaper: null,
   wallpaperFit: null,
@@ -20,6 +21,8 @@ export const DEFAULT_CONFIG = {
     lyrics: true,
     liveLyrics: true,
     clipboard: true,
+    lyricsScript: "latin",
+    lyricsLook: "nortch",
   },
   dock: {
     iconSize: 50,

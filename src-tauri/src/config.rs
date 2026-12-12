@@ -19,6 +19,8 @@ pub struct Config {
     /// "system" (follow Windows' app mode), "light" or "dark".
     pub theme: String,
     pub show_island: bool,
+    /// Open Nortch (island, widgets, everything) when you sign in to Windows.
+    pub start_with_windows: bool,
     /// Time zone the clocks show (IANA name), e.g. "Asia/Kolkata".
     pub time_zone: String,
     pub show_dock: bool,
@@ -78,6 +80,8 @@ pub struct SystemState {
     pub taskbar_was_autohide: Option<bool>,
     /// "Start with Windows" has been switched on once (after that it's the user's choice).
     pub autostart_set: bool,
+    /// Windows' own "startup apps" switch for Nortch has been cleared once (v1.9).
+    pub startup_unblocked: bool,
     /// The Windows taskbar has been brought back once for the island-first layout (v8).
     pub taskbar_restored: bool,
 }
@@ -142,6 +146,10 @@ pub struct IslandConfig {
     pub live_lyrics: bool,
     /// Keep the last 20 copied texts on the Shelf.
     pub clipboard: bool,
+    /// Lyrics letters: "latin" (English letters / Tanglish, like Spotify) or "native".
+    pub lyrics_script: String,
+    /// Lyrics view: "nortch" (default) or "echo" (big words over moving album colours).
+    pub lyrics_look: String,
 }
 
 fn default_panels() -> Vec<String> {
@@ -224,6 +232,8 @@ impl Default for IslandConfig {
             lyrics: true,
             live_lyrics: true,
             clipboard: true,
+            lyrics_script: "latin".into(),
+            lyrics_look: "nortch".into(),
         }
     }
 }
@@ -313,7 +323,7 @@ fn app_library() -> DockApp {
     app("library", "App Library", "nortch:library", None, "library")
 }
 
-const CONFIG_VERSION: u32 = 9;
+const CONFIG_VERSION: u32 = 10;
 
 impl Config {
     /// One-time updates to an existing config.json when the defaults change.
@@ -396,6 +406,14 @@ impl Config {
             self.island.live_lyrics = true;
             self.island.clipboard = true;
         }
+        if self.config_version < 10 {
+            // v10: starting with Windows is a saved setting, re-applied at every start
+            // (updating Nortch used to remove it). Lyrics in English letters by default.
+            self.start_with_windows = true;
+            if self.island.lyrics_script.is_empty() {
+                self.island.lyrics_script = "latin".into();
+            }
+        }
         if self.config_version < 5 {
             // v5: the dock stays full size (shrinking to a pill is an option in Settings).
             self.dock.shrink = false;
@@ -410,6 +428,7 @@ impl Default for Config {
         Self {
             config_version: CONFIG_VERSION,
             show_island: true,
+            start_with_windows: true,
             time_zone: "Asia/Kolkata".into(),
             show_dock: false,
             theme: "system".into(),

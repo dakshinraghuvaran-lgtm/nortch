@@ -13,6 +13,7 @@ import {
   Monitor,
   Moon,
   PanelBottom,
+  Play,
   Plus,
   Search,
   SeparatorVertical,
@@ -20,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import DockIcon, { FolderTile } from "./DockIcon";
-import { WIDGET_KINDS, WidgetFace, sizeOf } from "./Widgets";
+import { WIDGET_KINDS, WidgetFace, sizeName, sizeOf, widgetMedia } from "./Widgets";
 import { DEFAULT_CONFIG, useConfig } from "../lib/config";
 import { assetUrl, invoke, isTauri, listenHere } from "../lib/tauri";
 
@@ -96,7 +97,7 @@ export default function Settings({ theme }) {
             <span className="relative font-medium">{label}</span>
           </button>
         ))}
-        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.8.0</div>
+        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.9.0</div>
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
@@ -201,11 +202,12 @@ function GeneralPage({ cfg, update }) {
       </Group>
 
       <Group label="Startup">
-        <Row label="Start with Windows" hint="Open Nortch when you sign in (quietly, without this window)">
+        <Row label="Start with Windows" hint="Island, dock and widgets open by themselves when you sign in">
           <Toggle
             on={autostart}
             onChange={(v) => {
               setAutostart(v);
+              update((c) => (c.startWithWindows = v));
               invoke("set_autostart", { enabled: v });
             }}
           />
@@ -406,6 +408,25 @@ function IslandPage({ cfg, update }) {
         <Row label="Live lyrics in the small island" hint="While a song plays, the pill shows the line being sung">
           <Toggle on={isl.liveLyrics !== false} onChange={(v) => update((c) => (c.island.liveLyrics = v))} />
         </Row>
+        <Row
+          label="Letters"
+          hint="English letters shows Tamil songs in Tanglish (and Hindi, Telugu… in English letters), like Spotify. Also the A / அ button in the open island."
+        >
+          <select
+            value={isl.lyricsScript === "native" ? "native" : "latin"}
+            onChange={(e) => update((c) => (c.island.lyricsScript = e.target.value))}
+            className="h-7 w-48 rounded-md bg-black/[0.05] px-1.5 outline-none dark:bg-white/[0.08]"
+          >
+            <option value="latin">English letters (Tanglish)</option>
+            <option value="native">Song's own script (தமிழ்)</option>
+          </select>
+        </Row>
+        <Row
+          label="Echo look"
+          hint="Big bold lyrics over the album art's colours, slowly flowing, with a wavy progress line. Off keeps the look you have now."
+        >
+          <Toggle on={isl.lyricsLook === "echo"} onChange={(v) => update((c) => (c.island.lyricsLook = v ? "echo" : "nortch"))} />
+        </Row>
       </Group>
       <Group label="Clipboard">
         <Row label="Clipboard history" hint="Keep the last 20 texts you copy on the Shelf. Click one to paste it, × to remove. Passwords from password managers are skipped.">
@@ -438,7 +459,7 @@ function WidgetsPage({ cfg, update }) {
       // Next free spot on a 186 px grid, top-left first.
       const taken = (x, y) =>
         c.widgets.items.some((i) => {
-          const [iw, ih] = sizeOf(i.kind);
+          const [iw, ih] = sizeOf(i.kind, i);
           return x < i.x + iw + 8 && x + nw + 8 > i.x && y < i.y + ih + 8 && y + nh + 8 > i.y;
         });
       let spot = { x: 28, y: 28 };
@@ -456,6 +477,14 @@ function WidgetsPage({ cfg, update }) {
   const remove = (id) => update((c) => (c.widgets.items = c.widgets.items.filter((i) => i.id !== id)));
   const setOpt = (id, key, value) =>
     update((c) => (c.widgets.items = c.widgets.items.map((i) => (i.id === id ? { ...i, opts: { ...(i.opts ?? {}), [key]: value } } : i))));
+  // Photos and videos: change the list as it is now (a pick can take a while).
+  const editMedia = (id, change) =>
+    update(
+      (c) =>
+        (c.widgets.items = c.widgets.items.map((i) =>
+          i.id === id ? { ...i, opts: { ...(i.opts ?? {}), media: change(Array.isArray(i.opts?.media) ? i.opts.media : []) } } : i
+        ))
+    );
 
   return (
     <>
@@ -476,7 +505,10 @@ function WidgetsPage({ cfg, update }) {
               <div className="flex min-h-[48px] items-center gap-3 px-4 py-2">
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{kind.name}</div>
-                  <div className="text-[11.5px] text-black/45 dark:text-white/45">{kind.size[0].toUpperCase() + kind.size.slice(1)}</div>
+                  <div className="text-[11.5px] text-black/45 dark:text-white/45">
+                    {sizeName(item.kind, item)}
+                    {Array.isArray(item.opts?.media) && item.opts.media.length > 0 ? ` · ${item.opts.media.length} photos & videos` : ""}
+                  </div>
                 </div>
                 {opts.length > 0 && (
                   <Button small onClick={() => setEditing(editing === item.id ? null : item.id)}>
@@ -491,6 +523,20 @@ function WidgetsPage({ cfg, update }) {
                 <div className="space-y-2 bg-black/[0.02] px-4 py-3 dark:bg-white/[0.03]">
                   {opts.map(([key, [label, type, def]]) => {
                     const value = item.opts?.[key] ?? def;
+                    if (type === "media")
+                      return (
+                        <MediaPicker
+                          key={key}
+                          label={label}
+                          item={item}
+                          onAdd={(names) => editMedia(item.id, (l) => [...l, ...names])}
+                          onRemove={(file) => {
+                            if (file === "photo") return setOpt(item.id, "photo", "");
+                            if (isTauri && !file.startsWith("data:")) invoke("remove_widget_media", { id: item.id, file });
+                            editMedia(item.id, (l) => l.filter((f) => f !== file));
+                          }}
+                        />
+                      );
                     return (
                       <div key={key} className="flex items-center justify-between gap-4">
                         <span className="text-[12.5px]">{label}</span>
@@ -614,6 +660,77 @@ async function shrinkImage(file) {
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** Photos and videos of a Photo widget: thumbnails (× removes) and "Add photos or videos…". */
+function MediaPicker({ label, item, onAdd, onRemove }) {
+  const input = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const files = Array.isArray(item.opts?.media) ? item.opts.media : [];
+  const shown = widgetMedia(item, item.opts ?? {});
+  const keys = files.length ? files : item.opts?.photo ? ["photo"] : [];
+  const add = async () => {
+    if (!isTauri) return input.current?.click();
+    setBusy(true);
+    try {
+      const names = await invoke("pick_widget_media", { id: item.id, have: files.length }, []);
+      if (names?.length) onAdd(names);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2 pb-1">
+      <div className="flex items-center justify-between gap-4">
+        <span className="text-[12.5px]">{label}</span>
+        <Button small tone="primary" onClick={add}>
+          {busy ? "Adding…" : <><Plus size={12} /> Add photos or videos…</>}
+        </Button>
+        <input
+          ref={input}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={async (e) => {
+            const picked = [...(e.target.files ?? [])];
+            e.target.value = "";
+            const urls = await Promise.all(picked.map((f) => shrinkImage(f)));
+            if (urls.length) onAdd(urls);
+          }}
+        />
+      </div>
+      {shown.length > 0 ? (
+        <div className="grid grid-cols-6 gap-1.5">
+          {shown.map((m, i) => (
+            <div key={m.key + i} className="group relative aspect-square overflow-hidden rounded-lg bg-black/10 dark:bg-white/10">
+              {m.video ? (
+                <video src={`${m.src}#t=0.5`} muted preload="metadata" className="h-full w-full object-cover" />
+              ) : (
+                <img src={m.src} alt="" loading="lazy" draggable={false} className="h-full w-full object-cover" />
+              )}
+              {m.video && (
+                <span className="absolute bottom-1 left-1 grid h-4 w-4 place-items-center rounded-full bg-black/55 text-white">
+                  <Play size={8} fill="currentColor" strokeWidth={0} className="ml-px" />
+                </span>
+              )}
+              <button
+                onClick={() => onRemove(keys[i])}
+                aria-label="Remove"
+                className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-black/60 text-white opacity-0 transition-opacity group-hover:opacity-100"
+              >
+                <X size={11} />
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="rounded-lg bg-black/[0.03] px-3 py-2.5 text-[11.5px] text-black/50 dark:bg-white/[0.05] dark:text-white/50">
+          Shows your wallpaper until you add photos or videos. Pick as many as you like: they play one after another.
+        </div>
+      )}
+    </div>
+  );
 }
 
 function PhotoPicker({ hasPhoto, onPick, onClear }) {

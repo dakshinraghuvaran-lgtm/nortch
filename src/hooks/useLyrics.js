@@ -1,17 +1,24 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { invoke, isTauri, listenHere } from "../lib/tauri";
+import { hasIndic, toLatin } from "../lib/translit";
 
 /*
  * Lyrics for the song that's playing, from Rust's lyrics.rs (LRCLIB).
- * They come in the song's own language and script (Tamil, Hindi, English, Spanish…).
+ *
+ * The library can hold several versions of a song: Tamil script and Tanglish,
+ * synced or not. `script` chooses which to show:
+ *   "latin"  English letters, like Spotify (Tanglish for Tamil songs). If only the
+ *            Tamil/Hindi/Telugu… script version exists, it's converted in the app.
+ *   "native" the song's own script when the library has it.
  *
  * Returns null when there's nothing to show, else
- * { status: "loading" | "synced" | "plain" | "instrumental" | "none" | "off",
- *   lines: [{ t, text }], plain, index, line, next }
- * where `index` is the line being sung at `media.positionMs` (-1 before the first).
+ * { status, synced, lines: [{ t, text }], plain, index, line, next, progress, gap,
+ *   intro, canSwitch, script }
+ * `index` is the line being sung at `media.positionMs` (-1 before the first),
+ * `progress` (0–1) how far through it the song is, for the karaoke fill.
  */
-export function useLyrics(media, enabled = true) {
-  const [data, setData] = useState(isTauri ? null : DEMO_LYRICS);
+export function useLyrics(media, enabled = true, script = "latin") {
+  const [data, setData] = useState(isTauri ? null : DEMO_DATA);
 
   useEffect(() => {
     if (!isTauri) return;
@@ -19,35 +26,81 @@ export function useLyrics(media, enabled = true) {
     return listenHere("lyrics://update", (v) => setData(v ?? null));
   }, []);
 
-  if (!media || !enabled || !data) return null;
-  const key = `${media.title ?? ""}\u0001${media.artist ?? ""}`;
-  if (isTauri && data.key !== key) return null;
-  const demo = !isTauri ? DEMO_LYRICS_FOR(media) : null;
-  const l = demo ?? data;
+  const key = `${media?.title ?? ""}\u0001${media?.artist ?? ""}`;
+  const current = !data ? null : isTauri ? (data.key === key ? data : null) : demoFor(media);
+  const variants = current?.variants ?? [];
 
-  const lines = l.lines ?? [];
-  let index = -1;
-  if (l.status === "synced" && lines.length) {
-    // A little ahead, so the line appears as it starts being sung, not after.
-    const pos = media.positionMs + 250;
-    let lo = 0;
-    let hi = lines.length - 1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (lines[mid].t <= pos) {
-        index = mid;
-        lo = mid + 1;
-      } else hi = mid - 1;
-    }
+  // Which version to show, in order of preference.
+  const order =
+    script === "native"
+      ? [["native", true], ["latin", true], ["native", false], ["latin", false]]
+      : [["latin", true], ["native", true], ["latin", false], ["native", false]];
+  let chosen = null;
+  for (const [s, synced] of order) {
+    chosen = variants.find((v) => v.script === s && v.synced === synced);
+    if (chosen) break;
   }
+  const convert = script !== "native" && chosen?.script === "native";
+
+  const shown = useMemo(() => {
+    if (!chosen) return null;
+    if (!convert) return chosen;
+    return {
+      ...chosen,
+      script: "latin",
+      lines: chosen.lines.map((l) => ({ t: l.t, text: toLatin(l.text) })),
+      plain: chosen.plain.split("\n").map(toLatin).join("\n"),
+    };
+  }, [chosen, convert]);
+
+  if (!media || !enabled || !current || !shown) return null;
+
+  const canSwitch =
+    variants.some((v) => v.script === "native") &&
+    variants.some((v) => hasIndic(v.synced ? v.lines.map((l) => l.text).join(" ") : v.plain));
+
+  const lines = shown.synced ? shown.lines : [];
+  const pos = media.positionMs + 250; // a little ahead, so a line shows as it starts being sung
+  let index = -1;
+  let lo = 0;
+  let hi = lines.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lines[mid].t <= pos) {
+      index = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+
+  // How far through the line the song is: the fill takes about as long as the line is
+  // sung (lines rarely have word timings, so it's an estimate).
+  let progress = 0;
+  const cur = lines[index];
+  const nxt = lines[index + 1];
+  if (cur) {
+    const span = nxt ? nxt.t - cur.t : 5000;
+    const fill = Math.max(800, Math.min(span * 0.9, 900 + 95 * cur.text.length));
+    progress = Math.min(1, Math.max(0, (pos - cur.t) / fill));
+  }
+  const intro = shown.synced && index === -1 && lines.length > 0;
+  // Waiting for the next line (intro, or an instrumental gap): the three dots fill up.
+  let gap = null;
+  if (intro && lines[0].t > 2500) gap = { progress: Math.min(1, pos / lines[0].t) };
+  else if (cur && !cur.text && nxt) gap = { progress: Math.min(1, (pos - cur.t) / (nxt.t - cur.t)) };
+
   return {
-    status: l.status,
+    status: current.status,
+    synced: shown.synced && lines.length > 0,
     lines,
-    plain: l.plain ?? "",
+    plain: shown.synced ? "" : shown.plain,
     index,
-    line: index >= 0 ? lines[index].text : "",
-    next: lines[index + 1]?.text ?? "",
-    synced: l.status === "synced" && lines.length > 0,
+    line: cur?.text ?? "",
+    next: nxt?.text ?? "",
+    progress,
+    gap,
+    intro,
+    canSwitch,
+    script: shown.script,
   };
 }
 
@@ -61,23 +114,25 @@ const DEMO_SETS = {
     [62, "நிலவே நீ எங்கே, இரவே நீ சொல்லு"],
     [66, "Bajo las estrellas, bailamos sin parar"],
     [70, ""],
-    [72, "Every street a river, every sign a flame"],
-    [76, "We're running through the neon, never the same"],
-    [81, "Midnight city, take me home"],
-    [86, "மின்னும் விளக்குகள், என் மனம் பாடுதே"],
-    [91, "Midnight city, I'm not alone"],
-    [96, "Hold on, hold on to the night"],
-    [101, "Till the morning paints the sky"],
-    [106, "Midnight city lights"],
+    [75, "Every street a river, every sign a flame"],
+    [79, "உன்னோடு வாழ்ந்தால் போதும் என் காதலே"],
+    [84, "Midnight city, take me home"],
+    [89, "மின்னும் விளக்குகள், என் மனம் பாடுதே"],
+    [94, "Midnight city, I'm not alone"],
+    [99, "Hold on, hold on to the night"],
+    [104, "Till the morning paints the sky"],
+    [109, "Midnight city lights"],
   ]),
 };
 
-const DEMO_LYRICS = { key: "", status: "synced", lines: DEMO_SETS["Midnight City Lights"], plain: "" };
+const DEMO_DATA = { key: "", status: "found", variants: [] };
 
-function DEMO_LYRICS_FOR(media) {
-  const lines = DEMO_SETS[media.title];
-  if (lines) return { status: "synced", lines, plain: "" };
-  // Other demo songs: evenly spaced placeholder lines.
-  const words = ["Golden hour on the water", "சூரியன் மெல்ல மறையுதே", "Todo brilla como oro", "Hold the light a little longer", "Golden hour, golden hour"];
-  return { status: "synced", lines: words.map((text, i) => ({ t: (i * 6 + 2) * 1000, text })), plain: "" };
+function demoFor(media) {
+  if (!media) return null;
+  const lines =
+    DEMO_SETS[media.title] ??
+    ["Golden hour on the water", "சூரியன் மெல்ல மறையுதே", "Todo brilla como oro", "Hold the light a little longer", "Golden hour, golden hour"].map(
+      (text, i) => ({ t: (i * 6 + 4) * 1000, text })
+    );
+  return { status: "found", variants: [{ script: "native", synced: true, lines, plain: "" }] };
 }

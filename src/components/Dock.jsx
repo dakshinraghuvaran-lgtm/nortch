@@ -330,9 +330,13 @@ export default function Dock({ config }) {
     }
   }, [hovered, open, kick]);
 
+  // Where the pointer is along the dock at rest (kept after it leaves, while the
+  // icons shrink back, so the dock glides home instead of jumping).
+  const anchorX = useRef(null);
   const onMouseMove = (e) => {
     if (!open) return;
     mouseX.current = e.clientX - (window.innerWidth / 2 - layout.width / 2);
+    anchorX.current = mouseX.current;
     kick();
   };
   const onMouseLeave = () => {
@@ -427,6 +431,35 @@ export default function Dock({ config }) {
   const contentWidth = sized.reduce((s, x) => s + x.w + gap * z * x.p, 0) - gap * z;
   const padZ = pad * z;
 
+  // Like the Mac: the icon under the pointer stays under the pointer while its
+  // neighbours grow, so the dock grows more on the side with more icons (instead of
+  // staying centred and sliding the icons away from the pointer).
+  let shift = 0;
+  const m = anchorX.current;
+  if (open && m !== null && maxScale > 1) {
+    let s0 = 0; // at rest
+    let s1 = 0; // magnified
+    let mapped = null;
+    for (let i = 0; i < items.length; i++) {
+      const w0 = items[i].kind === "separator" ? SEP_WIDTH : base;
+      const slot0 = w0 + (i < items.length - 1 ? gap : 0);
+      const slot1 = sized[i].w + (i < items.length - 1 ? gap * z * (sized[i + 1]?.p ?? 1) : 0);
+      if (m < s0 + slot0 || i === items.length - 1) {
+        mapped = m < 0 ? m : m > s0 + slot0 ? s1 + slot1 + (m - s0 - slot0) : s1 + ((m - s0) / slot0) * slot1;
+        break;
+      }
+      s0 += slot0;
+      s1 += slot1;
+    }
+    if (mapped !== null) {
+      shift = (contentWidth - layout.width) / 2 + m - mapped;
+      // Never past the edge of the window.
+      const half = (contentWidth + padZ * 2) / 2;
+      const room = Math.max(0, window.innerWidth / 2 - half - 2);
+      shift = Math.max(-room, Math.min(room, shift));
+    }
+  }
+
   let focused = -1;
   if (open && mouseX.current !== null) {
     let best = Infinity;
@@ -452,6 +485,7 @@ export default function Dock({ config }) {
           width: Math.max(contentWidth, 0) + padZ * 2,
           height: base * z + padZ * 2,
           borderRadius: Math.round(base * z * 0.36 + padZ * 0.4),
+          left: shift,
           transform: hiddenAway ? `translateY(${base + pad * 2 + BOTTOM_GAP + 14}px)` : "translateY(0)",
           opacity: hiddenAway ? 0 : 1,
           transition: "transform 520ms cubic-bezier(0.32, 0.72, 0, 1), opacity 420ms ease",
@@ -490,10 +524,10 @@ export default function Dock({ config }) {
                 <AnimatePresence>
                   {focused === i && (
                     <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
+                      initial={{ opacity: 0, y: 5, scale: 0.94 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, transition: { duration: 0.08 } }}
-                      transition={{ duration: 0.12 }}
+                      transition={{ type: "spring", stiffness: 520, damping: 34, opacity: { duration: 0.12 } }}
                       className="pointer-events-none absolute left-1/2 -translate-x-1/2 whitespace-nowrap"
                       style={{ bottom: w + 10 }}
                     >

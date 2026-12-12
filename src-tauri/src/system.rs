@@ -29,9 +29,41 @@ pub fn system_stats() -> Stats {
     imp::stats()
 }
 
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Drive {
+    /// "C:"
+    pub letter: String,
+    /// Volume name, e.g. "Windows" ("" when it has none).
+    pub label: String,
+    pub free: u64,
+    pub total: u64,
+    pub removable: bool,
+}
+
+/// Fixed and removable drives with their free space (Storage widget).
+#[tauri::command]
+pub fn drives() -> Vec<Drive> {
+    imp::drives()
+}
+
+/// Bytes received and sent so far by the network adapters (Network widget; the page
+/// turns two readings into a speed).
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetBytes {
+    pub down: u64,
+    pub up: u64,
+}
+
+#[tauri::command]
+pub fn net_bytes() -> NetBytes {
+    imp::net_bytes()
+}
+
 #[cfg(windows)]
 mod imp {
-    use super::{Battery, Stats};
+    use super::{Battery, Drive, NetBytes, Stats};
     use std::sync::Mutex;
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
@@ -88,11 +120,87 @@ mod imp {
         }
         s
     }
+
+    pub fn drives() -> Vec<Drive> {
+        use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
+        const DRIVE_REMOVABLE: u32 = 2;
+        const DRIVE_FIXED: u32 = 3;
+        let mut out = Vec::new();
+        let mask = unsafe { GetLogicalDrives() };
+        for i in 0..26u32 {
+            if mask & (1 << i) == 0 {
+                continue;
+            }
+            let letter = format!("{}:", (b'A' + i as u8) as char);
+            let root = crate::win::wide(&format!("{letter}\\"));
+            let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
+            if kind != DRIVE_FIXED && kind != DRIVE_REMOVABLE {
+                continue;
+            }
+            let (mut avail, mut total, mut free) = (0u64, 0u64, 0u64);
+            // Fails for an empty card reader: skip it.
+            if unsafe { GetDiskFreeSpaceExW(root.as_ptr(), &mut avail, &mut total, &mut free) } == 0 || total == 0 {
+                continue;
+            }
+            let mut name = [0u16; 128];
+            let ok = unsafe {
+                GetVolumeInformationW(
+                    root.as_ptr(),
+                    name.as_mut_ptr(),
+                    name.len() as u32,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    0,
+                )
+            } != 0;
+            let label = if ok {
+                let n = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+                String::from_utf16_lossy(&name[..n])
+            } else {
+                String::new()
+            };
+            out.push(Drive { letter, label, free: avail, total, removable: kind == DRIVE_REMOVABLE });
+        }
+        out
+    }
+
+    pub fn net_bytes() -> NetBytes {
+        use windows_sys::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
+        let mut n = NetBytes::default();
+        unsafe {
+            let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+            if GetIfTable2(&mut table) != 0 || table.is_null() {
+                return n;
+            }
+            let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
+            for r in rows {
+                let flags = r.InterfaceAndOperStatusFlags._bitfield;
+                let hardware = flags & 1 != 0;
+                let filter = flags & 2 != 0;
+                // Up, a real adapter, not loopback (24) and not one of Windows' filter layers
+                // (they repeat the same traffic).
+                if r.OperStatus == 1 && hardware && !filter && r.Type != 24 {
+                    n.down += r.InOctets;
+                    n.up += r.OutOctets;
+                }
+            }
+            FreeMibTable(table as *const _);
+        }
+        n
+    }
 }
 
 #[cfg(not(windows))]
 mod imp {
     pub fn stats() -> super::Stats {
         super::Stats::default()
+    }
+    pub fn drives() -> Vec<super::Drive> {
+        Vec::new()
+    }
+    pub fn net_bytes() -> super::NetBytes {
+        super::NetBytes::default()
     }
 }

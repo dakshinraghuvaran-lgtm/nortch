@@ -23,22 +23,34 @@ pub struct Line {
     pub text: String,
 }
 
+/// One version of a song's lyrics. A song can have several in the library, e.g.
+/// Tamil script and Tanglish (English letters), synced or not.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Variant {
+    /// "latin" (English letters) or "native" (Tamil, Devanagari, …).
+    pub script: String,
+    pub synced: bool,
+    /// Time-synced lines (when `synced`).
+    pub lines: Vec<Line>,
+    /// Untimed lyrics (when not `synced`).
+    pub plain: String,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Lyrics {
     /// Which track these are for: "title\u{1}artist" (same as the page's trackKey).
     pub key: String,
-    /// "loading" | "synced" | "plain" | "instrumental" | "none" | "off"
+    /// "loading" | "found" | "instrumental" | "none" | "off"
     pub status: String,
-    /// Time-synced lines (status "synced").
-    pub lines: Vec<Line>,
-    /// Untimed lyrics (status "plain").
-    pub plain: String,
+    /// The best version of each kind (latin/native × synced/plain); the page picks one.
+    pub variants: Vec<Variant>,
 }
 
 impl Lyrics {
     fn status(key: &str, status: &str) -> Self {
-        Self { key: key.into(), status: status.into(), lines: Vec::new(), plain: String::new() }
+        Self { key: key.into(), status: status.into(), variants: Vec::new() }
     }
 }
 
@@ -138,26 +150,43 @@ fn find(title: &str, artist: &str, album: &str, duration_ms: f64) -> Lookup {
     push(format!("q={}", enc(&format!("{clean} {first}").trim().to_string())));
     let _ = album; // the album name often differs between services; matching on duration is safer
 
+    // Results from every search are pooled: the first search may only find the Tamil-script
+    // version, a broader one the Tanglish one (or the other way round).
     let mut any_answer = false;
+    let mut pool: Vec<serde_json::Value> = Vec::new();
+    let mut found: Option<Lyrics> = None;
     for q in queries {
         let url = format!("https://lrclib.net/api/search?{q}");
         let Some(body) = http_get(&url) else { continue };
         any_answer = true;
         let Ok(serde_json::Value::Array(results)) = serde_json::from_str::<serde_json::Value>(&body) else { continue };
-        if let Some(l) = best(&results, &clean, dur) {
-            return Lookup::Found(l);
+        for r in results {
+            let id = r.get("id").and_then(|v| v.as_i64());
+            if id.is_none() || !pool.iter().any(|p| p.get("id").and_then(|v| v.as_i64()) == id) {
+                pool.push(r);
+            }
+        }
+        found = best(&pool, &clean, dur);
+        // Synced lyrics in both scripts (or synced English letters for a song in a Latin-script
+        // language): nothing better to find.
+        let has = |script: &str| found.as_ref().is_some_and(|l| l.variants.iter().any(|v| v.synced && v.script == script));
+        if has("latin") && (has("native") || !found.as_ref().unwrap().variants.iter().any(|v| v.script == "native")) {
+            break;
         }
     }
-    if any_answer {
-        Lookup::NotFound
-    } else {
-        crate::log::line("lyrics: couldn't reach lrclib.net");
-        Lookup::Failed
+    match found {
+        Some(l) => Lookup::Found(l),
+        None if any_answer => Lookup::NotFound,
+        None => {
+            crate::log::line("lyrics: couldn't reach lrclib.net");
+            Lookup::Failed
+        }
     }
 }
 
-/// Picks the result whose length matches the song (so we don't show another song's
-/// words), preferring synced lyrics.
+/// Keeps results whose length matches the song (so we don't show another song's
+/// words), and returns the best of each kind: English letters or the song's own
+/// script, synced or not.
 fn best(results: &[serde_json::Value], clean: &str, dur: f64) -> Option<Lyrics> {
     let wanted = norm(clean);
     let mut scored: Vec<(f64, &serde_json::Value)> = results
@@ -173,29 +202,55 @@ fn best(results: &[serde_json::Value], clean: &str, dur: f64) -> Option<Lyrics> 
             if dur <= 1.0 && !title_ok {
                 return None; // no length to check against: insist on the title
             }
-            let synced = r.get("syncedLyrics").and_then(|v| v.as_str()).is_some_and(|s| !s.trim().is_empty());
-            let plain = r.get("plainLyrics").and_then(|v| v.as_str()).is_some_and(|s| !s.trim().is_empty());
-            let instrumental = r.get("instrumental").and_then(|v| v.as_bool()).unwrap_or(false);
-            if !synced && !plain && !instrumental {
-                return None;
-            }
-            let score = diff + if synced { 0.0 } else { 4.0 } + if title_ok { 0.0 } else { 3.0 };
-            Some((score, r))
+            Some((diff + if title_ok { 0.0 } else { 3.0 }, r))
         })
         .collect();
     scored.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let r = scored.first()?.1;
 
-    let synced = r.get("syncedLyrics").and_then(|v| v.as_str()).unwrap_or("");
-    let lines = parse_lrc(synced);
-    if !lines.is_empty() {
-        return Some(Lyrics { key: String::new(), status: "synced".into(), lines, plain: String::new() });
+    let mut variants: Vec<Variant> = Vec::new();
+    let mut instrumental = false;
+    for (_, r) in &scored {
+        let text = |k: &str| r.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        let synced = text("syncedLyrics");
+        let plain = text("plainLyrics");
+        let v = if let lines @ [_, ..] = parse_lrc(&synced).as_slice() {
+            let all: String = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
+            Variant { script: script_of(&all).into(), synced: true, lines: lines.to_vec(), plain: String::new() }
+        } else if !plain.is_empty() {
+            Variant { script: script_of(&plain).into(), synced: false, lines: Vec::new(), plain }
+        } else {
+            instrumental |= r.get("instrumental").and_then(|v| v.as_bool()).unwrap_or(false);
+            continue;
+        };
+        if !variants.iter().any(|x| x.script == v.script && x.synced == v.synced) {
+            variants.push(v);
+        }
     }
-    let plain = r.get("plainLyrics").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-    if !plain.is_empty() {
-        return Some(Lyrics { key: String::new(), status: "plain".into(), lines: Vec::new(), plain });
+    if !variants.is_empty() {
+        Some(Lyrics { key: String::new(), status: "found".into(), variants })
+    } else if instrumental {
+        Some(Lyrics::status("", "instrumental"))
+    } else {
+        None
     }
-    Some(Lyrics::status("", "instrumental"))
+}
+
+/// "latin" if the words are mostly in English letters (Tanglish, English, Spanish…),
+/// otherwise "native" (Tamil, Hindi, Japanese… script).
+pub fn script_of(text: &str) -> &'static str {
+    let (mut latin, mut other) = (0usize, 0usize);
+    for c in text.chars().filter(|c| c.is_alphabetic()) {
+        if c.is_ascii_alphabetic() || ('\u{C0}'..='\u{24F}').contains(&c) {
+            latin += 1;
+        } else {
+            other += 1;
+        }
+    }
+    if other * 10 > (latin + other) * 3 {
+        "native"
+    } else {
+        "latin"
+    }
 }
 
 /// "[01:02.34] words" (a line can carry several stamps: "[00:12.00][01:12.00] words").
@@ -365,6 +420,14 @@ mod tests {
         assert_eq!(clean_title("Despacito feat. Justin Bieber"), "Despacito");
         assert_eq!(first_artist("A. R. Rahman, Shreya Ghoshal"), "A. R. Rahman");
         assert_eq!(first_artist("Anirudh Ravichander"), "Anirudh Ravichander");
+    }
+
+    #[test]
+    fn tells_scripts_apart() {
+        assert_eq!(script_of("Nilave nee enge"), "latin");
+        assert_eq!(script_of("நிலவே நீ எங்கே"), "native");
+        assert_eq!(script_of("Hey baby உன்னோடு வாழ்ந்தால் போதும்"), "native");
+        assert_eq!(script_of("Bajo las estrellas, bailamos sin parar"), "latin");
     }
 
     #[test]

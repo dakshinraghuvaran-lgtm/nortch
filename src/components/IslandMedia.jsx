@@ -33,14 +33,27 @@ export function CompactLyrics({ media, lyrics }) {
             exit={{ y: -16, opacity: 0, filter: "blur(4px)" }}
             transition={{ type: "spring", stiffness: 260, damping: 26 }}
           >
-            {intro ? (
+            {lyrics.gap && (lyrics.intro || !lyrics.line) ? (
+              <span className="flex min-w-0 items-center gap-2.5">
+                <Dots progress={lyrics.gap.progress} size={6} />
+                <span className="truncate text-[12px] font-medium text-white/65">
+                  {lyrics.intro ? `${media.title}${media.artist ? ` · ${media.artist}` : ""}` : ""}
+                </span>
+              </span>
+            ) : intro ? (
               <span className="truncate text-[12px] font-medium text-white/70">
                 {media.title}
                 {media.artist ? ` · ${media.artist}` : ""}
               </span>
             ) : (
-              <span dir="auto" className={`truncate font-semibold ${lyrics.line.length > 42 ? "text-[11.5px]" : "text-[13px]"}`}>
-                {lyrics.line}
+              <span className="min-w-0 truncate">
+                <span
+                  dir="auto"
+                  className={`lyric-fill font-semibold ${lyrics.line.length > 42 ? "text-[11.5px]" : "text-[13px]"}`}
+                  style={{ "--p": `${Math.round(lyrics.progress * 100)}%` }}
+                >
+                  {lyrics.line}
+                </span>
               </span>
             )}
           </motion.div>
@@ -56,7 +69,7 @@ export function CompactLyrics({ media, lyrics }) {
  * along with the song (the line being sung is bright, the rest fade back).
  * Click a line to jump there.
  */
-export function LyricsPanel({ media, lyrics, onHold, onClassic }) {
+export function LyricsPanel({ media, lyrics, onHold, onClassic, onScript, look = "nortch" }) {
   return (
     <div className="flex h-full flex-col px-5 pt-4 text-white">
       <div className="flex items-center gap-3">
@@ -88,6 +101,17 @@ export function LyricsPanel({ media, lyrics, onHold, onClassic }) {
             <PlayPause playing={media.playing} size={22} />
           </motion.button>
           <SkipButton dir={1} onClick={media.next} label="Next" small />
+          {lyrics.canSwitch && onScript && (
+            <motion.button
+              onClick={() => onScript(lyrics.script === "latin" ? "native" : "latin")}
+              whileHover={{ scale: 1.08 }}
+              whileTap={{ scale: 0.9 }}
+              title={lyrics.script === "latin" ? "Show in the song's own script" : "Show in English letters"}
+              className="ml-1 grid h-8 min-w-8 place-items-center rounded-full bg-white/20 px-1.5 text-[12.5px] font-bold"
+            >
+              {lyrics.script === "latin" ? "அ" : "A"}
+            </motion.button>
+          )}
           <motion.button
             onClick={onClassic}
             whileHover={{ scale: 1.08 }}
@@ -101,7 +125,7 @@ export function LyricsPanel({ media, lyrics, onHold, onClassic }) {
       </div>
 
       {lyrics.synced ? (
-        <SyncedLines media={media} lyrics={lyrics} />
+        <SyncedLines media={media} lyrics={lyrics} look={look} />
       ) : (
         <div
           onWheel={(e) => e.stopPropagation()}
@@ -113,62 +137,135 @@ export function LyricsPanel({ media, lyrics, onHold, onClassic }) {
         </div>
       )}
 
-      <Scrubber media={media} fill="#ffffff" onHold={onHold} onDark compact />
+      <Scrubber media={media} fill="#ffffff" onHold={onHold} onDark compact wavy={look === "echo"} />
     </div>
   );
 }
 
-function SyncedLines({ media, lyrics }) {
+/**
+ * The lyrics, scrolling with the song. `look`: "nortch" (Apple Music-like, the line
+ * being sung a little larger) or "echo" (big bold words, the rest dim and soft).
+ */
+export function SyncedLines({ media, lyrics, look = "nortch", className = "mt-2 h-[136px]", large = false }) {
+  const echo = look === "echo";
   const box = useRef(null);
   const refs = useRef([]);
   const [y, setY] = useState(0);
-  const { lines, index } = lyrics;
   const key = trackKey(media);
+  // A waiting row before the first line when the song has an intro.
+  const introRow = lyrics.intro && lyrics.gap;
+  const rows = introRow ? [{ t: 0, text: "", intro: true }, ...lyrics.lines] : lyrics.lines;
+  const index = introRow ? lyrics.index + 1 : lyrics.index;
 
+  const list = useRef(null);
+  const indexRef = useRef(index);
+  indexRef.current = index;
   useLayoutEffect(() => {
-    const b = box.current;
-    const el = refs.current[Math.max(0, index)];
-    if (!b || !el) return;
-    // The line being sung sits a bit above the middle, like Apple Music.
-    setY(Math.round(b.clientHeight * 0.36 - el.offsetTop - el.offsetHeight / 2));
-  }, [index, key, lines.length]);
+    // The line being sung sits a bit above the middle, like Apple Music. Measured again
+    // whenever the size changes (the island is still growing when the lyrics appear, and
+    // lines wrap differently as it widens).
+    const measure = () => {
+      const b = box.current;
+      const el = refs.current[Math.max(0, indexRef.current)];
+      if (b && el) setY(Math.round(b.clientHeight * 0.36 - el.offsetTop - el.offsetHeight / 2));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (box.current) ro.observe(box.current);
+    if (list.current) ro.observe(list.current);
+    return () => ro.disconnect();
+  }, [index, key, rows.length, lyrics.script]);
 
   return (
     <div
       ref={box}
-      className="relative mt-2 h-[136px] overflow-hidden [mask-image:linear-gradient(transparent,#000_18%,#000_80%,transparent)]"
+      className={`relative overflow-hidden [mask-image:linear-gradient(transparent,#000_18%,#000_80%,transparent)] ${className}`}
     >
       <motion.div
+        ref={list}
         key={key}
         initial={{ opacity: 0, y: y + 30 }}
         animate={{ opacity: 1, y }}
-        transition={{ y: { type: "spring", stiffness: 110, damping: 20, mass: 0.9 }, opacity: { duration: 0.35 } }}
+        transition={{
+          y: echo ? { type: "spring", stiffness: 70, damping: 16, mass: 1 } : { type: "spring", stiffness: 110, damping: 20, mass: 0.9 },
+          opacity: { duration: 0.35 },
+        }}
       >
-        {lines.map((l, i) => {
+        {rows.map((l, i) => {
           const d = i - index;
           const current = d === 0;
+          const long = l.text.length > 60;
+          const size = echo
+            ? large
+              ? long ? "text-[22px]" : "text-[28px]"
+              : long ? "text-[17px]" : "text-[21px]"
+            : large
+              ? long ? "text-[19px]" : "text-[23px]"
+              : long ? "text-[15px]" : "text-[17.5px]";
           return (
             <motion.div
               key={i}
               ref={(el) => (refs.current[i] = el)}
               dir="auto"
-              onClick={() => media.canSeek && media.seek(l.t)}
-              className={`origin-left py-[5px] font-bold leading-snug ${media.canSeek ? "cursor-pointer" : ""} ${
-                l.text.length > 60 ? "text-[15px]" : "text-[17.5px]"
-              }`}
-              animate={{
-                opacity: current ? 1 : d > 0 ? Math.max(0.28, 0.55 - (d - 1) * 0.1) : 0.32,
-                scale: current ? 1 : 0.94,
-                filter: current || Math.abs(d) <= 1 ? "blur(0px)" : "blur(1.2px)",
-              }}
-              transition={{ type: "spring", stiffness: 200, damping: 24 }}
+              onClick={() => media.canSeek && !l.intro && media.seek(l.t)}
+              className={`origin-left leading-snug ${echo ? "py-[7px] font-extrabold tracking-[-0.01em]" : "py-[5px] font-bold"} ${
+                media.canSeek ? "cursor-pointer" : ""
+              } ${size}`}
+              animate={
+                echo
+                  ? {
+                      opacity: current ? 1 : d > 0 ? 0.34 : 0.22,
+                      scale: 1,
+                      x: current ? 0 : -2,
+                      filter: current ? "blur(0px)" : `blur(${Math.min(2.4, Math.abs(d) * 0.8)}px)`,
+                    }
+                  : {
+                      opacity: current ? 1 : d > 0 ? Math.max(0.28, 0.55 - (d - 1) * 0.1) : 0.32,
+                      scale: current ? 1 : 0.94,
+                      filter: current || Math.abs(d) <= 1 ? "blur(0px)" : "blur(1.2px)",
+                    }
+              }
+              transition={echo ? { type: "spring", stiffness: 120, damping: 22 } : { type: "spring", stiffness: 200, damping: 24 }}
             >
-              {l.text || <span className="tracking-[0.3em] opacity-80">♪ ♪ ♪</span>}
+              {!l.text ? (
+                <span className="inline-flex h-[24px] items-center">
+                  <Dots progress={current ? lyrics.gap?.progress ?? 0 : 0} size={9} still={!current} />
+                </span>
+              ) : current ? (
+                <span className={`lyric-fill ${echo ? "lyric-glow" : ""}`} style={{ "--p": `${Math.round(lyrics.progress * 100)}%` }}>
+                  {l.text}
+                </span>
+              ) : (
+                l.text
+              )}
             </motion.div>
           );
         })}
       </motion.div>
     </div>
+  );
+}
+
+/** Three dots that fill one by one while the music plays before the next line (like Apple Music). */
+export function Dots({ progress = 0, size = 8, still = false }) {
+  return (
+    <motion.span
+      className="inline-flex items-center"
+      style={{ gap: size * 0.7 }}
+      animate={still ? { scale: 1 } : { scale: [1, 1.12, 1] }}
+      transition={still ? { duration: 0 } : { duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+    >
+      {[0, 1, 2].map((i) => {
+        const f = Math.min(1, Math.max(0, progress * 3 - i));
+        return (
+          <span
+            key={i}
+            className="rounded-full bg-white transition-[opacity,transform] duration-300"
+            style={{ width: size, height: size, opacity: 0.3 + f * 0.7, transform: `scale(${0.8 + f * 0.25})` }}
+          />
+        );
+      })}
+    </motion.span>
   );
 }
 
@@ -383,7 +480,7 @@ export function Waveform({ playing, color, height, bars = 6 }) {
 }
 
 /** Progress bar: thickens on hover, shows a knob, click or drag to seek. */
-function Scrubber({ media, fill, onHold, onDark = false, compact = false }) {
+function Scrubber({ media, fill, onHold, onDark = false, compact = false, wavy = false }) {
   const dur = media.durationMs;
   const [drag, setDrag] = useState(null); // fraction while dragging
   const [hover, setHover] = useState(false);
@@ -427,17 +524,39 @@ function Scrubber({ media, fill, onHold, onDark = false, compact = false }) {
           media.seek(f * dur);
         }}
       >
-        <motion.div
-          className={`relative w-full overflow-hidden rounded-full ${onDark ? "bg-white/25" : "bg-black/10 dark:bg-white/20"}`}
-          animate={{ height: hover || drag != null ? 8 : compact ? 4 : 5 }}
-          transition={SPRING}
-        >
-          <div
-            className={`absolute inset-y-0 left-0 rounded-full ${drag != null ? "" : "transition-[width] duration-200 ease-linear"}`}
-            style={{ width: `${fraction * 100}%`, background: fill }}
-          />
-        </motion.div>
-        {canSeek && (
+        {wavy ? (
+          // Echo-style: a gently moving wave up to where the song is, a thin line after.
+          <div className="relative h-2 w-full">
+            <div
+              className="absolute right-0 top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-white/30"
+              style={{ left: `calc(${fraction * 100}% + 6px)` }}
+            />
+            <div
+              className={`wavy-fill absolute inset-y-0 left-0 ${media.playing && drag == null ? "" : "wavy-still"} ${
+                drag != null ? "" : "transition-[width] duration-200 ease-linear"
+              }`}
+              style={{ width: `${fraction * 100}%` }}
+            />
+            <motion.div
+              className="absolute top-1/2 w-[4px] rounded-full bg-white shadow-[0_0_6px_rgb(255_255_255/0.5)]"
+              style={{ left: `${fraction * 100}%`, x: "-50%", y: "-50%" }}
+              animate={{ height: hover || drag != null ? 16 : 12 }}
+              transition={SPRING}
+            />
+          </div>
+        ) : (
+          <motion.div
+            className={`relative w-full overflow-hidden rounded-full ${onDark ? "bg-white/25" : "bg-black/10 dark:bg-white/20"}`}
+            animate={{ height: hover || drag != null ? 8 : compact ? 4 : 5 }}
+            transition={SPRING}
+          >
+            <div
+              className={`absolute inset-y-0 left-0 rounded-full ${drag != null ? "" : "transition-[width] duration-200 ease-linear"}`}
+              style={{ width: `${fraction * 100}%`, background: fill }}
+            />
+          </motion.div>
+        )}
+        {canSeek && !wavy && (
           <motion.div
             className="absolute top-1/2 h-3.5 w-3.5 rounded-full bg-white shadow-[0_1px_4px_rgb(0_0_0/0.35)]"
             style={{ left: `${fraction * 100}%`, x: "-50%", y: "-50%" }}
@@ -447,6 +566,55 @@ function Scrubber({ media, fill, onHold, onDark = false, compact = false }) {
         )}
       </div>
       <span className="w-9 text-right">{dur > 0 ? `-${mmss(dur - shownPos)}` : "--:--"}</span>
+    </div>
+  );
+}
+
+/**
+ * Echo-style moving background: the album art, blown up and blurred, slowly
+ * turning in two layers so its colours flow into each other.
+ */
+export function FluidArt({ art, tint, playing = true }) {
+  const base = tint ? `rgb(${tint.join(" ")})` : "#2c2c2e";
+  const spin = (dur, dir) =>
+    playing ? { rotate: dir > 0 ? [0, 360] : [360, 0], transition: { duration: dur, repeat: Infinity, ease: "linear" } } : {};
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]" style={{ background: base }}>
+      <AnimatePresence initial={false}>
+        {art && (
+          <motion.div
+            key={art}
+            className="absolute inset-0 blur-[38px] saturate-[1.8]"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.9 }}
+          >
+            <motion.img
+              src={art}
+              alt=""
+              draggable={false}
+              className="absolute left-[-35%] top-[-60%] aspect-square w-[110%] max-w-none rounded-full object-cover"
+              animate={spin(36, 1)}
+            />
+            <motion.img
+              src={art}
+              alt=""
+              draggable={false}
+              className="absolute bottom-[-70%] right-[-30%] aspect-square w-[100%] max-w-none rounded-full object-cover opacity-90 mix-blend-screen"
+              animate={spin(48, -1)}
+            />
+            <motion.img
+              src={art}
+              alt=""
+              draggable={false}
+              className="absolute left-[30%] top-[10%] aspect-square w-[55%] max-w-none rounded-full object-cover opacity-70"
+              animate={spin(28, 1)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-black/25 to-black/45" />
     </div>
   );
 }

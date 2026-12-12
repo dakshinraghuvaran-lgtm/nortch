@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { useWeather } from "../hooks/useWeather";
 import { GlassBackdrop } from "./GlassBackdrop";
-import { CompactLyrics, CompactMedia, LyricsPanel, MediaPanel } from "./IslandMedia";
+import { CompactLyrics, CompactMedia, FluidArt, LyricsPanel, MediaPanel } from "./IslandMedia";
 import { DropZone, ShelfPanel, useClipboard, useFileDrop, useShelf } from "./IslandShelf";
 import { AppsPanel } from "./IslandApps";
 import { invoke, isTauri } from "../lib/tauri";
@@ -116,8 +116,12 @@ export default function Island({ config, theme }) {
   const artRgb = useArtColor(config.island?.adaptiveColor === false ? null : media?.artUrl);
   const accent = accentFor(artRgb, theme);
   const musicActive = useMusicActivity(media);
-  const lyrics = useLyrics(media, config.island?.lyrics !== false);
-  const hasLyrics = !!lyrics && (lyrics.synced || (lyrics.status === "plain" && !!lyrics.plain));
+  const lyricsScript = config.island?.lyricsScript === "native" ? "native" : "latin";
+  const lyricsLook = config.island?.lyricsLook === "echo" ? "echo" : "nortch";
+  const lyrics = useLyrics(media, config.island?.lyrics !== false, lyricsScript);
+  // The A / அ button: English letters ⇄ the song's own script (saved, so it sticks).
+  const setLyricsScript = (v) => invoke("save_config", { config: { ...config, island: { ...config.island, lyricsScript: v } } });
+  const hasLyrics = !!lyrics && (lyrics.synced || !!lyrics.plain);
   // The open Music panel shows the lyrics by default; the mic button flips to the classic player.
   const [classic, setClassic] = useState(false);
   const lyricsPanel = hasLyrics && !classic;
@@ -225,7 +229,14 @@ export default function Island({ config, theme }) {
           className="relative overflow-hidden text-black shadow-[0_8px_28px_-6px_rgb(0_0_0/0.35)] dark:text-white"
           style={{ willChange: "width, height" }}
         >
-          <Surface theme={theme} tint={view === "media" || vibrant ? artRgb : null} art={vibrant ? media?.artUrl : null} vibrant={vibrant} />
+          <Surface
+            theme={theme}
+            tint={view === "media" || vibrant ? artRgb : null}
+            art={vibrant ? media?.artUrl : null}
+            vibrant={vibrant}
+            echo={lyricsLook === "echo"}
+            playing={!!media?.playing}
+          />
 
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.div
@@ -250,7 +261,14 @@ export default function Island({ config, theme }) {
               {view === "compactTimer" && <CompactTimer timer={timer} />}
               {view === "media" &&
                 (lyricsOpen ? (
-                  <LyricsPanel media={media} lyrics={lyrics} onHold={setHold} onClassic={() => setClassic(true)} />
+                  <LyricsPanel
+                    media={media}
+                    lyrics={lyrics}
+                    look={lyricsLook}
+                    onHold={setHold}
+                    onClassic={() => setClassic(true)}
+                    onScript={isTauri ? setLyricsScript : null}
+                  />
                 ) : (
                   <MediaPanel media={media} accent={accent} onHold={setHold} onLyrics={hasLyrics ? () => setClassic(false) : null} />
                 ))}
@@ -321,7 +339,7 @@ function useMusicActivity(media) {
 
 /* ---------------- surfaces ---------------- */
 
-function Surface({ theme, tint = null, art = null, vibrant = false }) {
+function Surface({ theme, tint = null, art = null, vibrant = false, echo = false, playing = true }) {
   return (
     <>
       {theme === "light" ? (
@@ -348,7 +366,19 @@ function Surface({ theme, tint = null, art = null, vibrant = false }) {
       />
       {/* Lyrics: the album art itself, blurred and saturated, behind white text */}
       <AnimatePresence>
-        {vibrant && (
+        {vibrant && echo && (
+          <motion.div
+            key="echo"
+            className="pointer-events-none absolute inset-0 rounded-[inherit]"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.5 }}
+          >
+            <FluidArt art={art} tint={tint} playing={playing} />
+          </motion.div>
+        )}
+        {vibrant && !echo && (
           <motion.div
             key="vibrant"
             className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"

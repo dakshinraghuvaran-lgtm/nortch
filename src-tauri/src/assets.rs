@@ -6,6 +6,7 @@
 //! * `/media/art`  – album art of what's playing (media.rs)
 //! * `/appicon/<id>` – icon of an installed app (settings, App Library)
 //! * `/fileicon/<path>?s=<px>&thumb=1` – a file's icon or thumbnail (Shelf, open apps)
+//! * `/photo/<id>`, `/wmedia/<id>/<file>` – the Photo widget's pictures and videos
 //!
 //! Nothing else is ever served.
 
@@ -72,6 +73,9 @@ fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, req: Request<Vec<u8>>) -> Re
             .find(|a| a.id == id)
             .map(|a| PathBuf::from(expand_env(&a.icon)))
             .filter(|p| p.is_file())
+    } else if let Some(rest) = path.strip_prefix("/wmedia/") {
+        let range = req.headers().get("range").and_then(|v| v.to_str().ok());
+        return crate::widget_media::serve(rest, range);
     } else if let Some(id) = path.strip_prefix("/photo/") {
         Some(crate::photo_path(&crate::apps::percent_decode(id))).filter(|p| p.is_file())
     } else if path == "/media/art" {

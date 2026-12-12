@@ -1,9 +1,30 @@
 import { trueNow, zonedNow } from "../lib/zone";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { BatteryCharging, MapPin, Pause, Play, PlugZap, RotateCcw, Quote } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  BatteryCharging,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  HardDrive,
+  MapPin,
+  Music2,
+  Pause,
+  Play,
+  PlugZap,
+  RotateCcw,
+  Quote,
+  Usb,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
 import { GlassBackdrop } from "./GlassBackdrop";
-import { PlayPause } from "./IslandMedia";
+import { FluidArt, PlayPause, SyncedLines } from "./IslandMedia";
+import { useClipboard } from "./IslandShelf";
 import { useHitArea, setHitPinned } from "../hooks/useHitArea";
 import { useNowPlaying, mmss } from "../hooks/useNowPlaying";
 import { useLyrics } from "../hooks/useLyrics";
@@ -343,9 +364,9 @@ function ForecastWidget({ config }) {
   );
 }
 
-function MusicWidget() {
+function MusicWidget({ config }) {
   const media = useNowPlaying();
-  const lyrics = useLyrics(media);
+  const lyrics = useLyrics(media, config?.island?.lyrics !== false, config?.island?.lyricsScript === "native" ? "native" : "latin");
   if (!media) {
     return (
       <div className="flex h-full items-center gap-4 bg-gradient-to-br from-[#fa233b] to-[#fb5c74] px-5 text-white">
@@ -739,29 +760,187 @@ function CountdownWidget({ opts }) {
   );
 }
 
+const VIDEO_RE = /\.(mp4|m4v|webm|mov|mkv)$/i;
+
+/** The widget's photos and videos (Settings → Customize → Add photos or videos). */
+export function widgetMedia(item, opts) {
+  const files = Array.isArray(opts.media) ? opts.media : [];
+  const list = files.map((f) =>
+    isTauri && !f.startsWith("data:")
+      ? { key: f, src: assetUrl(`/wmedia/${encodeURIComponent(item.id)}/${encodeURIComponent(f)}`), video: VIDEO_RE.test(f) }
+      : { key: f.slice(0, 64), src: f, video: f.startsWith("data:video") }
+  );
+  // The single picture of older versions.
+  if (!list.length && opts.photo) {
+    list.push({ key: "photo", src: isTauri ? assetUrl(`/photo/${encodeURIComponent(item.id)}?v=${opts.photo}`) : opts.photo, video: false });
+  }
+  return list;
+}
+
+const DRIFTS = [
+  { scale: [1.04, 1.16], x: [0, -10], y: [0, -6] },
+  { scale: [1.16, 1.04], x: [-8, 6], y: [4, -4] },
+  { scale: [1.05, 1.18], x: [8, -4], y: [-6, 4] },
+  { scale: [1.15, 1.05], x: [0, 8], y: [6, 0] },
+];
+
 function PhotoWidget({ item, opts }) {
-  // Your own picture (Settings → Widgets → Customize → Choose picture), else the wallpaper.
-  const own = opts.photo && isTauri ? assetUrl(`/photo/${encodeURIComponent(item.id)}?v=${opts.photo}`) : opts.photo || null;
-  const src = own ?? (isTauri ? `${assetUrl("/wallpaper")}?w=1` : demoWallpaper());
+  const media = widgetMedia(item, opts);
+  const fallback = isTauri ? `${assetUrl("/wallpaper")}?w=1` : demoWallpaper();
+  const list = media.length ? media : [{ key: "wallpaper", src: fallback, video: false }];
+  const listKey = list.map((m) => m.key).join("|");
+  const order = useOrder(list.length, opts.shuffle === true, listKey);
+  const [pos, setPos] = useState(0);
+  const [muted, setMuted] = useState(opts.sound !== true);
+  const [hover, setHover] = useState(false);
+  const current = list[order[pos % order.length] ?? 0] ?? list[0];
+  const many = list.length > 1;
+  const seconds = Math.max(3, Number(opts.interval) || 10);
   const drift = opts.motion !== false;
+  const go = useCallback((d) => setPos((p) => (p + d + order.length * 4) % Math.max(1, order.length)), [order.length]);
+
+  useEffect(() => setMuted(opts.sound !== true), [opts.sound]);
+  // Pictures change on a timer; a video plays to its end first.
+  useEffect(() => {
+    if (!many || current.video) return;
+    const t = setTimeout(() => go(1), seconds * 1000);
+    return () => clearTimeout(t);
+  }, [pos, many, current.video, seconds, go, listKey]);
+
+  const fit = opts.fit === "contain" ? "object-contain" : "object-cover";
+  const d = DRIFTS[pos % DRIFTS.length];
   return (
-    <div className="relative h-full overflow-hidden bg-black">
-      <motion.img
-        key={src}
-        src={src}
-        alt=""
-        draggable={false}
-        className={`h-full w-full ${opts.fit === "contain" ? "object-contain" : "object-cover"}`}
-        initial={{ opacity: 0 }}
-        animate={drift ? { opacity: 1, scale: [1.05, 1.22, 1.05], x: [0, -12, 0], y: [0, -8, 0] } : { opacity: 1, scale: 1 }}
-        transition={drift ? { duration: 40, repeat: Infinity, ease: "easeInOut", opacity: { duration: 0.8 } } : { duration: 0.8 }}
-      />
+    <div className="relative h-full overflow-hidden bg-black" onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
+      <AnimatePresence initial={false}>
+        <motion.div
+          key={`${current.key}#${pos}`}
+          className="absolute inset-0"
+          initial={{ opacity: 0, scale: 1.04 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 1.1, ease: "easeInOut" }}
+        >
+          {current.video ? (
+            <SlideVideo
+              src={current.src}
+              muted={muted}
+              loop={!many}
+              fit={fit}
+              onEnded={() => go(1)}
+              onFail={() => (many ? go(1) : null)}
+              onMuted={() => setMuted(true)}
+            />
+          ) : (
+            <motion.img
+              src={current.src}
+              alt=""
+              draggable={false}
+              className={`h-full w-full ${fit}`}
+              onError={() => many && go(1)}
+              animate={drift ? { scale: d.scale, x: d.x, y: d.y } : { scale: 1 }}
+              transition={drift ? { duration: seconds + 2, ease: "linear" } : { duration: 0 }}
+            />
+          )}
+        </motion.div>
+      </AnimatePresence>
+
       {opts.caption && (
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent p-3 text-[13px] font-semibold text-white">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent p-3 pb-4 text-[13px] font-semibold text-white">
           {opts.caption}
         </div>
       )}
+
+      {/* Controls, on hover */}
+      <AnimatePresence>
+        {hover && (many || current.video) && (
+          <motion.div className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+            {many && (
+              <>
+                <button
+                  onClick={() => go(-1)}
+                  aria-label="Previous"
+                  className="absolute left-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-black/35 text-white backdrop-blur-md hover:bg-black/50"
+                >
+                  <ChevronLeft size={18} />
+                </button>
+                <button
+                  onClick={() => go(1)}
+                  aria-label="Next"
+                  className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-black/35 text-white backdrop-blur-md hover:bg-black/50"
+                >
+                  <ChevronRight size={18} />
+                </button>
+              </>
+            )}
+            {current.video && (
+              <button
+                onClick={() => setMuted((m) => !m)}
+                aria-label={muted ? "Sound on" : "Sound off"}
+                className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-black/35 text-white backdrop-blur-md hover:bg-black/50"
+              >
+                {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+              </button>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {many && list.length <= 14 && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-1.5 flex justify-center gap-1">
+          {order.map((_, i) => (
+            <span
+              key={i}
+              className={`h-[5px] rounded-full bg-white shadow transition-all duration-300 ${i === pos % order.length ? "w-3.5 opacity-95" : "w-[5px] opacity-50"}`}
+            />
+          ))}
+        </div>
+      )}
     </div>
+  );
+}
+
+/** 0..n-1, shuffled when asked (new order whenever the list changes). */
+function useOrder(n, shuffle, key) {
+  const [order, setOrder] = useState(() => [...Array(n).keys()]);
+  useEffect(() => {
+    const o = [...Array(n).keys()];
+    if (shuffle)
+      for (let i = o.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [o[i], o[j]] = [o[j], o[i]];
+      }
+    setOrder(o);
+  }, [n, shuffle, key]);
+  return order.length === n ? order : [...Array(n).keys()];
+}
+
+function SlideVideo({ src, muted, loop, fit, onEnded, onFail, onMuted }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    v.muted = muted;
+    // Windows may block sound until you've clicked: then play muted.
+    v.play()?.catch(() => {
+      if (!v.muted) {
+        v.muted = true;
+        onMuted();
+        v.play()?.catch(() => {});
+      }
+    });
+  }, [muted, src]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <video
+      ref={ref}
+      src={src}
+      autoPlay
+      muted={muted}
+      loop={loop}
+      playsInline
+      preload="auto"
+      className={`h-full w-full ${fit}`}
+      onEnded={onEnded}
+      onError={onFail}
+    />
   );
 }
 
@@ -807,12 +986,277 @@ function FocusWidget({ item }) {
   );
 }
 
+function LyricsWidget({ config, opts, item }) {
+  const media = useNowPlaying();
+  const lyrics = useLyrics(media, config?.island?.lyrics !== false, config?.island?.lyricsScript === "native" ? "native" : "latin");
+  const large = (item?.opts?.size ?? "medium") === "large";
+  const look = opts.look === "nortch" ? "nortch" : "echo";
+  if (!media) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#5e5ce6] to-[#bf5af2] px-6 text-center text-white">
+        <Music2 size={30} />
+        <div className="text-[13px] font-semibold">Play a song to sing along</div>
+        <div className="text-[11.5px] opacity-80">Lyrics show here, line by line</div>
+      </div>
+    );
+  }
+  return (
+    <div className="relative h-full text-white">
+      <FluidArt art={media.artUrl} tint={null} playing={media.playing} />
+      <div className="relative flex h-full flex-col px-4 pt-3.5 pb-2">
+        <div className="flex items-center gap-2.5">
+          {media.artUrl ? (
+            <img src={media.artUrl} alt="" draggable={false} className="h-9 w-9 shrink-0 rounded-[9px] object-cover shadow-md" />
+          ) : (
+            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[9px] bg-white/20">♪</div>
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[13px] font-bold leading-tight">{media.title}</div>
+            <div className="truncate text-[11.5px] opacity-75">{media.artist || media.source}</div>
+          </div>
+          <button onClick={media.toggle} aria-label="Play or pause" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/20 active:scale-90">
+            <PlayPause playing={media.playing} size={18} />
+          </button>
+        </div>
+        {lyrics?.synced ? (
+          <SyncedLines media={media} lyrics={lyrics} look={look} large={large} className="mt-1 min-h-0 flex-1" />
+        ) : lyrics?.plain ? (
+          <div className="mt-2 min-h-0 flex-1 overflow-hidden whitespace-pre-line text-[14px] font-bold leading-relaxed text-white/85 [mask-image:linear-gradient(#000_75%,transparent)]" dir="auto">
+            {lyrics.plain}
+          </div>
+        ) : (
+          <div className="grid min-h-0 flex-1 place-items-center text-[12.5px] font-medium text-white/75">
+            {lyrics?.status === "loading" ? "Finding the lyrics…" : lyrics?.status === "instrumental" ? "♪ Instrumental ♪" : "No lyrics for this song"}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function useDrives() {
+  const demo = [
+    { letter: "C:", label: "Windows", free: 182e9, total: 476e9, removable: false },
+    { letter: "D:", label: "Data", free: 612e9, total: 1000e9, removable: false },
+  ];
+  const [list, setList] = useState(isTauri ? [] : demo);
+  useEffect(() => {
+    const poll = () => invoke("drives", {}, demo).then((l) => l && setList(l));
+    poll();
+    const id = setInterval(poll, 30_000);
+    return () => clearInterval(id);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return list;
+}
+
+function StorageWidget() {
+  const drives = useDrives().slice(0, 3);
+  return (
+    <div className="flex h-full flex-col justify-center gap-3 px-5">
+      {drives.map((d) => {
+        const used = d.total ? 1 - d.free / d.total : 0;
+        const color = used > 0.9 ? "#ff3b30" : used > 0.75 ? "#ff9f0a" : "#0a84ff";
+        const Icon = d.removable ? Usb : HardDrive;
+        return (
+          <div key={d.letter}>
+            <div className="mb-1 flex items-baseline justify-between gap-2 text-[12px]">
+              <span className="flex min-w-0 items-center gap-1.5 font-semibold">
+                <Icon size={13} className="shrink-0 opacity-70" />
+                <span className="truncate">
+                  {d.label || (d.removable ? "USB drive" : "Local Disk")} ({d.letter})
+                </span>
+              </span>
+              <span className="shrink-0 tabular-nums text-black/55 dark:text-white/60">
+                {gb(d.free)} free of {gb(d.total)}
+              </span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
+              <motion.div
+                className="h-full rounded-full"
+                style={{ background: color }}
+                initial={{ width: 0 }}
+                animate={{ width: `${used * 100}%` }}
+                transition={{ type: "spring", stiffness: 90, damping: 20 }}
+              />
+            </div>
+          </div>
+        );
+      })}
+      {!drives.length && <div className="text-center text-[12px] opacity-60">Reading drives…</div>}
+    </div>
+  );
+}
+
+const speed = (bps) => {
+  const bits = bps * 8;
+  if (bits >= 1e9) return [(bits / 1e9).toFixed(1), "Gbps"];
+  if (bits >= 1e6) return [(bits / 1e6).toFixed(bits >= 1e8 ? 0 : 1), "Mbps"];
+  return [Math.round(bits / 1e3).toString(), "Kbps"];
+};
+
+function NetworkWidget() {
+  const [rate, setRate] = useState({ down: 0, up: 0 });
+  const hist = useRef([]);
+  useEffect(() => {
+    let last = null;
+    let demo = 4e6;
+    const poll = () => {
+      const fake = () => {
+        demo = Math.max(2e5, Math.min(2.5e7, demo + (Math.random() - 0.5) * 6e6));
+        return { down: (last?.v.down ?? 0) + demo, up: (last?.v.up ?? 0) + demo / 9 };
+      };
+      invoke("net_bytes", {}, fake()).then((v) => {
+        if (!v) return;
+        const t = performance.now();
+        if (last) {
+          const dt = Math.max(0.2, (t - last.t) / 1000);
+          const r = { down: Math.max(0, (v.down - last.v.down) / dt), up: Math.max(0, (v.up - last.v.up) / dt) };
+          hist.current = [...hist.current, r.down].slice(-40);
+          setRate(r);
+        }
+        last = { t, v };
+      });
+    };
+    poll();
+    const id = setInterval(poll, 1000);
+    return () => clearInterval(id);
+  }, []);
+  const [dn, du] = speed(rate.down);
+  const [un, uu] = speed(rate.up);
+  const max = Math.max(1, ...hist.current) * 1.15;
+  return (
+    <div className="relative flex h-full flex-col bg-gradient-to-b from-[#0b1a2e] to-[#0a0f1c] p-4 text-white">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-[#64d2ff]">Network</div>
+      <div className="mt-1.5 flex items-baseline gap-1">
+        <ArrowDown size={16} className="self-center text-[#64d2ff]" strokeWidth={2.6} />
+        <span className="text-[30px] font-semibold leading-none tabular-nums">{dn}</span>
+        <span className="text-[12px] font-medium opacity-70">{du}</span>
+      </div>
+      <div className="mt-1 flex items-baseline gap-1 text-white/80">
+        <ArrowUp size={13} className="self-center text-[#30d158]" strokeWidth={2.6} />
+        <span className="text-[15px] font-semibold tabular-nums">{un}</span>
+        <span className="text-[11px] opacity-70">{uu}</span>
+      </div>
+      <div className="absolute inset-x-0 bottom-0 h-[58px] opacity-90">
+        <Graph values={hist.current.map((v) => (v / max) * 100)} color="#64d2ff" />
+      </div>
+    </div>
+  );
+}
+
+function ClipboardWidget() {
+  const clips = useClipboard();
+  const [done, setDone] = useState(null);
+  const items = clips.items.slice(0, 3);
+  return (
+    <div className="flex h-full flex-col px-4 pt-3 pb-2.5">
+      <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-black/50 dark:text-white/55">
+        <ClipboardList size={13} /> Clipboard
+        <span className="ml-auto font-medium normal-case tracking-normal">Click to copy</span>
+      </div>
+      {items.length ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-1">
+          {items.map((c) => (
+            <div
+              key={c.id}
+              role="button"
+              onClick={() => {
+                clips.copy(c.id);
+                setDone(c.id);
+                setTimeout(() => setDone((d) => (d === c.id ? null : d)), 1400);
+              }}
+              className="group flex min-h-0 flex-1 cursor-pointer items-center gap-2 rounded-xl bg-black/[0.04] px-2.5 transition-colors hover:bg-black/[0.08] dark:bg-white/[0.07] dark:hover:bg-white/[0.12]"
+            >
+              <span dir="auto" className="min-w-0 flex-1 truncate text-[12.5px] font-medium">
+                {c.text.replace(/\s+/g, " ")}
+              </span>
+              {done === c.id ? (
+                <Check size={14} className="shrink-0 text-[#30d158]" />
+              ) : (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    clips.remove(c.id);
+                  }}
+                  aria-label="Remove"
+                  className="grid h-5 w-5 shrink-0 place-items-center rounded-full opacity-0 transition-opacity hover:bg-black/10 group-hover:opacity-70 dark:hover:bg-white/15"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="grid flex-1 place-items-center text-center text-[12px] text-black/50 dark:text-white/55">
+          Copy some text and it shows up here
+        </div>
+      )}
+    </div>
+  );
+}
+
+const SYNODIC = 29.530588853;
+const NEW_MOON = Date.UTC(2000, 0, 6, 18, 14);
+const MOON_NAMES = [
+  [1.84, "New Moon"],
+  [6.38, "Waxing Crescent"],
+  [8.38, "First Quarter"],
+  [13.77, "Waxing Gibbous"],
+  [15.77, "Full Moon"],
+  [21.15, "Waning Gibbous"],
+  [23.15, "Last Quarter"],
+  [27.69, "Waning Crescent"],
+  [99, "New Moon"],
+];
+
+/** The lit part of the moon as an SVG path (northern hemisphere: it grows from the right). */
+function moonPath(p, r) {
+  const k = Math.cos(2 * Math.PI * p);
+  const rx = Math.abs(k) * r;
+  const waxing = p < 0.5;
+  const outer = waxing ? 1 : 0;
+  const inner = waxing === k > 0 ? 0 : 1;
+  return `M ${r} 0 A ${r} ${r} 0 0 ${outer} ${r} ${2 * r} A ${rx} ${r} 0 0 ${inner} ${r} 0 Z`;
+}
+
+function MoonWidget() {
+  const now = useNow(60_000);
+  const age = ((((trueNow() - NEW_MOON) / 864e5) % SYNODIC) + SYNODIC) % SYNODIC;
+  const p = age / SYNODIC;
+  const lit = Math.round(((1 - Math.cos(2 * Math.PI * p)) / 2) * 100);
+  const name = MOON_NAMES.find(([d]) => age < d)[1];
+  const toFull = (((SYNODIC / 2 - age) % SYNODIC) + SYNODIC) % SYNODIC;
+  const full = new Date(now.getTime() + toFull * 864e5);
+  const r = 46;
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-2 bg-gradient-to-b from-[#0d1224] to-[#1c2340] text-white">
+      <svg width={r * 2} height={r * 2} className="drop-shadow-[0_0_18px_rgb(255_244_214/0.35)]">
+        <circle cx={r} cy={r} r={r} fill="#2a2f45" />
+        <path d={moonPath(p, r)} fill="#f4ecd6" />
+      </svg>
+      <div className="text-center">
+        <div className="text-[13px] font-semibold">{name}</div>
+        <div className="text-[11px] text-white/60">
+          {lit}% lit · Full {full.toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ================= the gallery ================= */
 
 /**
  * Every widget kind: name, size, look and its options (edited in Settings).
  * `glass`: drawn on the frosted material; otherwise the widget paints its own background.
  */
+const SIZE_CHOICES = [
+  ["small", "Small"],
+  ["medium", "Wide"],
+  ["large", "Large"],
+];
+
 export const WIDGET_KINDS = {
   digital: { name: "Digital Clock", size: "small", Body: DigitalClock, options: { style: ["Colours", gradientChoices, "aurora"], seconds: ["Seconds bar", "toggle", true] } },
   clock: { name: "Analog Clock", size: "small", glass: true, Body: AnalogClock, options: { face: ["Face", [["light", "Light"], ["dark", "Dark"], ["glass", "Glass"]], "light"] } },
@@ -853,20 +1297,43 @@ export const WIDGET_KINDS = {
     options: { title: ["Title", "text", "New Year"], date: ["Date", "date", ""], style: ["Colours", gradientChoices, "sunset"] },
   },
   photo: {
-    name: "Photo",
+    name: "Photos & Videos",
     size: "large",
     Body: PhotoWidget,
     options: {
-      photo: ["Picture", "image", ""],
-      caption: ["Caption", "text", ""],
+      media: ["Photos and videos", "media", []],
+      size: ["Size", SIZE_CHOICES, "large"],
+      interval: ["Next photo after", [["5", "5 seconds"], ["10", "10 seconds"], ["20", "20 seconds"], ["60", "1 minute"], ["300", "5 minutes"]], "10"],
+      shuffle: ["Shuffle", "toggle", false],
+      sound: ["Video sound", "toggle", false],
       fit: ["Fit", [["cover", "Fill"], ["contain", "Whole picture"]], "cover"],
       motion: ["Slow drift", "toggle", true],
+      caption: ["Caption", "text", ""],
     },
   },
+  lyrics: {
+    name: "Lyrics",
+    size: "medium",
+    Body: LyricsWidget,
+    options: { size: ["Size", [["medium", "Wide"], ["large", "Large"]], "medium"], look: ["Look", [["echo", "Echo"], ["nortch", "Classic"]], "echo"] },
+  },
+  storage: { name: "Storage", size: "medium", glass: true, Body: StorageWidget },
+  network: { name: "Network Speed", size: "small", Body: NetworkWidget },
+  clipboard: { name: "Clipboard", size: "medium", glass: true, Body: ClipboardWidget },
+  moon: { name: "Moon Phase", size: "small", Body: MoonWidget },
   focus: { name: "Focus Timer", size: "small", Body: FocusWidget },
 };
 
-export const sizeOf = (kind) => SIZES[WIDGET_KINDS[kind]?.size ?? "small"];
+/** Width and height of a widget (some kinds let you pick their size). */
+export const sizeOf = (kind, item) => {
+  const k = WIDGET_KINDS[kind];
+  const chosen = k?.options?.size ? item?.opts?.size ?? k.options.size[2] : k?.size;
+  return SIZES[SIZES[chosen] ? chosen : k?.size ?? "small"];
+};
+export const sizeName = (kind, item) => {
+  const [w, h] = sizeOf(kind, item);
+  return w === h ? (w > 200 ? "Large" : "Small") : "Medium";
+};
 
 /** One widget, drawn the same on the desktop and in the Settings gallery. */
 export function WidgetFace({ item, config }) {
@@ -925,7 +1392,7 @@ export default function Widgets({ config }) {
     setItems((list) =>
       list.map((it) => {
         if (it.id !== d.id) return it;
-        const [w, h] = sizeOf(it.kind);
+        const [w, h] = sizeOf(it.kind, it);
         return {
           ...it,
           x: Math.max(0, Math.min(window.innerWidth - w, d.ox + dx)),
@@ -950,7 +1417,7 @@ export default function Widgets({ config }) {
     <div className="pointer-events-none fixed inset-0">
       {items.map((item, i) => {
         if (!WIDGET_KINDS[item.kind]) return null;
-        const [w, h] = sizeOf(item.kind);
+        const [w, h] = sizeOf(item.kind, item);
         const isDragged = dragging.current?.id === item.id && dragging.current.moved;
         return (
           <motion.div
