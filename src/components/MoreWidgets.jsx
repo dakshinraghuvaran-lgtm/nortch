@@ -439,7 +439,7 @@ function Launcher({ config, opts, item, defaults }) {
       {editing ? (
         <button
           onClick={() => setEditing(false)}
-          className="absolute right-2 top-2 z-20 rounded-full bg-[#0a84ff] px-2.5 py-[3px] text-[11.5px] font-semibold text-white shadow-md"
+          className="absolute right-2 top-2 z-20 rounded-full bg-[var(--accent-dark,#0a84ff)] px-2.5 py-[3px] text-[11.5px] font-semibold text-white shadow-md"
         >
           Done
         </button>
@@ -530,7 +530,7 @@ function AddTiles({ entries, onToggle, onClose }) {
   };
   const Check2 = ({ on }) =>
     on ? (
-      <span className="grid h-5 w-5 place-items-center rounded-full bg-[#0a84ff]">
+      <span className="grid h-5 w-5 place-items-center rounded-full bg-[var(--accent-dark,#0a84ff)]">
         <Check size={12} strokeWidth={3} />
       </span>
     ) : (
@@ -601,15 +601,15 @@ function AddTiles({ entries, onToggle, onClose }) {
               value={site.url}
               onChange={(e) => setSite((s) => ({ ...s, url: e.target.value }))}
               placeholder="Address, e.g. youtube.com"
-              className="h-8 w-full rounded-[9px] bg-white/[0.08] px-2.5 text-[12.5px] outline-none ring-[#0a84ff] placeholder:text-white/35 focus:ring-2"
+              className="h-8 w-full rounded-[9px] bg-white/[0.08] px-2.5 text-[12.5px] outline-none ring-[var(--accent-dark,#0a84ff)] placeholder:text-white/35 focus:ring-2"
             />
             <input
               value={site.name}
               onChange={(e) => setSite((s) => ({ ...s, name: e.target.value }))}
               placeholder="Name (optional)"
-              className="h-8 w-full rounded-[9px] bg-white/[0.08] px-2.5 text-[12.5px] outline-none ring-[#0a84ff] placeholder:text-white/35 focus:ring-2"
+              className="h-8 w-full rounded-[9px] bg-white/[0.08] px-2.5 text-[12.5px] outline-none ring-[var(--accent-dark,#0a84ff)] placeholder:text-white/35 focus:ring-2"
             />
-            <button className="flex h-8 w-full items-center justify-center gap-1.5 rounded-[9px] bg-[#0a84ff] text-[12.5px] font-semibold">
+            <button className="flex h-8 w-full items-center justify-center gap-1.5 rounded-[9px] bg-[var(--accent-dark,#0a84ff)] text-[12.5px] font-semibold">
               <Globe size={13} /> Add website
             </button>
             {entries
@@ -1317,7 +1317,7 @@ export function LiveClockWidget({ item, opts, config }) {
             <button
               key={k}
               onClick={() => (k === "mine" && !media.length ? pick() : ctx.update(item.id, { scene: k }))}
-              className={`group/s relative h-[64px] overflow-hidden rounded-[11px] text-left ring-2 transition ${scene === k ? "ring-[#0a84ff]" : "ring-transparent hover:ring-white/30"}`}
+              className={`group/s relative h-[64px] overflow-hidden rounded-[11px] text-left ring-2 transition ${scene === k ? "ring-[var(--accent-dark,#0a84ff)]" : "ring-transparent hover:ring-white/30"}`}
             >
               {k === "mine" && !media.length ? (
                 <div className="absolute inset-0 grid place-items-center bg-white/[0.08]">

@@ -13,8 +13,9 @@
   /* Apple system colours */
   --color-sys-orange: #ff9500;
   --color-sys-orange-dark: #ff9f0a;
-  --color-sys-blue: #007aff;
-  --color-sys-blue-dark: #0a84ff;
+  /* The accent colour (Settings → General → Accent; App.jsx sets --accent). */
+  --color-sys-blue: var(--accent, #007aff);
+  --color-sys-blue-dark: var(--accent-dark, #0a84ff);
   --ease-apple: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
@@ -50,16 +51,16 @@ button {
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  background: rgb(255 255 255 / 0.34);
+  background: rgb(255 255 255 / calc(0.34 * var(--glass, 1)));
   box-shadow:
     inset 0 0 0 0.5px rgb(255 255 255 / 0.55),
     0 0 0 0.5px rgb(0 0 0 / 0.12),
     0 10px 30px -8px rgb(0 0 0 / 0.28);
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
-  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(calc(30px * var(--glass-blur, 1))) saturate(180%);
+  backdrop-filter: blur(calc(30px * var(--glass-blur, 1))) saturate(180%);
 }
 [data-theme="dark"] .dock-material {
-  background: rgb(38 38 40 / 0.46);
+  background: rgb(38 38 40 / calc(0.46 * var(--glass, 1)));
   box-shadow:
     inset 0 0 0 0.5px rgb(255 255 255 / 0.16),
     0 0 0 0.5px rgb(0 0 0 / 0.5),
@@ -72,13 +73,13 @@ button {
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  background: rgb(255 255 255 / 0.55);
+  background: rgb(255 255 255 / calc(0.55 * var(--glass, 1)));
   box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.6);
-  -webkit-backdrop-filter: blur(30px) saturate(170%);
-  backdrop-filter: blur(30px) saturate(170%);
+  -webkit-backdrop-filter: blur(calc(30px * var(--glass-blur, 1))) saturate(170%);
+  backdrop-filter: blur(calc(30px * var(--glass-blur, 1))) saturate(170%);
 }
 [data-theme="dark"] .widget-material {
-  background: rgb(30 30 32 / 0.55);
+  background: rgb(30 30 32 / calc(0.55 * var(--glass, 1)));
   box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.14);
 }
 

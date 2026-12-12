@@ -151,7 +151,7 @@ function WifiPanel({ onClose }) {
       {on && (
         <>
           {status?.wifi?.connected && (
-            <div className="mb-2 flex items-center justify-between rounded-xl bg-[#0a84ff]/10 px-3 py-2 text-[#0a84ff]">
+            <div className="mb-2 flex items-center justify-between rounded-xl bg-[var(--accent-dark,#0a84ff)]/10 px-3 py-2 text-[var(--accent-dark,#0a84ff)]">
               <div>
                 <div className="font-semibold">{status.wifi.ssid}</div>
                 <div className="text-[11.5px] opacity-80">{status.internet ? "Connected · Internet" : "Connected · No internet"}</div>
@@ -174,14 +174,14 @@ function WifiPanel({ onClose }) {
                 onClick={() => connect(n)}
                 className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-black/5 dark:hover:bg-white/10"
               >
-                <span className={n.connected ? "text-[#0a84ff]" : "opacity-70"}>
+                <span className={n.connected ? "text-[var(--accent-dark,#0a84ff)]" : "opacity-70"}>
                   <Bars signal={n.signal} />
                 </span>
                 <span className="min-w-0 flex-1 truncate font-medium">{n.ssid}</span>
                 {busy === n.ssid ? (
                   <RefreshCw size={13} className="animate-spin opacity-60" />
                 ) : n.connected ? (
-                  <Check size={15} className="text-[#0a84ff]" />
+                  <Check size={15} className="text-[var(--accent-dark,#0a84ff)]" />
                 ) : n.secure ? (
                   <Lock size={12} className="opacity-45" />
                 ) : null}
@@ -244,7 +244,7 @@ function BluetoothPanel({ onClose }) {
                 title="Open Bluetooth settings to connect or disconnect"
                 className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-black/5 dark:hover:bg-white/10"
               >
-                <span className={`grid h-7 w-7 place-items-center rounded-full ${d.connected ? "bg-[#0a84ff] text-white" : "bg-black/[0.08] dark:bg-white/[0.12]"}`}>
+                <span className={`grid h-7 w-7 place-items-center rounded-full ${d.connected ? "bg-[var(--accent-dark,#0a84ff)] text-white" : "bg-black/[0.08] dark:bg-white/[0.12]"}`}>
                   <Bluetooth size={14} />
                 </span>
                 <span className="min-w-0 flex-1">

@@ -31,6 +31,7 @@ import { DropZone, ShelfPanel, useClipboard, useFileDrop, useShelf } from "./Isl
 import { AppsPanel } from "./IslandApps";
 import LocalPlayer from "./LocalPlayer";
 import { RollingText, SCENES, Scene } from "./MoreWidgets";
+import { BeatGlow, CompactDownload, DoneCard, HudView, ShotCard, UpdateCard, useDownloads, useHud, useShot, useUpdate } from "./IslandExtras";
 import { invoke, isTauri } from "../lib/tauri";
 import { useHitArea } from "../hooks/useHitArea";
 import { useClock } from "../hooks/useClock";
@@ -64,6 +65,13 @@ const SIZE = {
   compactMedia: { width: 200, height: 32, borderRadius: 16 },
   compactTimer: { width: 184, height: 32, borderRadius: 16 },
   alert: { width: 372, height: 76, borderRadius: 38 },
+  // Volume / brightness / Caps Lock bar.
+  hud: { width: 290, height: 34, borderRadius: 17 },
+  // A screenshot with Save / Open.
+  shot: { width: 372, height: 108, borderRadius: 36 },
+  compactDownload: { width: 250, height: 32, borderRadius: 16 },
+  downloadDone: { width: 392, height: 76, borderRadius: 38 },
+  update: { width: 392, height: 76, borderRadius: 38 },
   // The line being sung, in the small island (a little bigger, in the album's colours).
   compactLyrics: { width: 360, height: 36, borderRadius: 18 },
   // The open island with lyrics: art, song name and the words.
@@ -145,6 +153,10 @@ export default function Island({ config, theme }) {
     return () => clearTimeout(t);
   }, [alert]);
   useBatteryAlerts(setAlert);
+  const hud = useHud(config.island?.hud !== false);
+  const [shot, setShot] = useShot(config.island?.shotPreview !== false);
+  const downloads = useDownloads(config.island?.downloads !== false);
+  const [update, setUpdate] = useUpdate();
 
   const shelf = useShelf();
   const clips = useClipboard();
@@ -194,9 +206,14 @@ export default function Island({ config, theme }) {
 
   let view;
   if (dragNear || drop.over) view = "drop";
+  else if (hud) view = "hud";
+  else if (shot) view = "shot";
+  else if (downloads.done) view = "downloadDone";
+  else if (update) view = "update";
   else if (alert) view = "alert";
   else if (expanded) view = shownPanel;
   else if (musicActive) view = "compactMedia";
+  else if (downloads.active.length) view = "compactDownload";
   else if (timer.active) view = "compactTimer";
   else view = shelf.files.length ? "idleShelf" : "idle";
   const showBubble = view === "compactMedia" && timer.active;
@@ -225,6 +242,8 @@ export default function Island({ config, theme }) {
     <div className="pointer-events-none fixed inset-x-0 top-0 flex justify-center pt-1.5">
       {isTauri && <LocalPlayer config={config} />}
       <div ref={wrapRef} {...domHandlers} {...drop.dom} className="pointer-events-auto flex items-start gap-2">
+        <div className="relative">
+        <BeatGlow on={config.island?.beatGlow !== false && !!media?.playing} rgb={artRgb} radius={size.borderRadius} />
         <motion.div
           initial={false}
           animate={size}
@@ -264,6 +283,11 @@ export default function Island({ config, theme }) {
               {view === "compactMedia" &&
                 (lyricsCompact ? <CompactLyrics media={media} lyrics={lyrics} /> : <CompactMedia media={media} accent={accent} />)}
               {view === "compactTimer" && <CompactTimer timer={timer} />}
+              {view === "hud" && <HudView hud={hud} />}
+              {view === "shot" && <ShotCard shot={shot} onDone={() => setShot(null)} />}
+              {view === "compactDownload" && <CompactDownload active={downloads.active} />}
+              {view === "downloadDone" && <DoneCard done={downloads.done} onDone={downloads.clearDone} />}
+              {view === "update" && <UpdateCard info={update} onDone={() => setUpdate(null)} />}
               {view === "media" &&
                 (lyricsOpen ? (
                   <LyricsPanel
@@ -302,6 +326,7 @@ export default function Island({ config, theme }) {
             )}
           </AnimatePresence>
         </motion.div>
+        </div>
 
         <AnimatePresence>
           {showBubble && (

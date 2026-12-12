@@ -42,6 +42,28 @@ pub struct Config {
     pub labs_pending: Option<String>,
     /// Set when a feature was switched off that way (shown once in Settings).
     pub labs_note: Option<String>,
+    /// Nortch Search (a quick search box for apps, settings, sums and the web).
+    pub search: SearchConfig,
+    /// Accent colour: "blue", "purple", "pink", "red", "orange", "green", "graphite" or "album".
+    pub accent: String,
+    /// Glass of the island, dock and widgets: "clear", "normal" or "frosted".
+    pub glass: String,
+    /// Look for a new version of Nortch now and then.
+    pub check_updates: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SearchConfig {
+    pub enabled: bool,
+    /// "alt+space" | "ctrl+space" | "ctrl+alt+space" | "win+alt+space"
+    pub hotkey: String,
+}
+
+impl Default for SearchConfig {
+    fn default() -> Self {
+        Self { enabled: true, hotkey: "alt+space".into() }
+    }
 }
 
 /// The newer features, each off by default ("Labs" in Settings).
@@ -112,6 +134,10 @@ pub struct MusicConfig {
     pub floating_look: String,
     /// Show the next line under the one being sung.
     pub floating_next: bool,
+    /// Your music files: equalizer preset ("flat", "bass", "vocal", "treble", "loud").
+    pub eq: String,
+    /// Your music files: fade out and in between songs.
+    pub smooth: bool,
 }
 
 impl Default for MusicConfig {
@@ -127,6 +153,8 @@ impl Default for MusicConfig {
             floating_rect: None,
             floating_look: "glass".into(),
             floating_next: true,
+            eq: "flat".into(),
+            smooth: false,
         }
     }
 }
@@ -205,6 +233,14 @@ pub struct IslandConfig {
     pub clock_bg: String,
     /// The video or photo for "media" (a file in widget-media/island-clock).
     pub clock_media: String,
+    /// Volume, brightness and Caps Lock show as a bar in the island.
+    pub hud: bool,
+    /// The island glows to the beat while music plays.
+    pub beat_glow: bool,
+    /// A screenshot (or a copied picture) pops out of the island with Save / Open.
+    pub shot_preview: bool,
+    /// Downloads in progress show as a Live Activity; a finished one offers Open.
+    pub downloads: bool,
 }
 
 fn default_panels() -> Vec<String> {
@@ -231,6 +267,10 @@ pub struct DockConfig {
     pub minimize_effect: bool,
     /// "genie" (the window pours into its icon) or "scale" (it shrinks into it).
     pub minimize_style: String,
+    /// Point at an open app in the Dock to see live previews of its windows.
+    pub previews: bool,
+    /// The Dock takes on the colours of the album art while music plays.
+    pub album_tint: bool,
     /// Show open apps that aren't pinned, after the divider (like a Mac).
     pub show_running: bool,
     /// Open websites in their own app window (Microsoft Edge app mode) instead of a browser tab.
@@ -295,6 +335,10 @@ impl Default for IslandConfig {
             show_all_apps: true,
             clock_bg: "none".into(),
             clock_media: String::new(),
+            hud: true,
+            beat_glow: true,
+            shot_preview: true,
+            downloads: true,
         }
     }
 }
@@ -322,6 +366,8 @@ impl Default for DockConfig {
             hide_taskbar: false,
             minimize_effect: false,
             minimize_style: "genie".into(),
+            previews: true,
+            album_tint: false,
             show_running: true,
             web_app_windows: true,
             auto_hide: true,
@@ -511,6 +557,10 @@ impl Default for Config {
             system: SystemState::default(),
             labs_pending: None,
             labs_note: None,
+            search: SearchConfig::default(),
+            accent: "blue".into(),
+            glass: "normal".into(),
+            check_updates: true,
         }
     }
 }

@@ -263,7 +263,8 @@ mod imp {
                     last = Instant::now();
                     let frame = an.frame();
                     let _ = app.emit_to("widgets", "spectrum://bands", frame.clone());
-                    let _ = app.emit_to("lyrics", "spectrum://bands", frame);
+                    let _ = app.emit_to("lyrics", "spectrum://bands", frame.clone());
+                    let _ = app.emit_to("island", "spectrum://bands", frame);
                 }
             };
             let _ = client.Stop();

@@ -121,6 +121,45 @@ pub async fn clip_paste(app: AppHandle, id: u64, paste: Option<bool>) -> Result<
     .map_err(|e| e.to_string())?
 }
 
+/// The last picture copied (as a .bmp), served to the island at `/shot?v=…`.
+static SHOT: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+static SHOT_VERSION: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Shot {
+    version: u64,
+    width: i32,
+    height: i32,
+}
+
+/// Today's date, "2026-12-12" (local time).
+pub fn today() -> String {
+    imp::stamp().chars().take(10).collect()
+}
+
+pub fn shot_bytes() -> Option<Vec<u8>> {
+    SHOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
+/// Saves a screenshot (PNG from the island) to Pictures\Screenshots and returns its path.
+#[tauri::command(async)]
+pub fn save_screenshot(data: String) -> Result<String, String> {
+    use base64::Engine;
+    let b64 = data.split_once(',').map_or(data.as_str(), |(_, b)| b);
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
+    let dir = std::path::PathBuf::from(crate::launcher::expand_env(r"%USERPROFILE%\Pictures\Screenshots"));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut path = dir.join(format!("Nortch {}.png", imp::stamp()));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("Nortch {} ({n}).png", imp::stamp()));
+        n += 1;
+    }
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path.display().to_string())
+}
+
 pub fn spawn(app: AppHandle) {
     app.state::<ClipState>().load();
     crate::log::supervised("clipboard", move || {
@@ -137,7 +176,17 @@ pub fn spawn(app: AppHandle) {
                 continue;
             }
             last_seq = seq;
-            if !app.state::<crate::config::ConfigState>().get().island.clipboard {
+            let island = app.state::<crate::config::ConfigState>().get().island;
+            // A screenshot (or any picture copied): the island shows it with Save / Open.
+            if island.shot_preview {
+                if let Some((bmp, w, h)) = imp::read_dib() {
+                    let v = SHOT_VERSION.fetch_add(1, Ordering::Relaxed) + 1;
+                    *SHOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(bmp);
+                    let _ = app.emit_to("island", "shot://new", Shot { version: v, width: w, height: h });
+                    continue;
+                }
+            }
+            if !island.clipboard {
                 continue;
             }
             if let Some(text) = imp::read_text() {
@@ -201,6 +250,61 @@ mod imp {
             }
         }
         false
+    }
+
+    /// "2026-12-12 at 16.43.05" in local time.
+    pub fn stamp() -> String {
+        let mut t: windows_sys::Win32::Foundation::SYSTEMTIME = unsafe { std::mem::zeroed() };
+        unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t) };
+        format!("{:04}-{:02}-{:02} at {:02}.{:02}.{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+    }
+
+    /// The picture on the clipboard as a .bmp file (bytes, width, height).
+    pub fn read_dib() -> Option<(Vec<u8>, i32, i32)> {
+        const CF_DIB: u32 = 8;
+        let dib = unsafe {
+            if IsClipboardFormatAvailable(CF_DIB) == 0 || !open() {
+                return None;
+            }
+            let got = (|| {
+                let h = GetClipboardData(CF_DIB);
+                if h.is_null() {
+                    return None;
+                }
+                let p = GlobalLock(h) as *const u8;
+                if p.is_null() {
+                    return None;
+                }
+                let size = GlobalSize(h).min(256 * 1024 * 1024);
+                let bytes = std::slice::from_raw_parts(p, size).to_vec();
+                GlobalUnlock(h);
+                Some(bytes)
+            })();
+            CloseClipboard();
+            got?
+        };
+        if dib.len() < 40 {
+            return None;
+        }
+        let u32_at = |o: usize| u32::from_le_bytes([dib[o], dib[o + 1], dib[o + 2], dib[o + 3]]);
+        let header = u32_at(0) as usize;
+        let (w, h) = (u32_at(4) as i32, u32_at(8) as i32);
+        let bits = u16::from_le_bytes([dib[14], dib[15]]) as u32;
+        let compression = u32_at(16);
+        let used = u32_at(32) as usize;
+        if !(40..=dib.len()).contains(&header) || w <= 0 || h == 0 || matches!(compression, 4 | 5) || bits == 0 {
+            return None;
+        }
+        let colors = if bits <= 8 { if used > 0 { used } else { 1usize << bits } } else { used };
+        let masks = if compression == 3 && header == 40 { 12 } else { 0 };
+        let offset = 14 + header + masks + colors * 4;
+        let mut bmp = Vec::with_capacity(14 + dib.len());
+        bmp.extend_from_slice(b"BM");
+        bmp.extend_from_slice(&((14 + dib.len()) as u32).to_le_bytes());
+        bmp.extend_from_slice(&[0; 4]);
+        bmp.extend_from_slice(&(offset as u32).to_le_bytes());
+        bmp.extend_from_slice(&dib);
+        Some((bmp, w, h.abs()))
     }
 
     pub fn read_text() -> Option<String> {
@@ -290,6 +394,12 @@ mod imp {
     }
     pub fn read_text() -> Option<String> {
         None
+    }
+    pub fn read_dib() -> Option<(Vec<u8>, i32, i32)> {
+        None
+    }
+    pub fn stamp() -> String {
+        String::new()
     }
     pub fn set_text(_text: &str) -> Result<(), String> {
         Err("Windows only".into())

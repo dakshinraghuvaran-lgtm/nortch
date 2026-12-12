@@ -220,6 +220,71 @@ pub async fn media_control(app: AppHandle, action: String, position_ms: Option<f
     result
 }
 
+/// Pauses everything that's playing (the sleep timer).
+pub async fn pause_everything(app: AppHandle) {
+    crate::music::local_control(app.clone(), "pause".into(), None, None);
+    let _ = imp::pause_all().await;
+    refresh_soon();
+}
+
+/* ---------------- sleep timer ---------------- */
+
+/// When the sleep timer stops the music (unix ms; 0 = off).
+static SLEEP_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// Sleep timer: stop the music in `minutes` (or when this song ends); `None` cancels.
+/// Works whatever is playing. Returns when it'll stop (unix ms, 0 = off).
+#[tauri::command]
+pub fn sleep_timer(app: AppHandle, minutes: Option<f64>, end_of_song: Option<bool>) -> u64 {
+    use std::sync::atomic::Ordering;
+    let at = if end_of_song == Some(true) {
+        let now = app.state::<MediaState>().current.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        match now {
+            Some(n) if n.duration_ms > 0.0 => {
+                let pos = n.position_ms + if n.playing && n.updated_at_ms > 0.0 { unix_ms() as f64 - n.updated_at_ms } else { 0.0 };
+                unix_ms() + (n.duration_ms - pos).max(1000.0) as u64
+            }
+            _ => 0,
+        }
+    } else {
+        minutes.filter(|m| *m > 0.0).map_or(0, |m| unix_ms() + (m * 60_000.0) as u64)
+    };
+    SLEEP_AT.store(at, Ordering::Relaxed);
+    let _ = app.emit("sleep://state", at);
+    if at != 0 {
+        start_sleep_watch(app);
+    }
+    at
+}
+
+#[tauri::command]
+pub fn sleep_state() -> u64 {
+    SLEEP_AT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn start_sleep_watch(app: AppHandle) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    if RUNNING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    crate::log::supervised("sleep-timer", move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let at = SLEEP_AT.load(Ordering::Relaxed);
+        if at != 0 && unix_ms() >= at {
+            SLEEP_AT.store(0, Ordering::Relaxed);
+            crate::log::line("sleep timer: stopping the music");
+            let handle = app.clone();
+            tauri::async_runtime::block_on(pause_everything(handle));
+            let _ = app.emit("sleep://state", 0u64);
+        }
+    });
+}
+
 /// Wakes the Now Playing watcher early, so every window shows the new state right away.
 pub static KICK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 

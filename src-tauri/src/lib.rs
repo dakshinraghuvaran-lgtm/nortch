@@ -15,23 +15,30 @@
 //! (see `hit_test.rs`).
 
 mod apps;
+mod backup;
 mod assets;
 mod clipboard;
 mod config;
+mod downloads;
 mod control;
 mod genie;
 mod hit_test;
+mod hud;
 mod icons;
 mod launcher;
 mod log;
 mod lyrics;
 mod media;
 mod music;
+mod net;
 mod spectrum;
 mod netclock;
 mod placement;
+mod preview;
+mod search;
 mod shelf;
 mod system;
+mod updater;
 mod widget_media;
 #[cfg(windows)]
 mod win;
@@ -50,7 +57,7 @@ use hit_test::HitZones;
 /// Transparent, click-through surfaces made at startup (hit-tested by hit_test.rs).
 /// The widgets and library windows are only made when they're first needed.
 const SURFACES: [&str; 2] = ["island", "dock"];
-const ALL_PAGES: [&str; 6] = ["island", "dock", "widgets", "library", "settings", "lyrics"];
+const ALL_PAGES: [&str; 8] = ["island", "dock", "widgets", "library", "settings", "lyrics", "search", "preview"];
 /// Passed by the "Start with Windows" entry, so sign-in doesn't pop the settings window.
 const AUTOSTART_ARG: &str = "--autostart";
 
@@ -93,6 +100,7 @@ pub fn apply_config(app: &AppHandle) {
     }
     set_visible(app, "lyrics", cfg.music.floating && !safe());
     app.state::<HitZones>().set_dock_on_top(cfg.dock.always_on_top || safe());
+    search::refresh_hotkey();
     apply_system(app);
     if let Some(items) = app.try_state::<TrayItems>() {
         let _ = items.island.set_checked(cfg.show_island);
@@ -275,7 +283,7 @@ pub const BROWSER_ARGS: &str =
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
 
 /// A transparent, frameless, click-through surface like the island and dock.
-fn surface_builder<'a>(app: &'a AppHandle, label: &'a str, title: &str, on_top: bool) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+pub(crate) fn surface_builder<'a>(app: &'a AppHandle, label: &'a str, title: &str, on_top: bool) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
     WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title(title)
         .inner_size(800.0, 600.0)
@@ -297,7 +305,7 @@ fn surface_builder<'a>(app: &'a AppHandle, label: &'a str, title: &str, on_top: 
 /// A page whose web process crashes or hangs reloads by itself, instead of the window
 /// staying blank or frozen. If WebView2 itself goes away, Nortch restarts (not in the
 /// first minute, so a broken start can't loop).
-fn guard_page(app: &AppHandle, w: &WebviewWindow) {
+pub(crate) fn guard_page(app: &AppHandle, w: &WebviewWindow) {
     #[cfg(windows)]
     {
         let label = w.label().to_string();
@@ -1109,6 +1117,21 @@ pub fn run() {
             lyrics_window_drag,
             lyrics_window_resize,
             spectrum::set_spectrum,
+            clipboard::save_screenshot,
+            updater::check_update,
+            backup::backup_settings,
+            preview::dock_preview,
+            media::sleep_timer,
+            media::sleep_state,
+            preview::preview_activate,
+            preview::preview_close,
+            backup::restore_settings,
+            search::search_files,
+            search::open_url,
+            search::fx_rate,
+            search::hide_search,
+            search::open_search,
+            updater::install_update,
             focus_window,
             media::media_open_source,
             launcher::quick_action,
@@ -1277,6 +1300,12 @@ pub fn run() {
             }
 
             media::spawn(handle.clone());
+            hud::spawn(handle.clone());
+            updater::spawn(handle.clone());
+            search::spawn(handle.clone());
+            if !safe() {
+                downloads::spawn(handle.clone());
+            }
             shelf::load(&handle);
             if !safe() {
                 clipboard::spawn(handle.clone());

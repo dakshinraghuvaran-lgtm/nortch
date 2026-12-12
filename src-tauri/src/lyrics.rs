@@ -21,6 +21,9 @@ pub struct Line {
     /// When the line starts, in ms from the start of the song.
     pub t: f64,
     pub text: String,
+    /// When each word starts (ms), for word-timed lyrics; empty for most songs.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ws: Vec<f64>,
 }
 
 /// One version of a song's lyrics. A song can have several in the library, e.g.
@@ -268,10 +271,18 @@ pub fn parse_lrc(src: &str) -> Vec<Line> {
                 stamps.push(t);
             }
         }
-        // Word-timed ("enhanced") LRC: drop the <00:12.34> marks inside the line.
+        // Word-timed ("enhanced") LRC: the <00:12.34> marks before each word give exact
+        // karaoke timing; the shown text drops them.
         let text = strip_word_stamps(rest).trim().to_string();
+        let mut ws = word_times(rest);
+        let words = text.split_whitespace().count();
+        if ws.len() < words || words == 0 {
+            ws.clear();
+        } else {
+            ws.truncate(words);
+        }
         for t in stamps {
-            out.push(Line { t, text: text.clone() });
+            out.push(Line { t, text: text.clone(), ws: ws.clone() });
         }
     }
     out.sort_by(|a, b| a.t.total_cmp(&b.t));
@@ -283,6 +294,21 @@ fn stamp(tag: &str) -> Option<f64> {
     let m: f64 = m.trim().parse().ok()?;
     let s: f64 = s.trim().replace(',', ".").parse().ok()?;
     Some((m * 60.0 + s) * 1000.0)
+}
+
+/// The <mm:ss.xx> marks in a line, in order (ms).
+fn word_times(s: &str) -> Vec<f64> {
+    let mut out = Vec::new();
+    let mut rest = s;
+    while let Some(a) = rest.find('<') {
+        let after = &rest[a + 1..];
+        let Some(b) = after.find('>') else { break };
+        if let Some(t) = stamp(&after[..b]) {
+            out.push(t);
+        }
+        rest = &after[b + 1..];
+    }
+    out
 }
 
 fn strip_word_stamps(s: &str) -> String {
@@ -417,7 +443,7 @@ mod tests {
     fn parses_lrc() {
         let l = parse_lrc("[ar:Someone]\n[00:12.50] வணக்கம்\n[00:15.00][01:15.00] Hola <00:15.20>amigo\n[00:20.00]\n");
         assert_eq!(l.len(), 4);
-        assert_eq!(l[0], Line { t: 12_500.0, text: "வணக்கம்".into() });
+        assert_eq!(l[0], Line { t: 12_500.0, text: "வணக்கம்".into(), ws: vec![] });
         assert_eq!(l[1].text, "Hola amigo");
         assert_eq!(l[2].text, "");
         assert_eq!(l[3].t, 75_000.0);

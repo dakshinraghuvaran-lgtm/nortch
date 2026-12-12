@@ -93,7 +93,7 @@ export function useLyrics(media, enabled = true, script = "latin") {
       return {
         ...chosen,
         script: "both",
-        lines: chosen.lines.map((l) => ({ t: l.t, text: l.text, sub: hasIndic(l.text) ? toLatin(l.text) : "" })),
+        lines: chosen.lines.map((l) => ({ t: l.t, text: l.text, ws: l.ws, sub: hasIndic(l.text) ? toLatin(l.text) : "" })),
         plain: chosen.plain
           .split("\n")
           .map((l) => (hasIndic(l) ? `${l}\n${toLatin(l)}` : l))
@@ -104,7 +104,7 @@ export function useLyrics(media, enabled = true, script = "latin") {
     return {
       ...chosen,
       script,
-      lines: chosen.lines.map((l) => ({ t: l.t, text: f(l.text) })),
+      lines: chosen.lines.map((l) => ({ t: l.t, text: f(l.text), ws: l.ws })),
       plain: chosen.plain.split("\n").map(f).join("\n"),
     };
   }, [chosen, script]);
@@ -142,6 +142,20 @@ export function useLyrics(media, enabled = true, script = "latin") {
     const span = nxt ? nxt.t - cur.t : 5000;
     const fill = Math.max(800, Math.min(span * 0.9, 900 + 95 * cur.text.length));
     progress = Math.min(1, Math.max(0, (pos - cur.t) / fill));
+    // Word-timed lyrics: each word fills exactly while it's sung.
+    const words = cur.ws?.length ? cur.text.split(/\s+/).filter(Boolean) : null;
+    if (words && words.length === cur.ws.length) {
+      const total = Math.max(1, cur.text.length);
+      let acc = 0;
+      for (let i = 0; i < words.length; i++) {
+        const start = cur.ws[i];
+        const end = i + 1 < words.length ? cur.ws[i + 1] : Math.min(nxt ? nxt.t : start + 1500, start + 1500);
+        const f = pos <= start ? 0 : pos >= end ? 1 : (pos - start) / Math.max(1, end - start);
+        acc += (words[i].length + (i < words.length - 1 ? 1 : 0)) * f;
+        if (f < 1) break;
+      }
+      progress = Math.min(1, acc / total);
+    }
   }
   const intro = shown.synced && index === -1 && lines.length > 0;
   // Waiting for the next line (intro, or an instrumental gap): the three dots fill up.

@@ -65,11 +65,13 @@ pub async fn control_status() -> Result<Status, String> {
 
 #[tauri::command]
 pub async fn set_volume(level: f32) -> Result<(), String> {
+    crate::hud::quiet();
     blocking(move || imp::set_volume(level.clamp(0.0, 1.0))).await?
 }
 
 #[tauri::command]
 pub async fn set_mute(muted: bool) -> Result<(), String> {
+    crate::hud::quiet();
     blocking(move || imp::set_mute(muted)).await?
 }
 

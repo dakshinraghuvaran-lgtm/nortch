@@ -94,13 +94,13 @@ export default function Settings({ theme }) {
             }`}
           >
             {page === id && (
-              <motion.span layoutId="nav" className="absolute inset-0 rounded-md bg-[#007aff]" transition={{ type: "spring", stiffness: 500, damping: 38 }} />
+              <motion.span layoutId="nav" className="absolute inset-0 rounded-md bg-[var(--accent,#007aff)]" transition={{ type: "spring", stiffness: 500, damping: 38 }} />
             )}
             <Icon size={15} strokeWidth={2} className="relative" />
             <span className="relative font-medium">{label}</span>
           </button>
         ))}
-        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 2.2.2</div>
+        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 2.3.0</div>
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
@@ -141,7 +141,7 @@ function GeneralPage({ cfg, update }) {
     <>
       <Title>General</Title>
       {labsNote && (
-        <div className="mb-6 rounded-xl bg-[#e8f1ff] p-4 text-[13px] leading-relaxed text-[#0b3d91] ring-1 ring-[#007aff]/30 dark:bg-[#10223f] dark:text-[#9cc3ff]">
+        <div className="mb-6 rounded-xl bg-[#e8f1ff] p-4 text-[13px] leading-relaxed text-[#0b3d91] ring-1 ring-[var(--accent,#007aff)]/30 dark:bg-[#10223f] dark:text-[#9cc3ff]">
           <div className="mb-1 font-semibold">“{LAB_INFO[labsNote]?.name ?? labsNote}” was switched off</div>
           Nortch didn't start properly after it was turned on, so it was turned off again automatically. Everything
           else is back to normal.
@@ -181,7 +181,43 @@ function GeneralPage({ cfg, update }) {
             </button>
           ))}
         </div>
+        <Row label="Accent colour" hint="Buttons, highlights and progress bars everywhere. Album art follows the song playing.">
+          <div className="flex items-center gap-1.5">
+            {[
+              ["blue", "#0a84ff"],
+              ["purple", "#bf5af2"],
+              ["pink", "#ff375f"],
+              ["red", "#ff453a"],
+              ["orange", "#ff9f0a"],
+              ["green", "#30d158"],
+              ["graphite", "#98989d"],
+              ["album", "conic-gradient(#ff375f, #ff9f0a, #30d158, #0a84ff, #bf5af2, #ff375f)"],
+            ].map(([k, c]) => (
+              <button
+                key={k}
+                title={k === "album" ? "Album art" : k[0].toUpperCase() + k.slice(1)}
+                onClick={() => update((x) => (x.accent = k))}
+                className={`h-[22px] w-[22px] rounded-full transition ${(cfg.accent ?? "blue") === k ? "ring-2 ring-black/40 ring-offset-2 ring-offset-white dark:ring-white/70 dark:ring-offset-[#2b2b2d]" : "hover:scale-110"}`}
+                style={{ background: c }}
+              />
+            ))}
+          </div>
+        </Row>
+        <Row label="Glass" hint="How see-through the Dock and widgets are">
+          <Seg
+            value={cfg.glass ?? "normal"}
+            choices={[
+              ["clear", "Clear"],
+              ["normal", "Normal"],
+              ["frosted", "Frosted"],
+            ]}
+            onChange={(v) => update((c) => (c.glass = v))}
+          />
+        </Row>
       </Group>
+
+      <SearchGroup cfg={cfg} update={update} />
+      <UpdatesGroup cfg={cfg} update={update} />
 
       <Group label="Time">
         <Row label="Time zone" hint="The island and widgets show the time here">
@@ -217,6 +253,10 @@ function GeneralPage({ cfg, update }) {
             }}
           />
         </Row>
+      </Group>
+
+      <Group label="Backup" hint="Settings and notes in one file — for a new PC or after a reset. Photos and videos in widgets aren't included.">
+        <BackupRow />
       </Group>
 
       <Group label="Tip">
@@ -289,6 +329,12 @@ function DockPage({ cfg, update }) {
         </Row>
         <Row label="Open websites as apps" hint="Websites in the Dock open in their own window, without tabs">
           <Toggle on={cfg.dock.webAppWindows !== false} onChange={(v) => update((c) => (c.dock.webAppWindows = v))} />
+        </Row>
+        <Row label="Window previews" hint="Rest the pointer on an open app to see its windows; click one to switch, × to close it">
+          <Toggle on={cfg.dock.previews !== false} onChange={(v) => update((c) => (c.dock.previews = v))} />
+        </Row>
+        <Row label="Album colours" hint="The Dock takes on the colours of the album art while music plays">
+          <Toggle on={!!cfg.dock.albumTint} onChange={(v) => update((c) => (c.dock.albumTint = v))} />
         </Row>
       </Group>
 
@@ -465,6 +511,20 @@ function IslandPage({ cfg, update }) {
           <Toggle on={isl.clipboard !== false} onChange={(v) => update((c) => (c.island.clipboard = v))} />
         </Row>
       </Group>
+      <Group label="Live activities">
+        <Row label="Volume, brightness and Caps Lock" hint="A bar in the island when they change">
+          <Toggle on={isl.hud !== false} onChange={(v) => update((c) => (c.island.hud = v))} />
+        </Row>
+        <Row label="Beat glow" hint="The island glows with the music's bass">
+          <Toggle on={isl.beatGlow !== false} onChange={(v) => update((c) => (c.island.beatGlow = v))} />
+        </Row>
+        <Row label="Screenshot preview" hint="A screenshot (or a copied picture) pops out of the island with Save and Open">
+          <Toggle on={isl.shotPreview !== false} onChange={(v) => update((c) => (c.island.shotPreview = v))} />
+        </Row>
+        <Row label="Downloads" hint="Downloads into your Downloads folder show their progress, then Open">
+          <Toggle on={isl.downloads !== false} onChange={(v) => update((c) => (c.island.downloads = v))} />
+        </Row>
+      </Group>
       <Group label="Options">
         <Row label="24-hour clock">
           <Toggle on={isl.use24h} onChange={(v) => update((c) => (c.island.use24h = v))} />
@@ -477,6 +537,141 @@ function IslandPage({ cfg, update }) {
         </Row>
       </Group>
     </>
+  );
+}
+
+/** A small segmented control for the light Settings look. */
+function Seg({ value, choices, onChange }) {
+  return (
+    <div className="flex rounded-lg bg-black/[0.06] p-0.5 dark:bg-white/[0.08]">
+      {choices.map(([k, l]) => (
+        <button
+          key={k}
+          onClick={() => onChange(k)}
+          className={`rounded-md px-3 py-1 text-[12px] font-medium transition ${value === k ? "bg-white shadow-sm dark:bg-white/20" : "text-black/60 dark:text-white/60"}`}
+        >
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Nortch Search: on/off and its shortcut. */
+function SearchGroup({ cfg, update }) {
+  const sc = cfg.search ?? { enabled: true, hotkey: "alt+space" };
+  const [taken, setTaken] = useState(false);
+  useEffect(() => listenHere("search://hotkey-taken", () => setTaken(true)), []);
+  useEffect(() => setTaken(false), [sc.hotkey, sc.enabled]);
+  const set = (patch) => update((c) => (c.search = { ...(c.search ?? {}), ...patch }));
+  return (
+    <Group label="Search" hint="Apps, Windows settings, your files, sums (18% of 2500), units (10 km to miles), money (100 usd to inr) and the web — press the shortcut anywhere.">
+      <Row label="Nortch Search" hint={taken ? "That shortcut is used by another app (like PowerToys Run) — pick another." : undefined}>
+        <div className="flex items-center gap-3">
+          {sc.enabled !== false && (
+            <select value={sc.hotkey ?? "alt+space"} onChange={(e) => set({ hotkey: e.target.value })} className="h-7 rounded-md bg-black/[0.05] px-1.5 outline-none dark:bg-white/[0.08]">
+              <option value="alt+space">Alt + Space</option>
+              <option value="ctrl+space">Ctrl + Space</option>
+              <option value="ctrl+alt+space">Ctrl + Alt + Space</option>
+            </select>
+          )}
+          <Toggle on={sc.enabled !== false} onChange={(v) => set({ enabled: v })} />
+        </div>
+      </Row>
+      <Row label="Try it">
+        <Button small onClick={() => invoke("open_search")}>
+          Open search
+        </Button>
+      </Row>
+    </Group>
+  );
+}
+
+/** One-click updates. */
+function UpdatesGroup({ cfg, update }) {
+  const [state, setState] = useState({ kind: "idle" });
+  useEffect(() => listenHere("update://available", (info) => info && setState({ kind: "found", info })), []);
+  const check = async () => {
+    setState({ kind: "checking" });
+    try {
+      const info = await invoke("check_update");
+      setState(info?.newer ? { kind: "found", info } : { kind: "latest", info });
+    } catch (e) {
+      setState({ kind: "error", text: String(e) });
+    }
+  };
+  const install = async () => {
+    setState((s) => ({ ...s, kind: "installing" }));
+    try {
+      await invoke("install_update", { url: state.info.url });
+    } catch (e) {
+      setState({ kind: "error", text: String(e) });
+    }
+  };
+  const text =
+    state.kind === "checking"
+      ? "Looking…"
+      : state.kind === "found"
+        ? `Nortch ${state.info.version} is ready (you have ${state.info.current}).`
+        : state.kind === "latest"
+          ? `You have the newest version (${state.info.current}).`
+          : state.kind === "installing"
+            ? "Downloading… Nortch will close and reopen by itself."
+            : state.kind === "error"
+              ? state.text
+              : "Nortch can update itself in one click.";
+  return (
+    <Group label="Updates">
+      <Row label="Update Nortch" hint={text}>
+        {state.kind === "found" ? (
+          <Button small tone="primary" onClick={install}>
+            Update now
+          </Button>
+        ) : (
+          <Button small onClick={check}>
+            {state.kind === "checking" ? "Checking…" : "Check now"}
+          </Button>
+        )}
+      </Row>
+      <Row label="Check automatically" hint="Now and then, and tell you in the island when a new version is out">
+        <Toggle on={cfg.checkUpdates !== false} onChange={(v) => update((c) => (c.checkUpdates = v))} />
+      </Row>
+    </Group>
+  );
+}
+
+function BackupRow() {
+  const [msg, setMsg] = useState("");
+  return (
+    <Row label="Back up or restore" hint={msg || "Saves a .json file you can keep anywhere"}>
+      <div className="flex gap-2">
+        <Button
+          small
+          onClick={async () => {
+            try {
+              const p = await invoke("backup_settings");
+              if (p) setMsg(`Saved to ${p}`);
+            } catch (e) {
+              setMsg(String(e));
+            }
+          }}
+        >
+          Back up…
+        </Button>
+        <Button
+          small
+          onClick={async () => {
+            try {
+              if (await invoke("restore_settings")) setMsg("Restored. Everything is back as it was in the backup.");
+            } catch (e) {
+              setMsg(String(e));
+            }
+          }}
+        >
+          Restore…
+        </Button>
+      </div>
+    </Row>
   );
 }
 
@@ -513,6 +708,22 @@ function MusicGroup({ cfg, update }) {
               <option value="one">This song</option>
               <option value="off">Off</option>
             </select>
+          </Row>
+        </>
+      )}
+      {source === "local" && (
+        <>
+          <Row label="Equalizer">
+            <select value={m.eq ?? "flat"} onChange={(e) => set({ eq: e.target.value })} className="h-7 w-52 rounded-md bg-black/[0.05] px-1.5 outline-none dark:bg-white/[0.08]">
+              <option value="flat">Flat</option>
+              <option value="bass">Bass boost</option>
+              <option value="vocal">Vocals</option>
+              <option value="treble">Treble</option>
+              <option value="loud">Loud</option>
+            </select>
+          </Row>
+          <Row label="Smooth song changes" hint="Fade out and in between songs">
+            <Toggle on={!!m.smooth} onChange={(v) => set({ smooth: v })} />
           </Row>
         </>
       )}
@@ -796,7 +1007,7 @@ function WidgetsPage({ cfg, update }) {
                             type={type}
                             value={value ?? ""}
                             onChange={(e) => setOpt(item.id, key, e.target.value)}
-                            className="h-7 w-48 rounded-md bg-black/[0.05] px-2 outline-none ring-[#007aff] focus:ring-2 dark:bg-white/[0.08]"
+                            className="h-7 w-48 rounded-md bg-black/[0.05] px-2 outline-none ring-[var(--accent,#007aff)] focus:ring-2 dark:bg-white/[0.08]"
                           />
                         ) : (
                           <select
@@ -865,7 +1076,7 @@ function WidgetsPage({ cfg, update }) {
               value={city}
               onChange={(e) => setCity(e.target.value)}
               placeholder="e.g. Chennai"
-              className="h-7 w-44 rounded-md bg-black/[0.05] px-2 outline-none ring-[#007aff] focus:ring-2 dark:bg-white/[0.08]"
+              className="h-7 w-44 rounded-md bg-black/[0.05] px-2 outline-none ring-[var(--accent,#007aff)] focus:ring-2 dark:bg-white/[0.08]"
             />
             <Button tone="primary" small>
               Save
@@ -1125,7 +1336,7 @@ function DockRow({ app, folders, onRemove, onRename, onMoveToFolder, onChildOut,
             <input
               value={app.name}
               onChange={(e) => onRename(e.target.value)}
-              className="min-w-0 flex-1 rounded bg-transparent px-1 font-medium outline-none ring-[#007aff] focus:ring-2"
+              className="min-w-0 flex-1 rounded bg-transparent px-1 font-medium outline-none ring-[var(--accent,#007aff)] focus:ring-2"
               aria-label="Folder name"
             />
             <button
@@ -1181,7 +1392,7 @@ function DockRow({ app, folders, onRemove, onRename, onMoveToFolder, onChildOut,
                 <RowIcon app={c} />
               </div>
               <div className="min-w-0 flex-1 truncate">{c.name}</div>
-              <button onClick={() => onChildOut(ci)} className="text-[11.5px] text-[#007aff] hover:underline">
+              <button onClick={() => onChildOut(ci)} className="text-[11.5px] text-[var(--accent,#007aff)] hover:underline">
                 Move out
               </button>
               <button
@@ -1454,7 +1665,7 @@ function Slider({ min, max, step, value, onChange, labels }) {
         step={step}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="flex-1 accent-[#007aff]"
+        className="flex-1 accent-[var(--accent,#007aff)]"
       />
       {labels && <span className="text-[11px] text-black/40 dark:text-white/40">{labels[1]}</span>}
     </div>
@@ -1464,9 +1675,9 @@ function Slider({ min, max, step, value, onChange, labels }) {
 function Button({ children, onClick, tone = "default", small = false, disabled = false }) {
   const tones = {
     default: "bg-white text-black/85 shadow-[0_0_0_0.5px_rgb(0_0_0/0.15),0_1px_2px_rgb(0_0_0/0.06)] hover:bg-black/[0.02] dark:bg-white/[0.1] dark:text-white dark:shadow-none dark:hover:bg-white/[0.14]",
-    primary: "bg-[#007aff] text-white hover:bg-[#0a6fe0]",
+    primary: "bg-[var(--accent,#007aff)] text-white hover:bg-[#0a6fe0]",
     danger: "bg-white text-[#ff3b30] shadow-[0_0_0_0.5px_rgb(0_0_0/0.15)] hover:bg-[#ff3b30]/5 dark:bg-white/[0.1] dark:shadow-none",
-    subtle: "text-[#007aff] hover:underline",
+    subtle: "text-[var(--accent,#007aff)] hover:underline",
   };
   return (
     <button
@@ -1490,7 +1701,7 @@ function Field({ label, value, onChange, placeholder, autoFocus }) {
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="h-8 w-full rounded-md bg-black/[0.04] px-2.5 outline-none ring-[#007aff] focus:ring-2 dark:bg-white/[0.08]"
+        className="h-8 w-full rounded-md bg-black/[0.04] px-2.5 outline-none ring-[var(--accent,#007aff)] focus:ring-2 dark:bg-white/[0.08]"
       />
     </label>
   );
@@ -1512,7 +1723,7 @@ function ThemeSwatch({ kind, active }) {
   return (
     <div
       className={`h-[58px] w-[92px] overflow-hidden rounded-lg ring-offset-2 ring-offset-white transition-shadow dark:ring-offset-[#2b2b2d] ${
-        active ? "ring-[3px] ring-[#007aff]" : "ring-1 ring-black/10 dark:ring-white/10"
+        active ? "ring-[3px] ring-[var(--accent,#007aff)]" : "ring-1 ring-black/10 dark:ring-white/10"
       }`}
     >
       {kind === "system" ? (

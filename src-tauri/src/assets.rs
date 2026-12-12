@@ -82,6 +82,18 @@ fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, req: Request<Vec<u8>>) -> Re
         return crate::widget_media::serve(rest, range);
     } else if let Some(id) = path.strip_prefix("/photo/") {
         Some(crate::photo_path(&crate::apps::percent_decode(id))).filter(|p| p.is_file())
+    } else if path == "/shot" {
+        // The last picture copied (the island's screenshot preview).
+        if let Some(bytes) = crate::clipboard::shot_bytes() {
+            return Response::builder()
+                .status(StatusCode::OK)
+                .header("Content-Type", "image/bmp")
+                .header("Access-Control-Allow-Origin", "*")
+                .header("Cache-Control", "no-store")
+                .body(Cow::Owned(bytes))
+                .unwrap();
+        }
+        None
     } else if path == "/media/art" {
         if let Some((_, bytes)) = app.state::<MediaState>().art.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
             let m = mime(Path::new(""), &bytes);

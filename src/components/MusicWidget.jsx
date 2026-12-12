@@ -8,7 +8,12 @@ import {
   Film,
   FolderOpen,
   Globe,
+  Heart,
   ListMusic,
+  ListPlus,
+  Moon,
+  SlidersVertical,
+  Waves,
   MicVocal,
   Minimize2,
   MoreHorizontal,
@@ -27,6 +32,7 @@ import { Dots, FluidArt, Marquee, PlayPause, Scrubber, SkipButton, SyncedLines, 
 import { mmss, useNowPlaying } from "../hooks/useNowPlaying";
 import { lyricsScriptOf, useLyrics, useLyricsOffset } from "../hooks/useLyrics";
 import { tintFor, useArtColor } from "../hooks/useArtColor";
+import { EQ_PRESETS, toggleFav, useFavs, useQueue, useRecent } from "../lib/musicLists";
 import { useClock } from "../hooks/useClock";
 import { assetUrl, invoke, isTauri, listenHere } from "../lib/tauri";
 import { useExtraHit, useWidgetCtx } from "../lib/widgetLayer";
@@ -260,6 +266,50 @@ export function Cover({ media, style, size, radius = 12, slide = 0.4, wide = fal
 /* ================= menu & song list (open over the desktop) ================= */
 
 
+/** The sleep timer (media.rs): when the music stops (unix ms, 0 = off), kept current. */
+export function useSleep() {
+  const [at, setAt] = useState(0);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    invoke("sleep_state", {}, 0).then((v) => setAt(v ?? 0));
+    const off = listenHere("sleep://state", (v) => setAt(v ?? 0));
+    const t = setInterval(() => tick((n) => n + 1), 20_000);
+    return () => {
+      off();
+      clearInterval(t);
+    };
+  }, []);
+  return at > Date.now() ? at : 0;
+}
+
+function SleepRow() {
+  const at = useSleep();
+  const set = (v) => invoke("sleep_timer", v === "end" ? { minutes: null, endOfSong: true } : { minutes: v === "off" ? null : Number(v), endOfSong: false });
+  const left = at ? Math.max(1, Math.round((at - Date.now()) / 60000)) : 0;
+  return (
+    <>
+      <Label>Sleep timer{at ? ` · stops in ${left >= 60 ? `${Math.floor(left / 60)} h ${left % 60} min` : `${left} min`}` : ""}</Label>
+      <div className="grid grid-cols-5 gap-1 px-1.5 pb-1">
+        {[
+          ["off", "Off"],
+          ["15", "15m"],
+          ["30", "30m"],
+          ["60", "1h"],
+          ["end", "Song end"],
+        ].map(([v, l]) => (
+          <button
+            key={v}
+            onClick={() => set(v)}
+            className={`rounded-[8px] py-[5px] text-[11px] font-semibold transition ${(v === "off" && !at) ? "bg-white/20" : "bg-white/[0.07] hover:bg-white/15"}`}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
 function MusicMenu({ config, opts, itemId, media, onClose, onSongs }) {
   const ctx = useWidgetCtx();
   const timing = useLyricsOffset(`${media?.title ?? ""}\u0001${media?.artist ?? ""}`);
@@ -292,8 +342,19 @@ function MusicMenu({ config, opts, itemId, media, onClose, onSongs }) {
             right={<span className="text-[12px] text-white/55">{{ off: "Off", all: "All songs", one: "This song" }[repeat]}</span>}
             onClick={() => saveMusic(config, { repeat: { off: "all", all: "one", one: "off" }[repeat] ?? "all" })}
           />
+          <MenuRow
+            Icon={SlidersVertical}
+            label="Equalizer"
+            right={<span className="text-[12px] text-white/55">{(EQ_PRESETS[music.eq] ?? EQ_PRESETS.flat)[0]}</span>}
+            onClick={() => {
+              const keys = Object.keys(EQ_PRESETS);
+              saveMusic(config, { eq: keys[(keys.indexOf(music.eq ?? "flat") + 1) % keys.length] });
+            }}
+          />
+          <MenuRow Icon={Waves} label="Smooth song changes" hint="Fade out and in between songs" right={<Switch on={!!music.smooth} />} onClick={() => saveMusic(config, { smooth: !music.smooth })} />
         </div>
       )}
+      <SleepRow />
       <Label>Size</Label>
       <div className="px-1.5">
         <Segmented
@@ -422,23 +483,58 @@ function SongList({ config, media, onClose }) {
   const { lib, loading, reload } = useLibrary(true);
   const [q, setQ] = useState("");
   const [sort, setSort] = useState("title");
+  const [tab, setTab] = useState("all");
+  const favs = useFavs();
+  const recent = useRecent();
+  const queue = useQueue();
   const tracks = lib?.tracks ?? [];
+  const byId = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    let l = needle
-      ? tracks.filter((t) => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(needle))
-      : tracks.slice();
-    if (sort === "artist") l.sort((a, b) => (a.artist || "~").localeCompare(b.artist || "~") || a.album.localeCompare(b.album) || a.track - b.track);
-    else if (sort === "album") l.sort((a, b) => (a.album || "~").localeCompare(b.album || "~") || a.track - b.track || a.title.localeCompare(b.title));
-    else if (sort === "recent") l.sort((a, b) => b.modified - a.modified);
+    let l =
+      tab === "favs"
+        ? favs.map((id) => byId.get(id)).filter(Boolean)
+        : tab === "recent"
+          ? recent.map((r) => byId.get(r.id)).filter(Boolean)
+          : tab === "next"
+            ? (() => {
+                const i = queue.ids.indexOf(queue.current);
+                return queue.ids.slice(Math.max(0, i + 1), i + 1 + 200).map((id) => byId.get(id)).filter(Boolean);
+              })()
+            : tracks.slice();
+    if (needle) l = l.filter((t) => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(needle));
+    if (tab === "all") {
+      if (sort === "artist") l.sort((a, b) => (a.artist || "~").localeCompare(b.artist || "~") || a.album.localeCompare(b.album) || a.track - b.track);
+      else if (sort === "album") l.sort((a, b) => (a.album || "~").localeCompare(b.album || "~") || a.track - b.track || a.title.localeCompare(b.title));
+      else if (sort === "recent") l.sort((a, b) => b.modified - a.modified);
+    }
     return l;
-  }, [tracks, q, sort]);
+  }, [tracks, byId, q, sort, tab, favs, recent, queue]);
   const shown = list.slice(0, 400);
   const local = media?.sourceId === "nortch.local";
-  const play = (t) => {
+  const toLocal = () => {
     if ((config.music?.source ?? "auto") !== "local" && config.music?.source !== "auto") saveMusic(config, { source: "local" });
-    invoke("local_control", { action: "play", id: t.id });
   };
+  const play = (t) => {
+    toLocal();
+    // From Favourites / Recent: play that list, starting here.
+    if (tab === "favs" || tab === "recent") {
+      const ids = list.map((x) => x.id);
+      const i = ids.indexOf(t.id);
+      invoke("local_control", { action: "playList", id: [...ids.slice(i), ...ids.slice(0, i)].join(",") });
+    } else invoke("local_control", { action: "play", id: t.id });
+  };
+  const playAll = () => {
+    if (!list.length) return;
+    toLocal();
+    invoke("local_control", { action: "playList", id: list.map((x) => x.id).join(",") });
+  };
+  const TABS = [
+    ["all", "All"],
+    ["favs", "♥ Favourites"],
+    ["recent", "Recent"],
+    ["next", "Up next"],
+  ];
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 px-3.5 pb-2 pt-3">
@@ -458,6 +554,9 @@ function SongList({ config, media, onClose }) {
           <X size={14} />
         </button>
       </div>
+      <div className="px-3.5 pb-2">
+        <Segmented value={tab} choices={TABS} onChange={setTab} />
+      </div>
       <div className="flex items-center gap-2 px-3.5 pb-2">
         <label className="flex h-8 flex-1 items-center gap-2 rounded-[10px] bg-white/[0.08] px-2.5">
           <Search size={13} className="text-white/45" />
@@ -468,16 +567,25 @@ function SongList({ config, media, onClose }) {
             className="min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-white/35"
           />
         </label>
-        <select
-          value={sort}
-          onChange={(e) => setSort(e.target.value)}
-          className="h-8 rounded-[10px] bg-white/[0.08] px-1.5 text-[12px] outline-none [&>option]:bg-[#1d1d20]"
-        >
-          <option value="title">A–Z</option>
-          <option value="artist">Artist</option>
-          <option value="album">Album</option>
-          <option value="recent">Newest</option>
-        </select>
+        {tab === "all" ? (
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+            className="h-8 rounded-[10px] bg-white/[0.08] px-1.5 text-[12px] outline-none [&>option]:bg-[#1d1d20]"
+          >
+            <option value="title">A–Z</option>
+            <option value="artist">Artist</option>
+            <option value="album">Album</option>
+            <option value="recent">Newest</option>
+          </select>
+        ) : (
+          tab !== "next" &&
+          list.length > 0 && (
+            <button onClick={playAll} className="flex h-8 items-center gap-1 rounded-[10px] bg-white/15 px-2.5 text-[12px] font-semibold hover:bg-white/25">
+              <Shuffle size={12} /> Play all
+            </button>
+          )
+        )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 [scrollbar-width:thin]">
         {!tracks.length && !loading && (
@@ -488,34 +596,50 @@ function SongList({ config, media, onClose }) {
             </button>
           </div>
         )}
+        {tracks.length > 0 && !list.length && (
+          <div className="px-4 py-8 text-center text-[12px] text-white/45">
+            {tab === "favs" ? "Tap ♥ on a song to add it here." : tab === "recent" ? "Songs you play show up here." : tab === "next" ? "Nothing queued. Play a song to fill this up." : "No songs match."}
+          </div>
+        )}
         {shown.map((t) => {
           const on = local && media.title === t.title && media.artist === t.artist;
+          const fav = favs.includes(t.id);
           return (
-            <button
-              key={t.id}
-              onClick={() => play(t)}
-              className={`flex w-full items-center gap-2.5 rounded-[10px] px-2 py-[6px] text-left transition-colors hover:bg-white/10 ${on ? "bg-white/[0.12]" : ""}`}
-            >
-              <span className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-[7px] bg-white/10">
-                {isTauri ? (
-                  <img
-                    src={assetUrl(`/localart/${t.id}`)}
-                    alt=""
-                    loading="lazy"
-                    draggable={false}
-                    className="h-full w-full object-cover"
-                    onError={(e) => (e.currentTarget.style.visibility = "hidden")}
-                  />
-                ) : (
-                  <Music2 size={14} className="text-white/50" />
-                )}
+            <div key={t.id} className={`group/song flex w-full items-center gap-2.5 rounded-[10px] px-2 py-[6px] transition-colors hover:bg-white/10 ${on ? "bg-white/[0.12]" : ""}`}>
+              <button onClick={() => play(t)} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
+                <span className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-[7px] bg-white/10">
+                  {isTauri ? (
+                    <img
+                      src={assetUrl(`/localart/${t.id}`)}
+                      alt=""
+                      loading="lazy"
+                      draggable={false}
+                      className="h-full w-full object-cover"
+                      onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+                    />
+                  ) : (
+                    <Music2 size={14} className="text-white/50" />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className={`block truncate text-[12.5px] font-semibold ${on ? "text-[#9db8ff]" : ""}`}>{t.title}</span>
+                  <span className="block truncate text-[11px] text-white/50">{[t.artist, t.album].filter(Boolean).join(" · ") || "Unknown artist"}</span>
+                </span>
+              </button>
+              <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/song:opacity-100">
+                <button onClick={() => invoke("local_control", { action: "playNext", id: t.id })} title="Play next" className="grid h-6 w-6 place-items-center rounded-full hover:bg-white/15">
+                  <ListPlus size={13} />
+                </button>
               </span>
-              <span className="min-w-0 flex-1">
-                <span className={`block truncate text-[12.5px] font-semibold ${on ? "text-[#9db8ff]" : ""}`}>{t.title}</span>
-                <span className="block truncate text-[11px] text-white/50">{[t.artist, t.album].filter(Boolean).join(" · ") || "Unknown artist"}</span>
-              </span>
-              <span className="shrink-0 text-[11px] tabular-nums text-white/40">{t.durationMs ? mmss(t.durationMs) : ""}</span>
-            </button>
+              <button
+                onClick={() => toggleFav(t.id)}
+                title={fav ? "Remove from favourites" : "Add to favourites"}
+                className={`grid h-6 w-6 shrink-0 place-items-center rounded-full transition hover:bg-white/15 ${fav ? "text-[#ff375f]" : "text-white/35 opacity-0 group-hover/song:opacity-100"}`}
+              >
+                <Heart size={13} fill={fav ? "currentColor" : "none"} />
+              </button>
+              <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-white/40">{t.durationMs ? mmss(t.durationMs) : ""}</span>
+            </div>
           );
         })}
         {list.length > shown.length && (

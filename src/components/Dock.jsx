@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import { GlassBackdrop } from "./GlassBackdrop";
 import DockIcon, { FolderTile, StatusGlyph } from "./DockIcon";
 import { useHitArea } from "../hooks/useHitArea";
+import { useNowPlaying } from "../hooks/useNowPlaying";
+import { tintFor, useArtColor } from "../hooks/useArtColor";
 import { assetUrl, invoke, isTauri, listenHere } from "../lib/tauri";
 
 const STATUS_ITEMS = new Set(["nortch:wifi", "nortch:bluetooth", "nortch:volume"]);
@@ -39,6 +41,10 @@ const procs = (p) => (p ?? "").split("|").map((s) => s.trim().toLowerCase()).fil
 
 export default function Dock({ config }) {
   const d = config.dock ?? {};
+  // Optional: the Dock takes on the album art's colours while music plays.
+  const nowPlaying = useNowPlaying();
+  const artRgb = useArtColor(d.albumTint && nowPlaying?.playing ? nowPlaying.artUrl : null);
+  const albumTint = d.albumTint && artRgb ? tintFor(artRgb, 0.32) : null;
   const base = d.iconSize ?? 50;
   const maxScale = d.magnification ?? 1.75;
   const effectR = base * 2.9;
@@ -473,6 +479,21 @@ export default function Dock({ config }) {
     });
   }
 
+  // Window previews: rest on an open app's icon for a moment to see its windows.
+  const focusedApp = focused >= 0 ? items[focused] : null;
+  const previewKey = focusedApp && isRunning(focusedApp) && focusedApp.kind !== "folder" && !STATUS_ITEMS.has(focusedApp.target) ? focusedApp.id : null;
+  useEffect(() => {
+    if (!isTauri || !previewKey || d.previews === false) return;
+    const t = setTimeout(() => {
+      const app = items.find((it) => it.id === previewKey);
+      const r = iconEls.current.get(previewKey)?.getBoundingClientRect();
+      if (!app || !r) return;
+      const process = [app.process, app.running?.exe, ...(app.apps ?? []).map((c) => c.process)].filter(Boolean).join("|");
+      if (process) invoke("dock_preview", { process, anchor: { x: r.left, y: r.top, w: r.width, h: r.height } });
+    }, 550);
+    return () => clearTimeout(t);
+  }, [previewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div className="pointer-events-none fixed inset-0 flex items-end justify-center" style={{ paddingBottom: BOTTOM_GAP }}>
       <div
@@ -495,6 +516,7 @@ export default function Dock({ config }) {
         <div className="absolute inset-0 overflow-hidden" style={{ borderRadius: "inherit" }}>
           <GlassBackdrop />
           <div className="dock-material" />
+          {albumTint && <div className="pointer-events-none absolute inset-0 rounded-[inherit] transition-colors duration-700" style={{ background: albumTint }} />}
         </div>
 
         {/* icons rise out of the bar, so they are not clipped */}

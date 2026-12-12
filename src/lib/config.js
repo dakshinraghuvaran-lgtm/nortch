@@ -6,6 +6,10 @@ import { invoke, listenHere } from "./tauri";
 export const DEFAULT_CONFIG = {
   configVersion: 11,
   theme: "system",
+  accent: "blue",
+  glass: "normal",
+  checkUpdates: true,
+  search: { enabled: true, hotkey: "alt+space" },
   showIsland: true,
   startWithWindows: true,
   showDock: false,
@@ -26,6 +30,10 @@ export const DEFAULT_CONFIG = {
     showAllApps: true,
     clockBg: "none",
     clockMedia: "",
+    hud: true,
+    beatGlow: true,
+    shotPreview: true,
+    downloads: true,
   },
   dock: {
     iconSize: 50,
@@ -36,6 +44,8 @@ export const DEFAULT_CONFIG = {
     hideTaskbar: false,
     minimizeEffect: false,
     minimizeStyle: "genie",
+    previews: true,
+    albumTint: false,
     showRunning: true,
     webAppWindows: true,
     autoHide: true,
@@ -83,6 +93,8 @@ export const DEFAULT_CONFIG = {
     floatingLocked: false,
     floatingLook: "glass",
     floatingNext: true,
+    eq: "flat",
+    smooth: false,
   },
 };
 

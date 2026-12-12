@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { assetUrl, invoke, isTauri, listenHere } from "../lib/tauri";
+import { EQ_BANDS, EQ_PRESETS, addRecent, saveQueue } from "../lib/musicLists";
 
 /*
  * Nortch's own music player, for the songs in your music folder (music.rs).
@@ -7,7 +8,11 @@ import { assetUrl, invoke, isTauri, listenHere } from "../lib/tauri";
  * Music widget show it like any other app's music, through media.rs.
  *
  *   local://control  { action: "play" (id) | "toggle" | "next" | "previous" |
- *                      "seek" (positionMs) | "stop" }   ← from any window
+ *                      "seek" (positionMs) | "stop" | "playList" (ids, comma-
+ *                      separated) | "playNext" (id) | "addToQueue" (id) }   ← from any window
+ *
+ * Also: equalizer presets and smooth (faded) song changes from Settings → Music,
+ * and it keeps "recently played" and "Up Next" for the song list (musicLists.js).
  *   local_media_update  → what's playing, where, playing or not
  *
  * Remembers the last song and where it was, and follows Settings → Music
@@ -49,6 +54,7 @@ export default function LocalPlayer({ config }) {
   const queue = useRef([]);
   const current = useRef(null);
   const failures = useRef(0);
+  const applyEqRef = useRef(null);
 
   useEffect(() => {
     if (!isTauri) return;
@@ -85,16 +91,77 @@ export default function LocalPlayer({ config }) {
       return tracks.current;
     };
 
-    const order = (startId) => {
-      const ids = tracks.current.map((t) => t.id);
-      queue.current = prefs.current.shuffle ? shuffled(ids, startId) : ids;
+    const order = (startId, only) => {
+      const ids = only ?? tracks.current.map((t) => t.id);
+      queue.current = prefs.current.shuffle ? shuffled(ids, startId) : startId && only ? [startId, ...ids.filter((x) => x !== startId)] : ids;
+      saveQueue(queue.current, startId ?? current.current?.id ?? null);
     };
 
+    /* ---- equalizer (Web Audio, made only once a preset other than Flat is chosen) ---- */
+    let graph = null;
+    const applyEq = () => {
+      const preset = EQ_PRESETS[prefs.current.eq] ?? EQ_PRESETS.flat;
+      if (!graph && preset === EQ_PRESETS.flat) return;
+      try {
+        if (!graph) {
+          const ctx = new (window.AudioContext || window.webkitAudioContext)();
+          const src = ctx.createMediaElementSource(a);
+          const filters = EQ_BANDS.map((f, i) => {
+            const b = ctx.createBiquadFilter();
+            b.type = i === 0 ? "lowshelf" : i === EQ_BANDS.length - 1 ? "highshelf" : "peaking";
+            b.frequency.value = f;
+            b.Q.value = 1;
+            return b;
+          });
+          src.connect(filters[0]);
+          filters.reduce((prev, next) => (prev.connect(next), next));
+          filters[filters.length - 1].connect(ctx.destination);
+          graph = { ctx, filters };
+        }
+        preset[1].forEach((g, i) => graph.filters[i].gain.setTargetAtTime(g, graph.ctx.currentTime, 0.05));
+        if (graph.ctx.state !== "running") graph.ctx.resume().catch(() => {});
+      } catch {
+        /* the equalizer isn't essential: play as is */
+      }
+    };
+    applyEqRef.current = applyEq;
+
+    /* ---- smooth song changes: fade out near the end, fade in at the start ---- */
+    let fadeTimer = 0;
+    const fadeTo = (target, ms) => {
+      clearInterval(fadeTimer);
+      const from = a.volume;
+      const t0 = performance.now();
+      fadeTimer = setInterval(() => {
+        const k = Math.min(1, (performance.now() - t0) / ms);
+        a.volume = Math.max(0, Math.min(1, from + (target - from) * k));
+        if (k >= 1) clearInterval(fadeTimer);
+      }, 30);
+    };
+    const fadeWatch = setInterval(() => {
+      if (!prefs.current.smooth || a.paused || !Number.isFinite(a.duration)) return;
+      const left = a.duration - a.currentTime;
+      if (left < 2.4 && left > 0.2 && a.volume > 0.95) fadeTo(0, left * 1000);
+    }, 250);
+
     const load = (track, play, at = 0) => {
+      const fresh = current.current?.id !== track.id;
       current.current = track;
       a.src = assetUrl(`/localaudio/${track.id}`);
       a.currentTime = at;
-      if (play) a.play().catch(report);
+      if (prefs.current.smooth && play) {
+        a.volume = 0;
+        fadeTo(1, 1400);
+      } else {
+        clearInterval(fadeTimer);
+        a.volume = 1;
+      }
+      if (play) {
+        applyEq();
+        a.play().catch(report);
+      }
+      if (fresh) addRecent(track.id);
+      saveQueue(queue.current, track.id);
       report();
     };
 
@@ -166,6 +233,33 @@ export default function LocalPlayer({ config }) {
         case "reload":
           tracks.current = [];
           break;
+        case "playList": {
+          // Play just these songs (favourites, recently played…), starting with the first.
+          const list = await loadLibrary();
+          const ids = String(id ?? "")
+            .split(",")
+            .filter((x) => list.some((t) => t.id === x));
+          if (!ids.length) break;
+          order(ids[0], ids);
+          const first = list.find((t) => t.id === queue.current[0]);
+          if (first) load(first, true);
+          break;
+        }
+        case "playNext":
+        case "addToQueue": {
+          await loadLibrary();
+          if (!id || !tracks.current.some((t) => t.id === id)) break;
+          if (!current.current) {
+            await start(id);
+            break;
+          }
+          const q = queue.current.filter((x) => x !== id);
+          const at = action === "playNext" ? q.indexOf(current.current.id) + 1 : q.length;
+          q.splice(Math.max(0, at), 0, id);
+          queue.current = q;
+          saveQueue(q, current.current.id);
+          break;
+        }
         default:
       }
     };
@@ -188,6 +282,7 @@ export default function LocalPlayer({ config }) {
     };
     const playing = () => {
       failures.current = 0;
+      if (graph && graph.ctx.state !== "running") graph.ctx.resume().catch(() => {});
       report();
     };
 
@@ -219,10 +314,18 @@ export default function LocalPlayer({ config }) {
       offControl?.();
       offLib?.();
       clearInterval(sync);
+      clearInterval(fadeWatch);
+      clearInterval(fadeTimer);
       a.pause();
       a.src = "";
+      graph?.ctx.close().catch(() => {});
     };
   }, []);
+
+  // Equalizer preset changed in Settings / the Music widget.
+  useEffect(() => {
+    applyEqRef.current?.();
+  }, [music.eq]);
 
   // Another source chosen: stop playing your files (they'd play under it).
   useEffect(() => {
