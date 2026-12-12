@@ -51,12 +51,19 @@ fn ext_of(p: &std::path::Path) -> Option<String> {
 /// Opens the picker (owned by the settings window) and brings in what was chosen.
 /// Returns the new file names, in the order picked; empty when cancelled.
 #[tauri::command]
-pub async fn pick_widget_media(app: AppHandle, id: String, have: Option<usize>) -> Result<Vec<String>, String> {
-    let owner = app
-        .get_webview_window("settings")
-        .and_then(|w| w.hwnd().ok())
-        .map(|h| h.0 as isize)
-        .unwrap_or(0);
+pub async fn pick_widget_media(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+    have: Option<usize>,
+) -> Result<Vec<String>, String> {
+    // From Settings the dialog belongs to it; from a widget on the desktop it stands alone
+    // (owned by the desktop layer it would open behind your windows).
+    let owner = if window.label() == "settings" {
+        app.get_webview_window("settings").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0)
+    } else {
+        0
+    };
     let room = MAX_ITEMS.saturating_sub(have.unwrap_or(0));
     tauri::async_runtime::spawn_blocking(move || {
         let picked = imp::pick(owner)?;
@@ -96,11 +103,25 @@ pub fn remove_widget_media(id: String, file: String) {
     }
 }
 
+pub const ISLAND_CLOCK: &str = "island-clock";
+
 /// At start: drops folders of removed widgets and files no longer in a slideshow.
 pub fn prune(cfg: &Config) {
     let Ok(entries) = std::fs::read_dir(root()) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
+        // The island clock's own video or photo (Settings → Dynamic Island).
+        if name == ISLAND_CLOCK {
+            let keep = cfg.island.clock_media.clone();
+            if let Ok(files) = std::fs::read_dir(entry.path()) {
+                for f in files.flatten() {
+                    if f.file_name().to_string_lossy() != keep.as_str() {
+                        let _ = std::fs::remove_file(f.path());
+                    }
+                }
+            }
+            continue;
+        }
         let item = cfg.widgets.items.iter().find(|w| safe_id(&w.id) == name);
         let keep: Vec<String> = item
             .and_then(|w| w.opts.get("media"))

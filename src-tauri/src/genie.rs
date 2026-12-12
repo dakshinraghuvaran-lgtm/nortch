@@ -1,6 +1,7 @@
-//! "Minimize into the Dock" (beta): when a window starts to minimize, a live
-//! DWM thumbnail of it shrinks into that app's dock icon (the Mac's Scale
-//! effect), on a click-through overlay. Windows' own minimize animation is
+//! "Minimize into the Dock" (beta): when a window starts to minimize, live DWM
+//! thumbnails of it pour into that app's dock icon on a click-through overlay:
+//! the Genie effect (the window is cut into thin strips that bend into a funnel,
+//! bottom edge first) or the simpler Scale effect. Windows' own minimize animation is
 //! turned off while this is on (see `apply_minimize_effect` in lib.rs), so the
 //! two don't play at once.
 //!
@@ -13,6 +14,7 @@ use serde::Deserialize;
 use tauri::WebviewWindow;
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
+static GENIE: AtomicBool = AtomicBool::new(true);
 
 /// Screen rects (physical px) of dock icons, with the processes they stand for.
 struct Target {
@@ -26,6 +28,10 @@ static FALLBACK: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
 
 pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
+}
+
+pub fn set_genie(on: bool) {
+    GENIE.store(on, Ordering::Relaxed);
 }
 
 #[derive(Deserialize)]
@@ -77,14 +83,14 @@ pub fn spawn() {
 
 #[cfg(windows)]
 mod imp {
-    use super::{ENABLED, FALLBACK, TARGETS};
+    use super::{ENABLED, FALLBACK, GENIE, TARGETS};
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
-    use windows_sys::Win32::Foundation::{HWND, RECT};
+    use windows_sys::Win32::Foundation::{HWND, RECT, SIZE};
     use windows_sys::Win32::Graphics::Dwm::{
-        DwmExtendFrameIntoClientArea, DwmFlush, DwmGetWindowAttribute, DwmRegisterThumbnail, DwmUnregisterThumbnail,
-        DwmUpdateThumbnailProperties, DWMWA_EXTENDED_FRAME_BOUNDS, DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY,
-        DWM_TNP_RECTDESTINATION, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE,
+        DwmExtendFrameIntoClientArea, DwmFlush, DwmGetWindowAttribute, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail,
+        DwmUnregisterThumbnail, DwmUpdateThumbnailProperties, DWMWA_EXTENDED_FRAME_BOUNDS, DWM_THUMBNAIL_PROPERTIES,
+        DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE,
     };
     use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, GetStockObject, MonitorFromWindow, BLACK_BRUSH, MONITORINFO, MONITOR_DEFAULTTONEAREST};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -173,7 +179,9 @@ mod imp {
             .map(|t| t.rect)
             .or(*FALLBACK.lock().unwrap());
         let (Some(target), Some(start)) = (target, start_rect(hwnd)) else { return };
-        animate(hwnd, start, target);
+        if !(GENIE.load(Ordering::Relaxed) && genie(hwnd, start, target)) {
+            animate(hwnd, start, target);
+        }
     }
 
     /// The window's on-screen rect before it minimized.
@@ -206,6 +214,119 @@ mod imp {
 
     fn lerp(a: i32, b: i32, t: f64) -> i32 {
         (a as f64 + (b - a) as f64 * t).round() as i32
+    }
+
+    fn smooth(t: f64) -> f64 {
+        let t = t.clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    /// The Genie effect. The window is drawn as STRIPS horizontal slices (one DWM
+    /// thumbnail each). Each slice has its own progress: the edge nearest the dock
+    /// sets off first and the far edge last, so the window stretches; slices also
+    /// narrow to the icon's width faster than they travel, which bends the sides into
+    /// a funnel. Slices fade as they reach the icon. False if it couldn't start.
+    unsafe fn genie(src: HWND, start: (i32, i32, i32, i32), target: (i32, i32, i32, i32)) -> bool {
+        const STRIPS: usize = 40;
+        let overlay = OVERLAY;
+        let (fw, fh) = ((start.2 - start.0) as f64, (start.3 - start.1) as f64);
+        if fw < 40.0 || fh < 40.0 {
+            return false;
+        }
+        let pad = 8;
+        let (bl, bt) = (start.0.min(target.0) - pad, start.1.min(target.1) - pad);
+        let (br, bb) = (start.2.max(target.2) + pad, start.3.max(target.3) + pad);
+
+        let mut thumbs = [0isize; STRIPS];
+        for t in thumbs.iter_mut() {
+            if DwmRegisterThumbnail(overlay, src, t) != 0 {
+                thumbs.iter().filter(|&&t| t != 0).for_each(|&t| {
+                    DwmUnregisterThumbnail(t);
+                });
+                return false;
+            }
+        }
+        // The thumbnail's source is the whole window, invisible resize borders included:
+        // find where the visible frame sits inside it.
+        let mut size = SIZE { cx: 0, cy: 0 };
+        DwmQueryThumbnailSourceSize(thumbs[0], &mut size);
+        let (sw, sh) = (size.cx.max(1) as f64, size.cy.max(1) as f64);
+        let bx = ((sw - fw) / 2.0).max(0.0);
+        let by = ((sh - fh) - bx).max(0.0);
+        let (cw, ch) = ((sw - 2.0 * bx).max(1.0), (sh - by - bx.min(sh - fh)).max(1.0));
+
+        // Where the whole window ends: the icon's size, keeping its shape.
+        let (tw, th) = ((target.2 - target.0) as f64, (target.3 - target.1) as f64);
+        let k = (tw / fw).min(th / fh).max(0.01) * 0.9;
+        let (ew, eh) = (fw * k, fh * k);
+        let (ecx, ecy) = ((target.0 + target.2) as f64 / 2.0, (target.1 + target.3) as f64 / 2.0);
+        let (el, et) = (ecx - ew / 2.0, ecy - eh / 2.0);
+        // Dock below the window (usual): the bottom edge leads. Above: the top edge.
+        let down = ecy >= (start.1 + start.3) as f64 / 2.0;
+
+        SetWindowPos(overlay, HWND_TOPMOST, bl, bt, br - bl, bb - bt, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+
+        // Row edges v = 0 (top) … 1 (bottom): screen y, left, right, progress.
+        let row = |v: f64, t: f64| {
+            let lead = if down { v } else { 1.0 - v };
+            let p = (t * 2.0 - (1.0 - lead)).clamp(0.0, 1.0);
+            let ey = smooth(p).powf(1.25);
+            let eb = smooth(p * 1.7);
+            let y = (start.1 as f64 + v * fh) + ((et + v * eh) - (start.1 as f64 + v * fh)) * ey;
+            let l = start.0 as f64 + (el - start.0 as f64) * eb;
+            let r = start.2 as f64 + ((el + ew) - start.2 as f64) * eb;
+            (y, l, r, p)
+        };
+
+        let total = Duration::from_millis(600);
+        let t0 = Instant::now();
+        loop {
+            let t = (t0.elapsed().as_secs_f64() / total.as_secs_f64()).min(1.0);
+            let mut prev = row(0.0, t);
+            for (i, &thumb) in thumbs.iter().enumerate() {
+                let next = row((i + 1) as f64 / STRIPS as f64, t);
+                let (top, bottom) = if prev.0 <= next.0 { (prev.0, next.0) } else { (next.0, prev.0) };
+                let left = (prev.1 + next.1) / 2.0;
+                let right = (prev.2 + next.2) / 2.0;
+                let p = (prev.3 + next.3) / 2.0;
+                let opacity = if p < 0.8 { 255.0 } else { 255.0 * (1.0 - (p - 0.8) / 0.2) };
+                let s_top = by + ch * i as f64 / STRIPS as f64;
+                let s_bottom = by + ch * (i + 1) as f64 / STRIPS as f64;
+                let dest = RECT {
+                    left: left.round() as i32 - bl,
+                    top: top.floor() as i32 - bt,
+                    right: (right.round() as i32 - bl).max(left.round() as i32 - bl + 1),
+                    // Overlap the next slice by a pixel so no seams show.
+                    bottom: (bottom.ceil() as i32 - bt + 1).max(top.floor() as i32 - bt + 1),
+                };
+                let props = DWM_THUMBNAIL_PROPERTIES {
+                    dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
+                    rcDestination: dest,
+                    rcSource: RECT {
+                        left: bx.round() as i32,
+                        top: s_top.round() as i32,
+                        right: (bx + cw).round() as i32,
+                        bottom: (s_bottom.round() as i32).max(s_top.round() as i32 + 1),
+                    },
+                    opacity: opacity.clamp(0.0, 255.0) as u8,
+                    fVisible: (opacity > 0.5) as i32,
+                    fSourceClientAreaOnly: 0,
+                };
+                DwmUpdateThumbnailProperties(thumb, &props);
+                prev = next;
+            }
+            if t >= 1.0 {
+                break;
+            }
+            if DwmFlush() != 0 {
+                std::thread::sleep(Duration::from_millis(8));
+            }
+        }
+        for t in thumbs {
+            DwmUnregisterThumbnail(t);
+        }
+        ShowWindow(overlay, SW_HIDE);
+        true
     }
 
     unsafe fn animate(src: HWND, start: (i32, i32, i32, i32), target: (i32, i32, i32, i32)) {

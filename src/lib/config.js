@@ -35,6 +35,7 @@ export const DEFAULT_CONFIG = {
     alwaysOnTop: true,
     hideTaskbar: false,
     minimizeEffect: false,
+    minimizeStyle: "genie",
     showRunning: true,
     webAppWindows: true,
     autoHide: true,

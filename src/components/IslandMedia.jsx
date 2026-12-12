@@ -165,7 +165,7 @@ export function ScriptButton({ lyrics, onScript, className = "ml-1 h-8 min-w-8 b
  * The lyrics, scrolling with the song. `look`: "nortch" (Apple Music-like, the line
  * being sung a little larger) or "echo" (big bold words, the rest dim and soft).
  */
-export function SyncedLines({ media, lyrics, look = "nortch", className = "mt-2 h-[136px]", large = false }) {
+export function SyncedLines({ media, lyrics, look = "nortch", className = "mt-2 h-[136px]", large = false, small = false }) {
   const echo = look === "echo";
   const box = useRef(null);
   const refs = useRef([]);
@@ -214,7 +214,9 @@ export function SyncedLines({ media, lyrics, look = "nortch", className = "mt-2 
           const d = i - index;
           const current = d === 0;
           const long = l.text.length > 60;
-          const size = echo
+          const size = small
+            ? long ? "text-[12.5px]" : "text-[14.5px]"
+            : echo
             ? large
               ? long ? "text-[22px]" : "text-[28px]"
               : long ? "text-[17px]" : "text-[21px]"
@@ -227,7 +229,7 @@ export function SyncedLines({ media, lyrics, look = "nortch", className = "mt-2 
               ref={(el) => (refs.current[i] = el)}
               dir="auto"
               onClick={() => media.canSeek && !l.intro && media.seek(l.t)}
-              className={`origin-left leading-snug ${echo ? "py-[7px] font-extrabold tracking-[-0.01em]" : "py-[5px] font-bold"} ${
+              className={`origin-left leading-snug ${small ? "py-[4px] font-extrabold" : echo ? "py-[7px] font-extrabold tracking-[-0.01em]" : "py-[5px] font-bold"} ${
                 media.canSeek ? "cursor-pointer" : ""
               } ${size}`}
               animate={
@@ -391,7 +393,7 @@ export function PlayPause({ playing, size = 28 }) {
   );
 }
 
-function SkipButton({ dir, onClick, label, small = false }) {
+export function SkipButton({ dir, onClick, label, small = false }) {
   const controls = useAnimationControls();
   return (
     <motion.button
@@ -500,7 +502,7 @@ export function Waveform({ playing, color, height, bars = 6 }) {
 }
 
 /** Progress bar: thickens on hover, shows a knob, click or drag to seek. */
-function Scrubber({ media, fill, onHold, onDark = false, compact = false, wavy = false }) {
+export function Scrubber({ media, fill, onHold, onDark = false, compact = false, wavy = false }) {
   const dur = media.durationMs;
   const [drag, setDrag] = useState(null); // fraction while dragging
   const [hover, setHover] = useState(false);
@@ -640,7 +642,7 @@ export function FluidArt({ art, tint, playing = true }) {
 }
 
 /** Text that scrolls sideways when it doesn't fit (like the Dynamic Island's track title). */
-function Marquee({ children, className = "" }) {
+export function Marquee({ children, className = "" }) {
   const box = useRef(null);
   const text = useRef(null);
   const [overflow, setOverflow] = useState(0);

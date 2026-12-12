@@ -158,3 +158,67 @@ button {
     background-position-x: 16px;
   }
 }
+
+/* Desktop music player: each word of the line being sung fills as it's sung. */
+.lyric-word {
+  background-image: linear-gradient(90deg, #fff calc(var(--p) - 8%), rgb(255 255 255 / 0.38) calc(var(--p) + 8%));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  transition: --p 0.25s linear;
+}
+
+/* Vinyl cover: the record turns while the song plays. */
+.vinyl-spin {
+  animation: vinyl-spin 3.6s linear infinite;
+}
+.vinyl-paused {
+  animation-play-state: paused;
+}
+@keyframes vinyl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Animated Clock scenes (MoreWidgets.jsx) — transforms and opacity only, so they stay light. */
+@keyframes lc-blob {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(28%, -18%) scale(1.25); }
+  66% { transform: translate(-22%, 14%) scale(0.85); }
+}
+@keyframes lc-curtain {
+  0%, 100% { transform: translateX(0) skewX(-12deg) scaleY(1); }
+  50% { transform: translateX(30%) skewX(14deg) scaleY(1.15); }
+}
+@keyframes lc-wave {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@keyframes lc-twinkle {
+  0%, 100% { opacity: 0.15; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+@keyframes lc-shoot {
+  0% { transform: translate(0, 0) rotate(145deg) scaleX(0); opacity: 0; }
+  3% { opacity: 1; transform: translate(-30px, 21px) rotate(145deg) scaleX(1); }
+  10%, 100% { opacity: 0; transform: translate(-240px, 168px) rotate(145deg) scaleX(0.3); }
+}
+@keyframes lc-rain {
+  from { transform: translateY(-40px); }
+  to { transform: translateY(560px); }
+}
+@keyframes lc-pan {
+  0%, 100% { background-position: 0% 30%; }
+  50% { background-position: 100% 70%; }
+}
+@keyframes lc-sun {
+  0%, 100% { transform: translate(-50%, 0) scale(1); }
+  50% { transform: translate(-50%, -7%) scale(1.04); }
+}
+@keyframes lc-rise {
+  0% { transform: translateY(0) scale(1); opacity: 0; }
+  15% { opacity: 0.85; }
+  85% { opacity: 0.6; }
+  100% { transform: translateY(-460px) scale(1.35); opacity: 0; }
+}

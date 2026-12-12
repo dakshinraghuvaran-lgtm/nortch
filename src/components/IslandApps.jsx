@@ -17,7 +17,9 @@ const PER_ROW = 7;
 const isFile = (icon) => typeof icon === "string" && /[\\/]|\.(png|svg|ico|jpe?g|webp)$/i.test(icon);
 
 export function AppsPanel({ config }) {
-  const apps = (config.dock?.apps ?? []).filter(
+  // Your own list for the island (Settings → Dynamic Island), or the Dock's apps.
+  const own = Array.isArray(config.island?.apps);
+  const apps = (own ? config.island.apps : config.dock?.apps ?? []).filter(
     (a) => a.kind !== "separator" && !/^nortch:(wifi|bluetooth|volume|library|start|taskview|desktop)$/i.test(a.target ?? "")
   );
   const [iconIds, setIconIds] = useState(() => new Set());
@@ -29,9 +31,24 @@ export function AppsPanel({ config }) {
       setVer(Date.now());
     });
   }, [config.dock?.apps]);
-  const iconFor = (a) => (isTauri && (isFile(a.icon) || iconIds.has(a.id)) ? assetUrl(`/icon/${encodeURIComponent(a.id)}?v=${ver}`) : null);
+  const iconFor = (a) => {
+    if (!isTauri) return null;
+    if (iconIds.has(a.id) || (!own && isFile(a.icon))) return assetUrl(`/icon/${encodeURIComponent(a.id)}?v=${ver}`);
+    if (!own) return null;
+    // Apps only on the island have no extracted icon: ask Windows for the app's or file's own.
+    const m = /^shell:AppsFolder\\(.+)$/i.exec(a.target ?? "");
+    if (m) return assetUrl(`/appicon/${encodeURIComponent(m[1])}`);
+    const t = a.target ?? "";
+    return t && !/^[a-z][a-z0-9+.-]*:(?!\\)/i.test(t) ? assetUrl(`/fileicon/${encodeURIComponent(t)}?s=96`) : null;
+  };
 
-  const items = [...apps, { id: "__all", name: "All Apps", all: true }];
+  const items = config.island?.showAllApps === false ? apps : [...apps, { id: "__all", name: "All Apps", all: true }];
+  if (!items.length)
+    return (
+      <div className="grid h-[178px] place-items-center px-6 text-center text-[13px] text-black/50 dark:text-white/55">
+        No apps here yet. Add some in Settings → Dynamic Island.
+      </div>
+    );
   const rows = [];
   for (let i = 0; i < items.length; i += PER_ROW) rows.push(items.slice(i, i + PER_ROW));
 

@@ -137,15 +137,20 @@ export function GlassBackdrop() {
     let raf;
     let lx = NaN;
     let ly = NaN;
+    let lk = NaN;
     const tick = () => {
       const r = shape.getBoundingClientRect();
+      // A widget made bigger or smaller (CSS scale on a parent): undo it on the layer
+      // so the wallpaper stays lined up with the real one.
+      const k = shape.offsetWidth ? r.width / shape.offsetWidth : 1;
       // Monitor origin in this window's CSS px, then relative to the shape.
-      const x = monitor.x - win.x - r.left;
-      const y = monitor.y - win.y - r.top;
-      if (x !== lx || y !== ly) {
-        layer.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      const x = (monitor.x - win.x - r.left) / k;
+      const y = (monitor.y - win.y - r.top) / k;
+      if (x !== lx || y !== ly || k !== lk) {
+        layer.style.transform = `translate3d(${x}px, ${y}px, 0)${Math.abs(k - 1) > 0.002 ? ` scale(${1 / k})` : ""}`;
         lx = x;
         ly = y;
+        lk = k;
       }
       raf = requestAnimationFrame(tick);
     };

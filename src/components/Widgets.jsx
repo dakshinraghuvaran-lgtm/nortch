@@ -1,5 +1,5 @@
 import { trueNow, zonedNow } from "../lib/zone";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowDown,
@@ -30,7 +30,11 @@ import { useNowPlaying, mmss } from "../hooks/useNowPlaying";
 import { lyricsScriptOf, useLyrics } from "../hooks/useLyrics";
 import { useWeather } from "../hooks/useWeather";
 import { assetUrl, invoke, isTauri } from "../lib/tauri";
+import MusicWidget, { DesktopPlayer, MUSIC_SIZES, MUSIC_STYLES } from "./MusicWidget";
+import { WidgetCtx, extraHits } from "../lib/widgetLayer";
+import { AppLauncherWidget, FlipClockWidget, LiveClockWidget, SCENES, ScreensWidget, TodoWidget, VolumeWidget, launcherGlass } from "./MoreWidgets";
 import { demoWallpaper } from "../lib/demoWallpaper";
+import { widgetMedia } from "../lib/widgetMedia";
 
 /*
  * Desktop widgets: a gallery of live widgets, each with its own look and
@@ -364,124 +368,6 @@ function ForecastWidget({ config }) {
   );
 }
 
-function MusicWidget({ config }) {
-  const media = useNowPlaying();
-  const lyrics = useLyrics(media, config?.island?.lyrics !== false, lyricsScriptOf(config));
-  if (!media) {
-    return (
-      <div className="flex h-full items-center gap-4 bg-gradient-to-br from-[#fa233b] to-[#fb5c74] px-5 text-white">
-        <div className="grid h-[110px] w-[110px] shrink-0 place-items-center rounded-2xl bg-white/20 text-[40px]">♪</div>
-        <div className="text-[13px] font-medium opacity-90">Nothing playing. Play music in Spotify, YouTube or any app.</div>
-      </div>
-    );
-  }
-  const dur = media.durationMs;
-  const key = `${media.title}\u0001${media.artist}`;
-  const synced = !!lyrics?.synced;
-  const line = synced ? (lyrics.index >= 0 && lyrics.line ? lyrics.line : "♪") : "";
-  return (
-    <div className="relative flex h-full items-center gap-4 overflow-hidden p-4 text-white">
-      {/* Background: the album art, blurred; cross-fades when the song changes */}
-      <AnimatePresence initial={false}>
-        <motion.div
-          key={media.artUrl ?? "none"}
-          className="absolute inset-0"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.9 }}
-        >
-          {media.artUrl ? (
-            <img src={media.artUrl} alt="" className="h-full w-full scale-150 object-cover blur-2xl saturate-150" draggable={false} />
-          ) : (
-            <div className="h-full w-full bg-gradient-to-br from-[#fa233b] to-[#fb5c74]" />
-          )}
-        </motion.div>
-      </AnimatePresence>
-      <div className="absolute inset-0 bg-black/35" />
-      <button
-        onClick={media.openSource}
-        className="relative shrink-0 overflow-hidden rounded-2xl shadow-xl transition-[width,height] duration-500"
-        style={{ width: synced ? 108 : 130, height: synced ? 108 : 130 }}
-        title="Open the app that's playing"
-      >
-        <AnimatePresence initial={false}>
-          {media.artUrl && (
-            <motion.img
-              key={media.artUrl}
-              src={media.artUrl}
-              alt=""
-              className="absolute inset-0 h-full w-full object-cover"
-              draggable={false}
-              initial={{ scale: 1.25, opacity: 0, rotate: -4 }}
-              animate={{ scale: media.playing ? 1 : 0.92, opacity: 1, rotate: 0 }}
-              exit={{ opacity: 0, scale: 0.85 }}
-              transition={{ type: "spring", stiffness: 220, damping: 24 }}
-            />
-          )}
-        </AnimatePresence>
-      </button>
-      <div className="relative flex min-w-0 flex-1 flex-col justify-center gap-0.5">
-        <AnimatePresence mode="popLayout" initial={false}>
-          <motion.div
-            key={key}
-            initial={{ opacity: 0, y: 10, filter: "blur(4px)" }}
-            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-            exit={{ opacity: 0, y: -10, filter: "blur(4px)" }}
-            transition={{ type: "spring", stiffness: 260, damping: 26 }}
-          >
-            <div className="truncate text-[15px] font-semibold">{media.title}</div>
-            <div className="truncate text-[12.5px] opacity-75">{media.artist || media.source}</div>
-          </motion.div>
-        </AnimatePresence>
-        {synced && (
-          <div className="relative mt-1 h-[34px] overflow-hidden">
-            <AnimatePresence mode="popLayout" initial={false}>
-              <motion.div
-                key={`${key}#${lyrics.index}`}
-                dir="auto"
-                className="line-clamp-2 text-[12.5px] font-bold leading-[17px]"
-                initial={{ opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -14 }}
-                transition={{ type: "spring", stiffness: 240, damping: 26 }}
-              >
-                {line}
-              </motion.div>
-            </AnimatePresence>
-          </div>
-        )}
-        <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/25">
-          <div
-            className="h-full rounded-full bg-white transition-[width] duration-300 ease-linear"
-            style={{ width: `${dur ? Math.min(100, (media.positionMs / dur) * 100) : 0}%` }}
-          />
-        </div>
-        <div className="flex justify-between text-[10px] tabular-nums opacity-70">
-          <span>{dur ? mmss(media.positionMs) : ""}</span>
-          <span>{dur ? `-${mmss(dur - media.positionMs)}` : ""}</span>
-        </div>
-        <div className="mt-0.5 flex items-center gap-5">
-          <button onClick={media.previous} aria-label="Previous" className="opacity-85 transition-transform hover:opacity-100 active:scale-90">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M21 6.2v11.6a.8.8 0 0 1-1.25.66L12 13.1v4.7a.8.8 0 0 1-1.25.66l-8.2-5.8a.8.8 0 0 1 0-1.32l8.2-5.8A.8.8 0 0 1 12 6.2v4.7l7.75-5.36A.8.8 0 0 1 21 6.2Z" />
-            </svg>
-          </button>
-          <button onClick={media.toggle} aria-label="Play or pause" className="transition-transform active:scale-90">
-            <PlayPause playing={media.playing} size={26} />
-          </button>
-          <button onClick={media.next} aria-label="Next" className="opacity-85 transition-transform hover:opacity-100 active:scale-90">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M3 6.2v11.6a.8.8 0 0 0 1.25.66L12 13.1v4.7a.8.8 0 0 0 1.25.66l8.2-5.8a.8.8 0 0 0 0-1.32l-8.2-5.8A.8.8 0 0 0 12 6.2v4.7L4.25 5.54A.8.8 0 0 0 3 6.2Z" />
-            </svg>
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** System stats, polled once a second, with a short history for graphs. */
 function useStats(history = 60) {
   const [s, setS] = useState(null);
   const hist = useRef({ cpu: [], mem: [] });
@@ -760,22 +646,7 @@ function CountdownWidget({ opts }) {
   );
 }
 
-const VIDEO_RE = /\.(mp4|m4v|webm|mov|mkv)$/i;
-
-/** The widget's photos and videos (Settings → Customize → Add photos or videos). */
-export function widgetMedia(item, opts) {
-  const files = Array.isArray(opts.media) ? opts.media : [];
-  const list = files.map((f) =>
-    isTauri && !f.startsWith("data:")
-      ? { key: f, src: assetUrl(`/wmedia/${encodeURIComponent(item.id)}/${encodeURIComponent(f)}`), video: VIDEO_RE.test(f) }
-      : { key: f.slice(0, 64), src: f, video: f.startsWith("data:video") }
-  );
-  // The single picture of older versions.
-  if (!list.length && opts.photo) {
-    list.push({ key: "photo", src: isTauri ? assetUrl(`/photo/${encodeURIComponent(item.id)}?v=${opts.photo}`) : opts.photo, video: false });
-  }
-  return list;
-}
+export { widgetMedia };
 
 const DRIFTS = [
   { scale: [1.04, 1.16], x: [0, -10], y: [0, -6] },
@@ -784,10 +655,152 @@ const DRIFTS = [
   { scale: [1.15, 1.05], x: [0, 8], y: [6, 0] },
 ];
 
-function PhotoWidget({ item, opts }) {
+/** The widget's photos and videos, or the wallpaper until you add some. */
+function photoList(item, opts) {
   const media = widgetMedia(item, opts);
   const fallback = isTauri ? `${assetUrl("/wallpaper")}?w=1` : demoWallpaper();
-  const list = media.length ? media : [{ key: "wallpaper", src: fallback, video: false }];
+  return media.length ? media : [{ key: "wallpaper", src: fallback, video: false }];
+}
+
+function PhotoWidget(props) {
+  const look = props.opts.look;
+  if (look === "stack") return <PhotoStack {...props} />;
+  if (look === "grid") return <PhotoMosaic {...props} />;
+  return <PhotoSlideshow {...props} />;
+}
+
+/** Poster frame of a video, or the picture (stack and mosaic). */
+function Still({ m, className = "", play = false }) {
+  if (m.video)
+    return play ? (
+      <video src={m.src} autoPlay muted loop playsInline className={`h-full w-full object-cover ${className}`} />
+    ) : (
+      <video src={`${m.src}#t=1`} muted preload="metadata" className={`h-full w-full object-cover ${className}`} />
+    );
+  return <img src={m.src} alt="" draggable={false} className={`h-full w-full object-cover ${className}`} />;
+}
+
+/** Polaroid-style cards in a pile; the top one flies off to show the next. */
+function PhotoStack({ item, opts }) {
+  const list = photoList(item, opts);
+  const listKey = list.map((m) => m.key).join("|");
+  const order = useOrder(list.length, opts.shuffle === true, listKey);
+  const [pos, setPos] = useState(0);
+  const n = order.length;
+  const at = (idx) => list[order[idx % n] ?? 0] ?? list[0];
+  const cur = at(pos);
+  const seconds = Math.max(3, Number(opts.interval) || 10);
+  useEffect(() => {
+    if (n < 2 || cur.video) return;
+    const t = setTimeout(() => setPos((p) => p + 1), seconds * 1000);
+    return () => clearTimeout(t);
+  }, [pos, n, seconds, listKey, cur.video]);
+  const [W, H] = sizeOf("photo", item);
+  const wide = W > H * 1.5;
+  const ch = Math.round(H * (wide ? 0.8 : 0.74));
+  const cw = Math.round(wide ? ch * 1.3 : W > 200 ? ch * 0.88 : ch * 0.84);
+  const depth = Math.min(3, n);
+  const tilt = (idx) => (((idx * 37) % 15) - 7) * 0.9;
+  const label =
+    opts.caption ||
+    (cur.key === "wallpaper" ? "Add photos in Settings" : new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }));
+  return (
+    <div className="relative grid h-full place-items-center overflow-hidden bg-[#1c1c1e]" onClick={() => n > 1 && setPos((p) => p + 1)}>
+      <AnimatePresence initial={false}>
+        <motion.div
+          key={cur.key}
+          className="absolute inset-[-20%]"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 1 }}
+          style={{ filter: "blur(22px) brightness(0.62) saturate(1.4)" }}
+        >
+          <Still m={cur} />
+        </motion.div>
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {Array.from({ length: depth }, (_, k) => depth - 1 - k).map((k) => {
+          const idx = pos + k;
+          const m = at(idx);
+          return (
+            <motion.div
+              key={idx}
+              className="absolute bg-white p-[6px] pb-0 shadow-[0_10px_30px_-6px_rgb(0_0_0/0.55)]"
+              style={{ width: cw, height: ch, borderRadius: 6, zIndex: 10 - k }}
+              initial={{ opacity: 0, scale: 0.8, y: 20, rotate: tilt(idx) }}
+              animate={{ opacity: 1 - k * 0.12, scale: 1 - k * 0.06, y: k * 7, x: k * (idx % 2 ? 6 : -6), rotate: k === 0 ? tilt(idx) * 0.35 : tilt(idx) }}
+              exit={{ opacity: 0, x: W * 0.9, y: -H * 0.25, rotate: 28, scale: 1.05, transition: { duration: 0.7, ease: [0.4, 0, 0.2, 1] } }}
+              transition={{ type: "spring", stiffness: 160, damping: 20 }}
+            >
+              <div className="overflow-hidden rounded-[3px] bg-black" style={{ height: ch - 6 - (wide ? 22 : 26) }}>
+                <Still m={m} play={k === 0} />
+              </div>
+              <div className="truncate px-1 text-center text-[11px] font-medium leading-[22px] text-black/65" style={{ fontFamily: "'Segoe Print', 'Comic Sans MS', cursive" }}>
+                {k === 0 ? label : ""}
+              </div>
+            </motion.div>
+          );
+        })}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/** A grid of photos where one tile at a time flips over to a new photo. */
+function PhotoMosaic({ item, opts }) {
+  const list = photoList(item, opts);
+  const listKey = list.map((m) => m.key).join("|");
+  const [W, H] = sizeOf("photo", item);
+  const [cols, rows] = W > H * 1.5 ? [3, 2] : W > 200 ? [3, 3] : [2, 2];
+  const count = cols * rows;
+  const n = list.length;
+  const [cells, setCells] = useState(() => Array.from({ length: count }, (_, i) => i % n));
+  const next = useRef(count);
+  const seconds = Math.max(3, (Number(opts.interval) || 10) / 2);
+  useEffect(() => {
+    setCells(Array.from({ length: count }, (_, i) => i % n));
+    next.current = count;
+  }, [count, n, listKey]);
+  useEffect(() => {
+    const t = setInterval(() => {
+      setCells((c) => {
+        const slot = Math.floor(Math.random() * c.length);
+        const copy = [...c];
+        copy[slot] = next.current++ % n;
+        return copy;
+      });
+    }, seconds * 1000);
+    return () => clearInterval(t);
+  }, [seconds, n]);
+  return (
+    <div className="grid h-full gap-[3px] bg-black p-[3px]" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridTemplateRows: `repeat(${rows}, 1fr)` }}>
+      {cells.map((ix, slot) => {
+        const m = list[ix % n] ?? list[0];
+        return (
+          <div key={slot} className="relative overflow-hidden rounded-[7px] bg-[#222]" style={{ perspective: 600 }}>
+            <AnimatePresence initial={false}>
+              <motion.div
+                key={`${m.key}#${ix}`}
+                className="absolute inset-0"
+                initial={{ rotateY: 90, opacity: 0.4 }}
+                animate={{ rotateY: 0, opacity: 1 }}
+                exit={{ rotateY: -90, opacity: 0.4 }}
+                transition={{ duration: 0.6, ease: [0.4, 0, 0.2, 1] }}
+                style={{ backfaceVisibility: "hidden" }}
+              >
+                <Still m={m} />
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function PhotoSlideshow({ item, opts }) {
+  const list = photoList(item, opts);
   const listKey = list.map((m) => m.key).join("|");
   const order = useOrder(list.length, opts.shuffle === true, listKey);
   const [pos, setPos] = useState(0);
@@ -1256,6 +1269,20 @@ const SIZE_CHOICES = [
   ["medium", "Wide"],
   ["large", "Large"],
 ];
+const SIZE3 = [
+  ["small", "Small"],
+  ["medium", "Medium"],
+  ["large", "Large"],
+];
+const TILES = [
+  ["big", "Big tiles"],
+  ["more", "More apps"],
+];
+const LAUNCHER_LOOKS = [
+  ["glass", "Glass"],
+  ["dark", "Dark"],
+  ["colour", "Colourful"],
+];
 
 export const WIDGET_KINDS = {
   digital: { name: "Digital Clock", size: "small", Body: DigitalClock, options: { style: ["Colours", gradientChoices, "aurora"], seconds: ["Seconds bar", "toggle", true] } },
@@ -1275,7 +1302,12 @@ export const WIDGET_KINDS = {
   calendar: { name: "Calendar", size: "small", glass: true, Body: CalendarWidget },
   weather: { name: "Weather", size: "small", Body: WeatherWidget },
   forecast: { name: "Forecast", size: "medium", Body: ForecastWidget },
-  music: { name: "Now Playing", size: "medium", Body: MusicWidget },
+  music: {
+    name: "Music",
+    size: "medium",
+    Body: MusicWidget,
+    options: { size: ["Size", MUSIC_SIZES, "medium"], style: ["Cover", MUSIC_STYLES, "art"], lyrics: ["Lyrics", "toggle", true] },
+  },
   system: { name: "System", size: "medium", glass: true, Body: SystemWidget },
   cpu: { name: "CPU & Memory", size: "medium", Body: CpuWidget },
   battery: { name: "Battery", size: "small", glass: true, Body: BatteryWidget },
@@ -1302,6 +1334,7 @@ export const WIDGET_KINDS = {
     Body: PhotoWidget,
     options: {
       media: ["Photos and videos", "media", []],
+      look: ["Style", [["slideshow", "Slideshow"], ["stack", "Photo stack"], ["grid", "Mosaic"]], "slideshow"],
       size: ["Size", SIZE_CHOICES, "large"],
       interval: ["Next photo after", [["5", "5 seconds"], ["10", "10 seconds"], ["20", "20 seconds"], ["60", "1 minute"], ["300", "5 minutes"]], "10"],
       shuffle: ["Shuffle", "toggle", false],
@@ -1322,6 +1355,52 @@ export const WIDGET_KINDS = {
   clipboard: { name: "Clipboard", size: "medium", glass: true, Body: ClipboardWidget },
   moon: { name: "Moon Phase", size: "small", Body: MoonWidget },
   focus: { name: "Focus Timer", size: "small", Body: FocusWidget },
+  launcher: {
+    name: "App Launcher",
+    size: "medium",
+    glass: launcherGlass,
+    Body: AppLauncherWidget,
+    options: { size: ["Size", SIZE3, "medium"], tiles: ["Tiles", TILES, "big"], look: ["Look", LAUNCHER_LOOKS, "glass"], names: ["Names under tiles", "toggle", true] },
+  },
+  screens: {
+    name: "Quick Screens",
+    size: "medium",
+    glass: launcherGlass,
+    Body: ScreensWidget,
+    options: { size: ["Size", SIZE3, "medium"], tiles: ["Tiles", TILES, "big"], look: ["Look", LAUNCHER_LOOKS, "colour"], names: ["Names under tiles", "toggle", true] },
+  },
+  todo: {
+    name: "To-Do",
+    size: "medium",
+    Body: TodoWidget,
+    options: {
+      size: ["Size", SIZE3, "medium"],
+      color: ["Colour", [["blue", "Blue"], ["orange", "Orange"], ["green", "Green"], ["purple", "Purple"], ["pink", "Pink"]], "blue"],
+    },
+  },
+  flip: {
+    name: "Flip Clock",
+    size: "medium",
+    Body: FlipClockWidget,
+    options: {
+      size: ["Size", SIZE3, "medium"],
+      theme: ["Colours", [["dark", "Dark"], ["light", "Light"], ["colour", "Colourful"]], "dark"],
+      seconds: ["Seconds", "toggle", false],
+    },
+  },
+  liveclock: {
+    name: "Animated Clock",
+    size: "medium",
+    Body: LiveClockWidget,
+    options: {
+      scene: ["Scene", SCENES, "aurora"],
+      media: ["Your videos and photos", "media", []],
+      size: ["Size", SIZE3, "medium"],
+      layout: ["Time", [["center", "Centre"], ["corner", "Corner"]], "center"],
+      font: ["Font", [["thin", "Thin"], ["bold", "Bold"]], "thin"],
+    },
+  },
+  volume: { name: "Volume", size: "small", Body: VolumeWidget },
 };
 
 /** Width and height of a widget (some kinds let you pick their size). */
@@ -1331,6 +1410,7 @@ export const sizeOf = (kind, item) => {
   return SIZES[SIZES[chosen] ? chosen : k?.size ?? "small"];
 };
 export const sizeName = (kind, item) => {
+  if (kind === "music" && item?.opts?.size === "desktop") return "Desktop";
   const [w, h] = sizeOf(kind, item);
   return w === h ? (w > 200 ? "Large" : "Small") : "Medium";
 };
@@ -1341,9 +1421,10 @@ export function WidgetFace({ item, config }) {
   if (!kind) return null;
   const opts = { ...Object.fromEntries(Object.entries(kind.options ?? {}).map(([k, [, , d]]) => [k, d])), ...(item.opts ?? {}) };
   const { Body } = kind;
+  const glass = typeof kind.glass === "function" ? kind.glass(opts) : kind.glass;
   return (
     <>
-      {kind.glass && (
+      {glass && (
         <>
           <GlassBackdrop />
           <div className="widget-material" />
@@ -1356,16 +1437,26 @@ export function WidgetFace({ item, config }) {
   );
 }
 
+/** How much bigger or smaller you made a widget (drag its corner). */
+export const scaleOf = (item) => Math.min(2.2, Math.max(0.6, Number(item?.opts?.scale) || 1));
+
 export default function Widgets({ config }) {
   const cfg = config.widgets ?? { items: [] };
   const [items, setItems] = useState(cfg.items ?? []);
   const dragging = useRef(null);
+  const resizing = useRef(null);
   useEffect(() => {
-    if (!dragging.current) setItems(cfg.items ?? []);
+    if (!dragging.current && !resizing.current) setItems(cfg.items ?? []);
   }, [cfg.items]);
 
+  // Music widget set to "Desktop": the whole desktop is the player, the other widgets step aside.
+  const desktop = items.find((it) => it.kind === "music" && it.opts?.size === "desktop");
+
   const els = useRef(new Map());
-  useHitArea(() => [...els.current.values()].map((el) => el.getBoundingClientRect()));
+  useHitArea(() => [
+    ...(desktop ? [] : [...els.current.values()].map((el) => el.getBoundingClientRect())),
+    ...[...extraHits].map((el) => el.getBoundingClientRect()),
+  ]);
 
   const save = useCallback(
     (next) => {
@@ -1374,8 +1465,27 @@ export default function Widgets({ config }) {
     [config, cfg]
   );
 
+  const ctx = useMemo(
+    () => ({
+      preview: false,
+      update: (id, patch) =>
+        setItems((list) => {
+          const next = list.map((it) => (it.id === id ? { ...it, opts: { ...(it.opts ?? {}), ...patch } } : it));
+          save(next);
+          return next;
+        }),
+      remove: (id) =>
+        setItems((list) => {
+          const next = list.filter((it) => it.id !== id);
+          save(next);
+          return next;
+        }),
+    }),
+    [save]
+  );
+
   const onPointerDown = (e, item) => {
-    if (e.button !== 0 || e.target.closest("button, textarea, input, a")) return;
+    if (e.button !== 0 || e.target.closest("button, textarea, input, select, a, [data-resize], [data-nodrag]")) return;
     dragging.current = { id: item.id, sx: e.clientX, sy: e.clientY, ox: item.x, oy: item.y, moved: false };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
@@ -1392,11 +1502,12 @@ export default function Widgets({ config }) {
     setItems((list) =>
       list.map((it) => {
         if (it.id !== d.id) return it;
-        const [w, h] = sizeOf(it.kind, it);
+        const [w0, h0] = sizeOf(it.kind, it);
+        const k = scaleOf(it);
         return {
           ...it,
-          x: Math.max(0, Math.min(window.innerWidth - w, d.ox + dx)),
-          y: Math.max(0, Math.min(window.innerHeight - h, d.oy + dy)),
+          x: Math.max(0, Math.min(window.innerWidth - w0 * k, d.ox + dx)),
+          y: Math.max(0, Math.min(window.innerHeight - h0 * k, d.oy + dy)),
         };
       })
     );
@@ -1413,35 +1524,86 @@ export default function Widgets({ config }) {
     });
   };
 
+  // Resize: drag the bottom-right corner. Everything inside grows or shrinks with it.
+  const onResizeDown = (e, item) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    const [w, h] = sizeOf(item.kind, item);
+    resizing.current = { id: item.id, sx: e.clientX, sy: e.clientY, k0: scaleOf(item), w, h };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setHitPinned(true);
+  };
+  const onResizeMove = (e) => {
+    const r = resizing.current;
+    if (!r) return;
+    const dx = e.clientX - r.sx;
+    const dy = e.clientY - r.sy;
+    const k = Math.min(2.2, Math.max(0.6, (r.k0 * r.w + dx) / r.w / 2 + (r.k0 * r.h + dy) / r.h / 2));
+    setItems((list) => list.map((it) => (it.id === r.id ? { ...it, opts: { ...(it.opts ?? {}), scale: k } } : it)));
+  };
+  const onResizeUp = () => {
+    const r = resizing.current;
+    resizing.current = null;
+    if (!r) return;
+    setHitPinned(false);
+    setItems((list) => {
+      const next = list.map((it) =>
+        it.id === r.id ? { ...it, opts: { ...(it.opts ?? {}), scale: Math.round(scaleOf(it) * 20) / 20 } } : it
+      );
+      save(next);
+      return next;
+    });
+  };
+
   return (
-    <div className="pointer-events-none fixed inset-0">
-      {items.map((item, i) => {
-        if (!WIDGET_KINDS[item.kind]) return null;
-        const [w, h] = sizeOf(item.kind, item);
-        const isDragged = dragging.current?.id === item.id && dragging.current.moved;
-        return (
-          <motion.div
-            key={item.id}
-            ref={(el) => (el ? els.current.set(item.id, el) : els.current.delete(item.id))}
-            className="pointer-events-auto absolute overflow-hidden rounded-[24px] text-black shadow-[0_10px_34px_-10px_rgb(0_0_0/0.45)] ring-1 ring-black/5 dark:text-white dark:ring-white/10"
-            style={{ left: item.x, top: item.y, width: w, height: h }}
-            initial={{ opacity: 0, scale: 0.85, y: 12 }}
-            animate={{ opacity: 1, scale: isDragged ? 1.04 : 1, y: 0 }}
-            transition={{ type: "spring", stiffness: 380, damping: 30, delay: isDragged ? 0 : i * 0.04 }}
-            whileHover={{ scale: isDragged ? 1.04 : 1.015 }}
-            onPointerDown={(e) => onPointerDown(e, item)}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onContextMenu={(e) => {
-              if (e.target.closest("textarea")) return;
-              e.preventDefault();
-              invoke("widget_menu", { id: item.id });
-            }}
-          >
-            <WidgetFace item={item} config={config} />
-          </motion.div>
-        );
-      })}
-    </div>
+    <WidgetCtx.Provider value={ctx}>
+      <div className="pointer-events-none fixed inset-0">
+        <AnimatePresence>{desktop && <DesktopPlayer key="desktop" item={desktop} config={config} />}</AnimatePresence>
+        {!desktop &&
+          items.map((item, i) => {
+            if (!WIDGET_KINDS[item.kind]) return null;
+            const [w, h] = sizeOf(item.kind, item);
+            const k = scaleOf(item);
+            const isDragged = dragging.current?.id === item.id && dragging.current.moved;
+            const isResized = resizing.current?.id === item.id;
+            return (
+              <motion.div
+                key={item.id}
+                ref={(el) => (el ? els.current.set(item.id, el) : els.current.delete(item.id))}
+                className="group/w pointer-events-auto absolute overflow-hidden text-black shadow-[0_10px_34px_-10px_rgb(0_0_0/0.45)] ring-1 ring-black/5 dark:text-white dark:ring-white/10"
+                style={{ left: item.x, top: item.y, width: w * k, height: h * k, borderRadius: 24 * k }}
+                initial={{ opacity: 0, scale: 0.85, y: 12 }}
+                animate={{ opacity: 1, scale: isDragged ? 1.04 : 1, y: 0 }}
+                transition={{ type: "spring", stiffness: 380, damping: 30, delay: isDragged || isResized ? 0 : i * 0.04 }}
+                whileHover={{ scale: isDragged ? 1.04 : isResized ? 1 : 1.015 }}
+                onPointerDown={(e) => onPointerDown(e, item)}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onContextMenu={(e) => {
+                  if (e.target.closest("textarea, input")) return;
+                  e.preventDefault();
+                  invoke("widget_menu", { id: item.id });
+                }}
+              >
+                <div className="absolute left-0 top-0 origin-top-left" style={{ width: w, height: h, transform: k === 1 ? undefined : `scale(${k})` }}>
+                  <WidgetFace item={item} config={config} />
+                </div>
+                <div
+                  data-resize
+                  title="Drag to resize"
+                  onPointerDown={(e) => onResizeDown(e, item)}
+                  onPointerMove={onResizeMove}
+                  onPointerUp={onResizeUp}
+                  className="absolute bottom-0 right-0 z-30 h-6 w-6 cursor-nwse-resize opacity-0 transition-opacity group-hover/w:opacity-100"
+                >
+                  <svg viewBox="0 0 24 24" className="absolute bottom-[5px] right-[5px] h-3 w-3 text-white drop-shadow-[0_0_2px_rgb(0_0_0/0.6)]">
+                    <path d="M20 8 L8 20 M20 14 L14 20" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+                  </svg>
+                </div>
+              </motion.div>
+            );
+          })}
+      </div>
+    </WidgetCtx.Provider>
   );
 }

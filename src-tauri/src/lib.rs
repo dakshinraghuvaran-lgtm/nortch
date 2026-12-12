@@ -170,6 +170,7 @@ fn apply_system(app: &AppHandle) {
     let effect = cfg.dock.minimize_effect && cfg.show_dock && !safe();
     let hide = cfg.dock.hide_taskbar && !safe();
     genie::set_enabled(effect);
+    genie::set_genie(cfg.dock.minimize_style != "scale");
     if effect {
         genie::spawn(); // only once, and only when switched on
     }

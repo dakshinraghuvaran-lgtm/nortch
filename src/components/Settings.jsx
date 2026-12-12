@@ -25,6 +25,8 @@ import { WIDGET_KINDS, WidgetFace, sizeName, sizeOf, widgetMedia } from "./Widge
 import { DEFAULT_CONFIG, useConfig } from "../lib/config";
 import { assetUrl, invoke, isTauri, listenHere } from "../lib/tauri";
 import { lyricsScriptOf } from "../hooks/useLyrics";
+import { SCENES, Scene } from "./MoreWidgets";
+import { zonedNow } from "../lib/zone";
 
 /*
  * Settings window (opens when Nortch is started from the Start menu, and from
@@ -98,7 +100,7 @@ export default function Settings({ theme }) {
             <span className="relative font-medium">{label}</span>
           </button>
         ))}
-        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 1.9.0</div>
+        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 2.0.0</div>
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
@@ -376,7 +378,7 @@ function IslandPage({ cfg, update }) {
           between Music, Shelf, Apps and the rest.
         </div>
       </Group>
-      <Group label="Panels" hint="What the open island shows, in this order. Your apps are edited under Dock & Apps.">
+      <Group label="Panels" hint="What the open island shows, in this order.">
         {[
           ["media", "Music", "Now playing and lyrics, with controls"],
           ["shelf", "Shelf", "Copied text (clipboard history) and files you drop on the island"],
@@ -402,6 +404,9 @@ function IslandPage({ cfg, update }) {
           );
         })}
       </Group>
+      <MusicGroup cfg={cfg} update={update} />
+      <IslandAppsGroup cfg={cfg} update={update} />
+      <IslandClockGroup cfg={cfg} update={update} />
       <Group label="Lyrics" hint="From LRCLIB, a free lyrics library — only the song name and artist are sent. Lyrics show in the song's own language (Tamil, Hindi, English, Spanish…); a few songs have none.">
         <Row label="Show lyrics" hint="The open Music panel shows the words with the album art and song name">
           <Toggle on={isl.lyrics !== false} onChange={(v) => update((c) => (c.island.lyrics = v))} />
@@ -448,6 +453,213 @@ function IslandPage({ cfg, update }) {
         </Row>
       </Group>
     </>
+  );
+}
+
+/** Where music comes from (also in the Music widget's ••• menu). */
+function MusicGroup({ cfg, update }) {
+  const m = cfg.music ?? {};
+  const source = m.source ?? "auto";
+  const folder = m.folder?.trim() ? m.folder.trim() : "Your Music folder";
+  const set = (patch) => update((c) => (c.music = { ...(c.music ?? {}), ...patch }));
+  return (
+    <Group label="Music" hint="Nortch shows and controls what's playing. With My music files, Nortch plays the songs in your folder itself — no app needed.">
+      <Row label="Music source">
+        <select value={source} onChange={(e) => set({ source: e.target.value })} className="h-7 w-52 rounded-md bg-black/[0.05] px-1.5 outline-none dark:bg-white/[0.08]">
+          <option value="auto">Whatever is playing</option>
+          <option value="spotify">Spotify</option>
+          <option value="applemusic">Apple Music</option>
+          <option value="browser">Browser (YouTube Music…)</option>
+          <option value="local">My music files</option>
+        </select>
+      </Row>
+      {source === "local" && (
+        <>
+          <Row label="Music folder" hint={folder}>
+            <Button small onClick={() => invoke("music_pick_folder")}>
+              Choose…
+            </Button>
+          </Row>
+          <Row label="Shuffle">
+            <Toggle on={!!m.shuffle} onChange={(v) => set({ shuffle: v })} />
+          </Row>
+          <Row label="Repeat">
+            <select value={m.repeat ?? "all"} onChange={(e) => set({ repeat: e.target.value })} className="h-7 w-52 rounded-md bg-black/[0.05] px-1.5 outline-none dark:bg-white/[0.08]">
+              <option value="all">All songs</option>
+              <option value="one">This song</option>
+              <option value="off">Off</option>
+            </select>
+          </Row>
+        </>
+      )}
+      <Row label="Show music in the island" hint="Off: the music only shows in the Music widget">
+        <Toggle on={m.inIsland !== false} onChange={(v) => set({ inIsland: v })} />
+      </Row>
+    </Group>
+  );
+}
+
+/** The island's Apps panel: the Dock's apps or a list of its own, and the All Apps button. */
+function IslandAppsGroup({ cfg, update }) {
+  const isl = cfg.island;
+  const own = Array.isArray(isl.apps);
+  const list = own ? isl.apps : [];
+  const [adding, setAdding] = useState(null);
+  const fromDock = () =>
+    cfg.dock.apps
+      .filter((a) => a.kind !== "separator" && a.kind !== "folder" && !/^nortch:/i.test(a.target ?? ""))
+      .map((a) => ({ ...a }));
+  const add = (entry) =>
+    update((c) => {
+      const cur = Array.isArray(c.island.apps) ? c.island.apps : [];
+      let id = `isl-${Math.random().toString(36).slice(2, 8)}`;
+      while (cur.some((a) => a.id === id)) id = `isl-${Math.random().toString(36).slice(2, 8)}`;
+      c.island.apps = [...cur, { id, ...entry }];
+    });
+  return (
+    <Group label="Apps panel" hint={own ? "Drag to reorder. These apps are only on the island — the Dock keeps its own." : "The island shows the same apps as your Dock."}>
+      <Row label="Apps to show">
+        <select
+          value={own ? "own" : "dock"}
+          onChange={(e) => update((c) => (c.island.apps = e.target.value === "own" ? fromDock() : null))}
+          className="h-7 w-44 rounded-md bg-black/[0.05] px-1.5 outline-none dark:bg-white/[0.08]"
+        >
+          <option value="dock">Same as the Dock</option>
+          <option value="own">My own list</option>
+        </select>
+      </Row>
+      <Row label="All Apps button" hint="The last icon, which opens all your apps">
+        <Toggle on={isl.showAllApps !== false} onChange={(v) => update((c) => (c.island.showAllApps = v))} />
+      </Row>
+      {own && (
+        <div className="px-4 py-3">
+          <Reorder.Group axis="y" values={list} onReorder={(next) => update((c) => (c.island.apps = next))} className="space-y-1">
+            {list.map((a) => (
+              <Reorder.Item
+                key={a.id}
+                value={a}
+                className="flex cursor-grab items-center gap-3 rounded-lg bg-black/[0.03] px-2 py-1.5 active:cursor-grabbing dark:bg-white/[0.05]"
+              >
+                <span className="h-7 w-7 shrink-0">
+                  <DockIcon src={isTauri ? rowIcon(a) : null} symbol={a.symbol && a.symbol !== "auto" ? a.symbol : "app"} small />
+                </span>
+                <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                <Button small tone="danger" onClick={() => update((c) => (c.island.apps = c.island.apps.filter((x) => x.id !== a.id)))}>
+                  Remove
+                </Button>
+              </Reorder.Item>
+            ))}
+          </Reorder.Group>
+          {list.length === 0 && <div className="py-2 text-black/45 dark:text-white/45">No apps yet.</div>}
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <Button small tone="primary" onClick={() => setAdding("app")}>
+              <Plus size={12} /> Add app
+            </Button>
+            <Button small onClick={() => setAdding("web")}>
+              <Plus size={12} /> Add website
+            </Button>
+            <Button small tone="subtle" onClick={() => update((c) => (c.island.apps = fromDock()))}>
+              Copy the Dock's apps
+            </Button>
+          </div>
+        </div>
+      )}
+      <AnimatePresence>
+        {adding === "app" && <AddAppSheet inDock={list} onAdd={add} onClose={() => setAdding(null)} />}
+        {adding === "web" && (
+          <AddWebSheet
+            onAdd={(e) => {
+              add(e);
+              setAdding(null);
+            }}
+            onClose={() => setAdding(null)}
+          />
+        )}
+      </AnimatePresence>
+    </Group>
+  );
+}
+
+/** A moving scene, or your own video or photo, behind the island's clock. */
+function IslandClockGroup({ cfg, update }) {
+  const isl = cfg.island;
+  const bg = SCENES.some(([k]) => k === isl.clockBg) ? isl.clockBg : "none";
+  const [busy, setBusy] = useState(false);
+  const file = isl.clockMedia || "";
+  const pick = async () => {
+    setBusy(true);
+    try {
+      const names = await invoke("pick_widget_media", { id: "island-clock", have: 0 }, []);
+      if (names?.length) {
+        const [first, ...extra] = names;
+        [file, ...extra].filter(Boolean).forEach((f) => invoke("remove_widget_media", { id: "island-clock", file: f }));
+        update((c) => {
+          c.island.clockMedia = first;
+          c.island.clockBg = "mine";
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Group label="Clock" hint="The Clock panel of the open island. The time rolls smoothly into place each minute.">
+      <Row label="Background" hint="A moving scene, or your own video or photo, behind the time">
+        <select
+          value={bg}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v === "mine" && !file) return pick();
+            update((c) => (c.island.clockBg = v));
+          }}
+          className="h-7 w-44 rounded-md bg-black/[0.05] px-1.5 outline-none dark:bg-white/[0.08]"
+        >
+          <option value="none">None</option>
+          {SCENES.map(([k, name]) => (
+            <option key={k} value={k}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </Row>
+      {(bg === "mine" || file) && (
+        <Row label="Your video or photo" hint={file ? "Plays muted, on a loop" : "MP4, WEBM, JPG, PNG…"}>
+          <div className="flex gap-2">
+            <Button small tone="primary" onClick={pick}>
+              {busy ? "Choosing…" : file ? "Change…" : "Choose…"}
+            </Button>
+            {file && (
+              <Button
+                small
+                tone="danger"
+                onClick={() => {
+                  invoke("remove_widget_media", { id: "island-clock", file });
+                  update((c) => {
+                    c.island.clockMedia = "";
+                    if (c.island.clockBg === "mine") c.island.clockBg = "none";
+                  });
+                }}
+              >
+                Remove
+              </Button>
+            )}
+          </div>
+        </Row>
+      )}
+      {bg !== "none" && (
+        <div className="px-4 pb-4 pt-1">
+          <div className="relative h-[111px] w-[215px] overflow-hidden rounded-[22px] bg-black text-white">
+            <Scene scene={bg} item={{ id: "island-clock" }} opts={{ media: file ? [file] : [] }} />
+            <div className="absolute inset-0 flex flex-col justify-center px-4" style={{ textShadow: "0 2px 12px rgb(0 0 0 / 0.4)" }}>
+              <div className="text-[28px] font-semibold leading-none tabular-nums">
+                {zonedNow().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: !isl.use24h })}
+              </div>
+              <div className="mt-1 text-[11px] opacity-85">{zonedNow().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</div>
+            </div>
+          </div>
+        </div>
+      )}
+    </Group>
   );
 }
 
@@ -787,7 +999,7 @@ const LAB_INFO = {
   shelfDrop: { name: "Drop files on the island", hint: "Keep files and folders on the island's Shelf. Takes effect after Nortch restarts." },
   minimizeEffect: {
     name: "Minimize into the Dock",
-    hint: "Windows shrink into their Dock icon. Turns off Windows' own minimize animation while on.",
+    hint: "Windows pour into their Dock icon like a genie (or shrink into it). Turns off Windows' own minimize animation while on.",
   },
   hideTaskbar: {
     name: "Hide the Windows taskbar",
@@ -824,7 +1036,19 @@ function LabsPage({ cfg, update }) {
       <Group>
         {Object.entries(LAB_INFO).map(([id, info]) => (
           <Row key={id} label={info.name} hint={info.hint}>
-            <Toggle on={LAB_GET[id](cfg)} onChange={(v) => update((c) => LAB_SET[id](c, v))} />
+            <div className="flex items-center gap-3">
+              {id === "minimizeEffect" && LAB_GET[id](cfg) && (
+                <select
+                  value={cfg.dock.minimizeStyle === "scale" ? "scale" : "genie"}
+                  onChange={(e) => update((c) => (c.dock.minimizeStyle = e.target.value))}
+                  className="h-7 rounded-md bg-black/[0.05] px-1.5 outline-none dark:bg-white/[0.08]"
+                >
+                  <option value="genie">Genie</option>
+                  <option value="scale">Scale</option>
+                </select>
+              )}
+              <Toggle on={LAB_GET[id](cfg)} onChange={(v) => update((c) => LAB_SET[id](c, v))} />
+            </div>
           </Row>
         ))}
       </Group>

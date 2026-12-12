@@ -207,6 +207,8 @@ pub struct DockConfig {
     pub hide_taskbar: bool,
     /// Windows shrink into their dock icon when minimized (turns off Windows' own animation).
     pub minimize_effect: bool,
+    /// "genie" (the window pours into its icon) or "scale" (it shrinks into it).
+    pub minimize_style: String,
     /// Show open apps that aren't pinned, after the divider (like a Mac).
     pub show_running: bool,
     /// Open websites in their own app window (Microsoft Edge app mode) instead of a browser tab.
@@ -297,6 +299,7 @@ impl Default for DockConfig {
             always_on_top: true,
             hide_taskbar: false,
             minimize_effect: false,
+            minimize_style: "genie".into(),
             show_running: true,
             web_app_windows: true,
             auto_hide: true,

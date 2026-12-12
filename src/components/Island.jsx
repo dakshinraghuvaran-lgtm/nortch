@@ -30,6 +30,7 @@ import { CompactLyrics, CompactMedia, FluidArt, LyricsPanel, MediaPanel } from "
 import { DropZone, ShelfPanel, useClipboard, useFileDrop, useShelf } from "./IslandShelf";
 import { AppsPanel } from "./IslandApps";
 import LocalPlayer from "./LocalPlayer";
+import { RollingText, SCENES, Scene } from "./MoreWidgets";
 import { invoke, isTauri } from "../lib/tauri";
 import { useHitArea } from "../hooks/useHitArea";
 import { useClock } from "../hooks/useClock";
@@ -427,9 +428,7 @@ function Idle({ config, shelfCount }) {
           {shelfCount}
         </span>
       )}
-      <span className="text-[12.5px] font-semibold tabular-nums tracking-tight opacity-85">
-        {timeString(now, config.island?.use24h)}
-      </span>
+      <RollingText text={timeString(now, config.island?.use24h)} className="text-[12.5px] font-semibold tabular-nums tracking-tight opacity-85" />
     </div>
   );
 }
@@ -564,30 +563,44 @@ function TimerPanel({ timer }) {
   );
 }
 
+/** The island clock's background: a moving scene or your own video or photo (Settings → Dynamic Island). */
+export const islandClockMedia = (config) => {
+  const file = config.island?.clockMedia;
+  return { item: { id: "island-clock" }, opts: { media: file ? [file] : [] } };
+};
+
 function ClockPanel({ config }) {
   const now = useClock();
   const secs = now.getSeconds();
   const weather = useWeather(config.widgets?.city, !!config.widgets?.fahrenheit);
+  const bg = SCENES.some(([k]) => k === config.island?.clockBg) ? config.island.clockBg : null;
+  const { item, opts } = islandClockMedia(config);
+  const on = bg && (bg !== "mine" || opts.media.length > 0);
+  const sub = on ? "text-white/80" : "text-black/55 dark:text-white/55";
   return (
-    <div className="flex h-[178px] items-center justify-between px-7">
-      <div>
-        <div className="text-[54px] font-semibold leading-none tabular-nums tracking-tight">
-          {timeString(now, config.island?.use24h)}
-        </div>
-        <div className="mt-2 text-[14px] text-black/55 dark:text-white/55">
+    <div className={`relative flex h-[178px] items-center justify-between overflow-hidden px-7 ${on ? "mx-1.5 rounded-[32px] text-white" : ""}`}>
+      {on && (
+        <motion.div className="absolute inset-0" initial={{ opacity: 0, scale: 1.08 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.6, ease: "easeOut" }}>
+          <Scene scene={bg} item={item} opts={opts} />
+          <div className="absolute inset-0 bg-gradient-to-r from-black/35 to-transparent" />
+        </motion.div>
+      )}
+      <div className="relative" style={on ? { textShadow: "0 2px 16px rgb(0 0 0 / 0.35)" } : undefined}>
+        <RollingText text={timeString(now, config.island?.use24h)} className="text-[54px] font-semibold leading-none tabular-nums tracking-tight" />
+        <div className={`mt-2 text-[14px] ${sub}`}>
           {now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}
         </div>
-        <div className="mt-3 h-[3px] w-40 overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
+        <div className={`mt-3 h-[3px] w-40 overflow-hidden rounded-full ${on ? "bg-white/25" : "bg-black/10 dark:bg-white/15"}`}>
           <motion.div
-            className="h-full rounded-full bg-black/50 dark:bg-white/70"
+            className={`h-full rounded-full ${on ? "bg-white/90" : "bg-black/50 dark:bg-white/70"}`}
             initial={false}
             animate={{ width: `${((secs + 1) / 60) * 100}%` }}
             transition={{ duration: secs === 59 ? 0 : 0.9, ease: "linear" }}
           />
         </div>
       </div>
-      <div className="flex flex-col items-center gap-2">
-        <div className="flex h-[78px] w-[72px] flex-col items-center justify-center rounded-[18px] bg-black/[0.05] dark:bg-white/[0.1]">
+      <div className="relative flex flex-col items-center gap-2">
+        <div className={`flex h-[78px] w-[72px] flex-col items-center justify-center rounded-[18px] ${on ? "bg-white/20 backdrop-blur-md" : "bg-black/[0.05] dark:bg-white/[0.1]"}`}>
           <span className="text-[11px] font-bold uppercase tracking-wide text-[#ff3b30] dark:text-[#ff453a]">
             {now.toLocaleDateString(undefined, { weekday: "short" })}
           </span>
