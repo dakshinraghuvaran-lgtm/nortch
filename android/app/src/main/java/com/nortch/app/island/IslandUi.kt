@@ -1,10 +1,9 @@
 package com.nortch.app.island
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -18,8 +17,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,16 +39,14 @@ import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.BrightnessLow
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VolumeDown
 import androidx.compose.material.icons.rounded.VolumeOff
@@ -59,21 +56,28 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -84,6 +88,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nortch.app.data.Apps
 import com.nortch.app.data.Prefs
+import com.nortch.app.lyrics.LineState
+import com.nortch.app.lyrics.Lyrics
 import com.nortch.app.media.Alert
 import com.nortch.app.media.Beat
 import com.nortch.app.media.MediaHub
@@ -92,25 +98,76 @@ import com.nortch.app.media.Notifs
 import com.nortch.app.media.Progress
 import com.nortch.app.ui.common.Art
 import com.nortch.app.ui.widgets.KaraokeText
-import com.nortch.app.ui.widgets.rememberLine
-import com.nortch.app.ui.widgets.rememberPosition
-import com.nortch.app.util.formatTime
+import com.nortch.app.util.Haptics
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private enum class View { NONE, IDLE, MEDIA, DOWNLOAD, EXPANDED, ALERT, DONE, CHARGING, SHOT, HUD }
+private enum class View { NONE, IDLE, MEDIA, DOWNLOAD, OPEN, ALERT, DONE, CHARGING, SHOT, HUD, SAVED, COPIED }
+
+/** Where the camera is (px, window coordinates), so the island can sit around it. */
+data class Camera(val centerX: Int, val centerY: Int, val width: Int, val height: Int, val screenWidth: Int)
+
+/** What the service needs to place the island's window. */
+data class WindowSpec(val w: Int, val h: Int, val x: Int, val y: Int, val touchable: Boolean, val focusable: Boolean)
+
+/** iPhone-like spring: quick, a touch of bounce, settles cleanly. */
+private val Morph = spring<Float>(dampingRatio = 0.78f, stiffness = 340f)
+
+/** The lyric line being sung, ticking ~12×/s (read it only where it's drawn). */
+@Composable
+fun rememberLyricState(np: NowPlaying?, on: Boolean): State<LineState?> {
+    val doc by Lyrics.current.collectAsState()
+    val s by Prefs.settings.collectAsState()
+    val offsets by Lyrics.offsets.collectAsState()
+    return produceState<LineState?>(null, np, on, doc, s.music.script, offsets) {
+        val d = doc
+        if (!on || np == null || d == null || d.key != np.key) {
+            value = null
+            return@produceState
+        }
+        val shown = Lyrics.view(d, s.music.script)
+        if (shown == null || !shown.synced) {
+            value = null
+            return@produceState
+        }
+        val off = offsets[np.key] ?: 0L
+        while (true) {
+            value = Lyrics.at(shown, np.position(), off)
+            if (!np.playing) break
+            delay(80)
+        }
+    }
+}
+
+/** The song's position, for seek bars (ticks only while playing). */
+@Composable
+fun rememberSongPosition(np: NowPlaying?): State<Long> = produceState(np?.position() ?: 0L, np) {
+    if (np == null) return@produceState
+    value = np.position()
+    while (np.playing) {
+        delay(250)
+        value = np.position()
+    }
+}
 
 /**
- * The island itself: a black pill around the camera that grows into whatever is
- * happening — music, a volume change, charging, a screenshot, a message, a download.
+ * The island: a black pill around the camera that morphs into whatever is happening
+ * — music (with lyrics), the open island (Music · Shelf · Clipboard · Apps), volume,
+ * charging, screenshots, messages, downloads.
+ *
+ * Smoothness: the size and corners animate in the layout/draw phase (no recomposition
+ * per frame), and the window only resizes at the start (to grow) and end (to shrink).
  */
 @Composable
-fun IslandUi(landscape: Boolean, onWindow: (w: Int, h: Int, touchable: Boolean, x: Int, y: Int) -> Unit) {
+fun IslandUi(hidden: Boolean, camera: Camera?, onWindow: (WindowSpec) -> Unit) {
     val ctx = LocalContext.current
     val s by Prefs.settings.collectAsState()
     val np by MediaHub.now.collectAsState()
     val moment by IslandEvents.moment.collectAsState()
-    val expanded by IslandEvents.expanded.collectAsState()
+    val open by IslandEvents.expanded.collectAsState()
+    val tab by IslandEvents.tab.collectAsState()
     val alert by Notifs.alert.collectAsState()
     val progress by Notifs.progress.collectAsState()
     val density = LocalDensity.current
@@ -123,8 +180,9 @@ fun IslandUi(landscape: Boolean, onWindow: (w: Int, h: Int, touchable: Boolean, 
         delay(
             when (m) {
                 is Moment.Hud -> 1500
-                is Moment.Charging -> 3200
+                is Moment.Charging -> 3000
                 is Moment.Shot -> 6500
+                is Moment.Saved, is Moment.Copied -> 1800
             }
         )
         IslandEvents.clear(m)
@@ -140,226 +198,284 @@ fun IslandUi(landscape: Boolean, onWindow: (w: Int, h: Int, touchable: Boolean, 
         delay(3500)
         if (Notifs.progress.value === p) Notifs.progress.value = null
     }
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            delay(9000)
-            IslandEvents.expanded.value = false
-        }
-    }
     // Paused music stays in the island for a little while.
     var showPaused by remember { mutableStateOf(true) }
     LaunchedEffect(np?.playing, np?.key) {
         showPaused = true
         if (np?.playing == false) {
-            delay(10_000)
+            delay(12_000)
             showPaused = false
         }
     }
 
-    val hidden = !i.enabled || (landscape && i.hideLandscape)
     val mediaOn = np != null && np!!.title.isNotBlank() && (np!!.playing || showPaused)
+    val tabNow = if (tab == "music" && np == null) "apps" else tab
     val view = when {
-        hidden -> View.NONE
+        !i.enabled || hidden -> View.NONE
+        open -> View.OPEN
         moment is Moment.Hud && i.hud -> View.HUD
         moment is Moment.Shot -> View.SHOT
+        moment is Moment.Saved -> View.SAVED
+        moment is Moment.Copied -> View.COPIED
         moment is Moment.Charging -> View.CHARGING
         progress?.done == true && i.downloads -> View.DONE
         alert != null && i.notifications -> View.ALERT
-        expanded && mediaOn -> View.EXPANDED
         mediaOn -> View.MEDIA
         progress != null && i.downloads -> View.DOWNLOAD
         i.idlePill -> View.IDLE
         else -> View.NONE
     }
-    val pos = rememberPosition(if (view == View.MEDIA || view == View.EXPANDED) np else null)
-    val line = if (i.liveLyrics && (view == View.MEDIA || view == View.EXPANDED)) rememberLine(np, pos)?.first else null
-    val lyricOn = line != null && line.line.isNotEmpty()
 
-    val w0 = i.width.dp
-    val h0 = i.height.dp
-    val wide = (screenW - 20.dp).coerceAtMost(420.dp)
+    // Lyrics: the island only re-lays itself out when a line starts or ends.
+    val lyric = rememberLyricState(np, i.liveLyrics && view == View.MEDIA)
+    val lyricOn by remember { derivedStateOf { !lyric.value?.line.isNullOrEmpty() } }
+
+    // Size of the pill around the camera.
+    val camW = camera?.let { with(density) { it.width.toDp() } } ?: 0.dp
+    val camH = camera?.let { with(density) { it.height.toDp() } } ?: 0.dp
+    val w0 = maxOf(i.width.dp, camW + 56.dp)
+    val h0 = maxOf(i.height.dp, camH + 10.dp)
+    val panelW = (screenW - 16.dp).coerceAtMost(440.dp)
+    // Tall views keep their content below the camera row.
+    val top = h0 - 2.dp
+    val statusRoom = (screenW - 150.dp).coerceAtLeast(w0)
     val (tw, th) = when (view) {
         View.NONE -> 0.dp to 0.dp
         View.IDLE -> w0 to h0
-        View.MEDIA -> (if (lyricOn) (w0 + 210.dp).coerceAtMost(screenW - 24.dp) else w0 + 104.dp) to h0
-        View.DOWNLOAD -> (w0 + 80.dp) to h0
-        View.HUD -> 250.dp.coerceAtMost(screenW - 24.dp) to 46.dp
-        View.CHARGING -> 260.dp.coerceAtMost(screenW - 24.dp) to 48.dp
-        View.DONE -> 280.dp.coerceAtMost(screenW - 24.dp) to 52.dp
-        View.ALERT -> wide to 76.dp
-        View.SHOT -> 280.dp.coerceAtMost(screenW - 24.dp) to 176.dp
-        View.EXPANDED -> wide to 196.dp
-    }
-    val spring = spring<Dp>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
-    val aw by animateDpAsState(tw, spring, label = "w")
-    val ah by animateDpAsState(th, spring, label = "h")
-    val radius = if (th <= 56.dp) th / 2 else 38.dp
-    val ar by animateDpAsState(radius, spring, label = "r")
-
-    // The window: grows at once, shrinks when the animation has finished (so taps
-    // around the island reach the app below).
-    val glow = 12.dp
-    val win = remember { arrayOf(0.dp, 0.dp) }
-    val settled = abs((aw - tw).value) < 0.5f && abs((ah - th).value) < 0.5f
-    val needW = tw + glow * 2
-    val needH = th + glow
-    if (needW > win[0] || needH > win[1] || settled) {
-        win[0] = maxOf(needW, if (settled) 0.dp else win[0])
-        win[1] = maxOf(needH, if (settled) 0.dp else win[1])
-    }
-    val winW = win[0]
-    val winH = win[1]
-    val touchable = view != View.NONE && view != View.IDLE
-    LaunchedEffect(winW, winH, touchable, i.offsetX, i.offsetY, view == View.NONE) {
-        with(density) {
-            if (view == View.NONE && settled) onWindow(1, 1, false, 0, 0)
-            else onWindow(winW.roundToPx(), winH.roundToPx(), touchable, i.offsetX.dp.roundToPx(), i.offsetY.dp.roundToPx())
+        View.MEDIA -> if (lyricOn) (w0 + 150.dp).coerceAtMost(statusRoom + 40.dp) to (h0 + 26.dp) else (w0 + 86.dp).coerceAtMost(screenW - 16.dp) to h0
+        View.DOWNLOAD -> (w0 + 76.dp) to h0
+        View.HUD -> (w0 + 140.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
+        View.CHARGING, View.SAVED, View.COPIED -> (w0 + 150.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
+        View.DONE -> (w0 + 170.dp).coerceAtMost(screenW - 24.dp) to (top + 40.dp)
+        View.ALERT -> panelW to (top + 66.dp)
+        View.SHOT -> 290.dp.coerceAtMost(screenW - 24.dp) to (top + 150.dp)
+        View.OPEN -> panelW to (top - 12.dp) + when (tabNow) {
+            "clips" -> 330.dp
+            "apps" -> 252.dp
+            "shelf" -> 214.dp
+            else -> 212.dp
         }
     }
+    val radius = if (th <= 60.dp) th / 2 else 42.dp
 
-    // Beat glow while music plays.
-    val glowOn = i.beatGlow && np?.playing == true && (view == View.MEDIA || view == View.EXPANDED)
+    // The morph: animated in px, read only in layout and draw. (Previews/screenshots
+    // start at the final size.)
+    val inspect = androidx.compose.ui.platform.LocalInspectionMode.current
+    val aw = remember { Animatable(if (inspect) with(density) { tw.toPx() } else 0f) }
+    val ah = remember { Animatable(if (inspect) with(density) { th.toPx() } else 0f) }
+    val ar = remember { Animatable(if (inspect) with(density) { radius.toPx() } else 0f) }
+    val glow = with(density) { 14.dp.toPx() }
+    val win = remember { floatArrayOf(0f, 0f) }
+    val camX = camera?.let { it.centerX - it.screenWidth / 2 }
+    val x = if (i.autoPosition && camX != null) camX else with(density) { i.offsetX.dp.roundToPx() }
+    val y = if (i.autoPosition && camera != null) (camera.centerY - with(density) { h0.roundToPx() } / 2).coerceAtLeast(0) else with(density) { i.offsetY.dp.roundToPx() }
+    val touchable = view != View.NONE
+    val focusable = view == View.OPEN && tabNow == "clips"
+    LaunchedEffect(tw, th, radius, x, y, touchable, focusable) {
+        val (twp, thp, rp) = with(density) { Triple(tw.toPx(), th.toPx(), radius.toPx()) }
+        // Grow the window first (so nothing is cut off), then animate, then fit it.
+        val gw = maxOf(twp, aw.value) + glow * 2
+        val gh = maxOf(thp, ah.value) + glow
+        if (gw > win[0] || gh > win[1] || twp == 0f) {
+            if (twp > 0f || aw.value > 0f) {
+                win[0] = maxOf(gw, win[0]); win[1] = maxOf(gh, win[1])
+                onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable))
+            }
+        } else onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable))
+        coroutineScope {
+            launch { aw.animateTo(twp, Morph) }
+            launch { ah.animateTo(thp, Morph) }
+            launch { ar.animateTo(rp, Morph) }
+        }
+        win[0] = if (twp > 0f) twp + glow * 2 else 1f
+        win[1] = if (thp > 0f) thp + glow else 1f
+        onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable && twp > 0f, focusable))
+    }
+
+    // Beat glow (drawn in the layer, no recomposition).
+    val glowOn = i.beatGlow && np?.playing == true && (view == View.MEDIA || view == View.OPEN)
     DisposableEffect(glowOn) {
         if (glowOn) Beat.acquire(ctx)
         onDispose { if (glowOn) Beat.release() }
     }
-    val level by Beat.level.collectAsState()
+    val level = Beat.level.collectAsState()
     val tint = np?.color?.let { Color(it) } ?: Color.White
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        if (aw > 1.dp && ah > 1.dp) Box(
+        Box(
             Modifier
-                .size(aw, ah)
-                .then(if (glowOn && level > 0.05f) Modifier.shadow((4 + 18 * level).dp, RoundedCornerShape(ar), ambientColor = tint, spotColor = tint) else Modifier)
-                .clip(RoundedCornerShape(ar))
-                .background(Color.Black)
-                .pointerInput(view) {
-                    detectTapGestures(
-                        onTap = {
-                            when (view) {
-                                View.MEDIA -> IslandEvents.expanded.value = true
-                                View.EXPANDED -> IslandEvents.expanded.value = false
-                                View.ALERT -> alert?.let {
-                                    Notifs.open(it)
-                                    Notifs.alert.value = null
-                                }
-                                View.DOWNLOAD, View.DONE -> progress?.let { p ->
-                                    ctx.packageManager.getLaunchIntentForPackage(p.pkg)?.let { ctx.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                    if (p.done) Notifs.progress.value = null
-                                }
-                                else -> {}
-                            }
-                        },
-                        onLongPress = { if (view == View.MEDIA || view == View.EXPANDED) MediaHub.openApp(ctx) },
-                    )
+                .layout { m, _ ->
+                    val wpx = aw.value.toInt().coerceAtLeast(0)
+                    val hpx = ah.value.toInt().coerceAtLeast(0)
+                    val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(wpx, hpx))
+                    layout(wpx, hpx) { p.place(0, 0) }
                 }
-                .pointerInput(view) {
-                    var total = 0f
-                    detectVerticalDragGestures(onDragEnd = {
-                        if (total < -30) when (view) {
-                            View.ALERT -> Notifs.alert.value = null
-                            View.EXPANDED -> IslandEvents.expanded.value = false
-                            View.SHOT, View.HUD, View.CHARGING -> moment?.let { IslandEvents.clear(it) }
-                            View.DONE -> Notifs.progress.value = null
-                            else -> {}
-                        } else if (total > 30 && view == View.MEDIA) IslandEvents.expanded.value = true
-                        total = 0f
-                    }) { _, d -> total += d }
-                },
+                .graphicsLayer {
+                    shape = RoundedCornerShape(ar.value)
+                    clip = true
+                    val l = if (glowOn) level.value else 0f
+                    shadowElevation = if (l > 0.05f) (6f + 26f * l) * density.density else 0f
+                    ambientShadowColor = tint
+                    spotShadowColor = tint
+                }
+                .background(Color.Black)
+                .islandGestures(view, open),
             contentAlignment = Alignment.Center,
         ) {
-            AnimatedContent(view, transitionSpec = { (fadeIn(tween(220, 90)) + scaleIn(initialScale = 0.92f, animationSpec = tween(260, 60))) togetherWith fadeOut(tween(90)) }, label = "island") { v ->
+            AnimatedContent(
+                view,
+                transitionSpec = {
+                    (fadeIn(tween(240, delayMillis = 70)) + scaleIn(initialScale = 0.9f, animationSpec = tween(320, delayMillis = 40))) togetherWith fadeOut(tween(90))
+                },
+                contentAlignment = Alignment.Center,
+                label = "island",
+            ) { v ->
                 when (v) {
-                    View.MEDIA -> MediaCompact(np!!, line?.line.orEmpty(), line?.progress ?: 0f, lyricOn)
-                    View.EXPANDED -> Expanded(np!!, pos, line?.line.orEmpty(), line?.progress ?: 0f)
+                    View.MEDIA -> np?.let { MediaCompact(it, lyric, h0) }
+                    View.OPEN -> IslandPanel(np, tabNow, top)
                     View.HUD -> (moment as? Moment.Hud)?.let { HudView(it) }
                     View.CHARGING -> (moment as? Moment.Charging)?.let { ChargingView(it.level) }
-                    View.SHOT -> (moment as? Moment.Shot)?.let { ShotView(it) }
-                    View.ALERT -> alert?.let { AlertView(it) }
+                    View.SHOT -> (moment as? Moment.Shot)?.let { Box(Modifier.padding(top = top - 8.dp)) { ShotView(it) } }
+                    View.SAVED -> (moment as? Moment.Saved)?.let { SmallMoment(Icons.Rounded.Inventory2, if (it.count > 0) "Saved" else "Not saved", if (it.count > 0) "Shelf" else "") }
+                    View.COPIED -> (moment as? Moment.Copied)?.let { SmallMoment(Icons.Rounded.ContentPaste, if (it.pasted) "Pasted" else "Copied", "") }
+                    View.ALERT -> alert?.let { Box(Modifier.padding(top = top - 6.dp)) { AlertView(it) } }
                     View.DOWNLOAD -> progress?.let { DownloadCompact(it) }
-                    View.DONE -> progress?.let { DoneView(it) }
+                    View.DONE -> progress?.let { Box(Modifier.padding(top = top - 6.dp)) { DoneView(it) } }
                     else -> Box(Modifier.fillMaxSize())
                 }
             }
         }
     }
+    @Suppress("UNUSED_EXPRESSION") abs(0)
+}
+
+/** Tap, hold and swipes on the island. */
+@Composable
+private fun Modifier.islandGestures(view: View, open: Boolean): Modifier {
+    val ctx = LocalContext.current
+    val view0 = androidx.compose.ui.platform.LocalView.current
+    val s by Prefs.settings.collectAsState()
+    return this.pointerInput(view, open, s.island.swipeTracks) {
+        val slop = viewConfiguration.touchSlop
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var dx = 0f
+            var dy = 0f
+            var long = false
+            val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val c = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull null
+                    dx = c.position.x - down.position.x
+                    dy = c.position.y - down.position.y
+                    if (c.changedToUp()) return@withTimeoutOrNull c
+                    if (c.isConsumed) return@withTimeoutOrNull null
+                }
+                @Suppress("UNREACHABLE_CODE") null
+            }
+            if (up == null && abs(dx) < slop && abs(dy) < slop) {
+                long = true
+                Haptics.press(view0)
+                when (view) {
+                    View.MEDIA -> MediaHub.openApp(ctx)
+                    View.IDLE -> IslandEvents.open("apps")
+                    else -> {}
+                }
+                // Wait for the finger to lift.
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    if (ev.changes.all { it.changedToUp() }) break
+                }
+            }
+            if (long || up == null && abs(dx) < slop && abs(dy) < slop) return@awaitEachGesture
+            // Swipes.
+            if (abs(dx) > abs(dy) && abs(dx) > slop * 3) {
+                if (view == View.MEDIA && s.island.swipeTracks) {
+                    Haptics.tick(view0)
+                    if (dx < 0) MediaHub.next() else MediaHub.previous()
+                }
+                return@awaitEachGesture
+            }
+            if (abs(dy) > slop * 2) {
+                if (dy > 0 && !open && (view == View.MEDIA || view == View.IDLE)) IslandEvents.open(if (view == View.MEDIA) "music" else null)
+                else if (dy < 0) when (view) {
+                    View.OPEN -> IslandEvents.close()
+                    View.ALERT -> Notifs.alert.value = null
+                    View.DONE -> Notifs.progress.value = null
+                    else -> IslandEvents.moment.value = null
+                }
+                return@awaitEachGesture
+            }
+            // A tap.
+            when (view) {
+                View.IDLE -> IslandEvents.open(if (MediaHub.now.value != null) "music" else null)
+                View.MEDIA -> IslandEvents.open("music")
+                View.ALERT -> Notifs.alert.value?.let {
+                    Notifs.open(it)
+                    Notifs.alert.value = null
+                }
+                View.DOWNLOAD, View.DONE -> Notifs.progress.value?.let { p ->
+                    ctx.packageManager.getLaunchIntentForPackage(p.pkg)?.let { ctx.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    if (p.done) Notifs.progress.value = null
+                }
+                View.SAVED -> IslandEvents.open("shelf")
+                else -> {}
+            }
+        }
+    }
 }
 
 @Composable
-private fun MediaCompact(n: NowPlaying, lyric: String, progress: Float, lyricOn: Boolean) {
-    Row(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Art(n.art, Modifier.size(24.dp), RoundedCornerShape(7.dp))
-        Spacer(Modifier.weight(1f))
-        if (lyricOn) {
-            Box(Modifier.weight(8f).padding(horizontal = 6.dp), contentAlignment = Alignment.CenterEnd) {
-                AnimatedContent(lyric, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) }, label = "ly") { t ->
-                    KaraokeText(t, progress, 12.5.sp, maxLines = 1, weight = FontWeight.SemiBold)
+private fun MediaCompact(n: NowPlaying, lyric: State<LineState?>, rowH: Dp) {
+    val line = lyric.value
+    // Cover on the left of the camera, bars on the right; the lyric line below it.
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().height(rowH).padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Art(n.art, Modifier.size(rowH * 0.7f), RoundedCornerShape(8.dp))
+            Spacer(Modifier.weight(1f))
+            Bars(n.playing, Color(n.color))
+        }
+        if (line != null && line.line.isNotEmpty()) {
+            Box(Modifier.fillMaxWidth().weight(1f).padding(start = 14.dp, end = 14.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
+                AnimatedContent(line.line, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "ly") { t ->
+                    KaraokeText(t, if (t == line.line) line.progress else 1f, 12.5.sp, maxLines = 1, weight = FontWeight.SemiBold)
                 }
             }
-        } else Bars(n.playing, Color(n.color))
+        }
     }
 }
 
 /** Little music bars: the real levels when the visualizer is on, else a gentle dance. */
 @Composable
-private fun Bars(playing: Boolean, color: Color) {
-    val bands by Beat.bands.collectAsState()
-    val t by rememberInfiniteTransition(label = "bars").animateFloat(0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "t")
-    val real = bands.any { it > 0.02f }
-    Canvas(Modifier.size(width = 22.dp, height = 16.dp)) {
+fun Bars(playing: Boolean, color: Color, modifier: Modifier = Modifier) {
+    val bands = Beat.bands.collectAsState()
+    val t = if (playing) rememberInfiniteTransition(label = "bars").animateFloat(0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "t") else remember { mutableStateOf(0f) }
+    Canvas(modifier.size(width = 22.dp, height = 16.dp)) {
+        val b = bands.value
+        val real = b.any { it > 0.02f }
         val n = 4
         val bw = size.width / (n * 2 - 1)
         for (k in 0 until n) {
             val v = when {
                 !playing -> 0.18f
-                real -> bands[(k * 5 + 1).coerceAtMost(bands.size - 1)].coerceIn(0.12f, 1f)
-                else -> 0.25f + 0.75f * abs(kotlin.math.sin((t + k * 0.27f) * Math.PI)).toFloat()
+                real -> b[(k * 5 + 1).coerceAtMost(b.size - 1)].coerceIn(0.12f, 1f)
+                else -> 0.25f + 0.75f * abs(kotlin.math.sin((t.value + k * 0.27f) * Math.PI)).toFloat()
             }
             val h = size.height * v
-            drawLine(color, androidx.compose.ui.geometry.Offset(bw * (k * 2) + bw / 2, size.height / 2 - h / 2), androidx.compose.ui.geometry.Offset(bw * (k * 2) + bw / 2, size.height / 2 + h / 2), strokeWidth = bw, cap = StrokeCap.Round)
+            val cx = bw * (k * 2) + bw / 2
+            drawLine(color, androidx.compose.ui.geometry.Offset(cx, size.height / 2 - h / 2), androidx.compose.ui.geometry.Offset(cx, size.height / 2 + h / 2), strokeWidth = bw, cap = StrokeCap.Round)
         }
     }
 }
 
 @Composable
-private fun Expanded(n: NowPlaying, pos: Long, lyric: String, progress: Float) {
-    val ctx = LocalContext.current
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Art(n.art, Modifier.size(56.dp).clickable { MediaHub.openApp(ctx) }, RoundedCornerShape(12.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(n.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(n.artist, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Bars(n.playing, Color(n.color))
-        }
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().height(22.dp)) {
-            if (lyric.isNotEmpty()) KaraokeText(lyric, progress, 14.sp, maxLines = 1, weight = FontWeight.SemiBold)
-        }
+private fun SmallMoment(icon: ImageVector, label: String, extra: String) {
+    Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = Color(0xFFFFD60A), modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.weight(1f))
-        if (n.durationMs > 0) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(formatTime(pos), color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
-                Box(
-                    Modifier.weight(1f).padding(horizontal = 8.dp).height(16.dp).pointerInput(n.durationMs) {
-                        detectTapGestures { o -> MediaHub.seek((o.x / size.width * n.durationMs).toLong()) }
-                    },
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x33FFFFFF))) {
-                        Box(Modifier.fillMaxWidth((pos / n.durationMs.toFloat()).coerceIn(0f, 1f)).fillMaxHeight().background(Color.White))
-                    }
-                }
-                Text("-" + formatTime(n.durationMs - pos), color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(34.dp).clickable { MediaHub.previous() })
-            Icon(if (n.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", tint = Color.White, modifier = Modifier.size(42.dp).clickable { MediaHub.toggle() })
-            Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(34.dp).clickable { MediaHub.next() })
-        }
+        if (extra.isNotEmpty()) Text(extra, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
     }
 }
 
@@ -378,14 +494,19 @@ private fun HudView(h: Moment.Hud) {
             else -> Icons.Rounded.VolumeUp
         }
     }
-    val lv by androidx.compose.animation.core.animateFloatAsState(h.level, tween(140), label = "lv")
+    val lv = remember { Animatable(h.level) }
+    LaunchedEffect(h.level) { lv.animateTo(h.level, tween(140)) }
     Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(12.dp))
-        if (h.kind == "ringer") Text(h.label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        else {
-            Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x33FFFFFF))) {
-                Box(Modifier.fillMaxWidth(lv.coerceIn(0f, 1f)).fillMaxHeight().background(Color.White))
+        if (h.kind == "ringer") {
+            Spacer(Modifier.weight(1f))
+            Text(h.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        } else {
+            Spacer(Modifier.weight(1f))
+            Canvas(Modifier.weight(0.9f).height(6.dp)) {
+                drawRoundRect(Color(0x33FFFFFF), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+                drawRoundRect(Color.White, size = size.copy(width = size.width * lv.value.coerceIn(0f, 1f)), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
             }
             Spacer(Modifier.width(10.dp))
             Text("${(h.level * 100).toInt()}", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(28.dp))
@@ -399,8 +520,9 @@ private fun ChargingView(level: Int) {
     Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Bolt, null, tint = color, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(8.dp))
-        Text("Charging", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        Text("$level%", color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text("Charging", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.weight(1f))
+        Text("$level%", color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.width(8.dp))
         Box(Modifier.size(width = 28.dp, height = 14.dp).clip(RoundedCornerShape(4.dp)).background(Color(0x33FFFFFF))) {
             Box(Modifier.fillMaxWidth(level / 100f).fillMaxHeight().background(color))
@@ -410,7 +532,7 @@ private fun ChargingView(level: Int) {
 
 @Composable
 private fun ShotView(m: Moment.Shot) {
-    val svc = IslandService.instance
+    val svc = IslandHost.current
     Row(Modifier.fillMaxSize().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.fillMaxHeight().width(86.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF2C2C2E)).clickable {
             svc?.edit(m.uri)
@@ -419,7 +541,7 @@ private fun ShotView(m: Moment.Shot) {
             m.image?.let { Image(it, "Screenshot", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         }
         Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text("Screenshot", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             ShotButton(Icons.Rounded.Share, "Share") {
                 svc?.share(m.uri)
@@ -467,7 +589,7 @@ private fun AlertView(a: Alert) {
 @Composable
 private fun DownloadCompact(p: Progress) {
     val f = if (p.max > 0) p.progress / p.max.toFloat() else 0f
-    Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxSize().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Download, null, tint = Color(0xFF0A84FF), modifier = Modifier.size(18.dp))
         Spacer(Modifier.weight(1f))
         if (!p.indeterminate) Text("${(f * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -491,3 +613,9 @@ private fun DoneView(p: Progress) {
         Icon(Icons.Rounded.Close, "Close", tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(18.dp).clickable { Notifs.progress.value = null })
     }
 }
+
+@Suppress("unused")
+private val unusedRect = RectangleShape
+
+@Suppress("unused")
+private fun Dp.half() = this / 2

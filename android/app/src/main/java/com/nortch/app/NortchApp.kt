@@ -3,6 +3,10 @@ package com.nortch.app
 import android.app.Application
 import com.nortch.app.data.Apps
 import com.nortch.app.data.Prefs
+import com.nortch.app.island.Clips
+import com.nortch.app.island.IslandOverlayService
+import com.nortch.app.island.Recents
+import com.nortch.app.island.Shelf
 import com.nortch.app.lyrics.Lyrics
 import com.nortch.app.media.LocalPlayer
 import com.nortch.app.media.MediaHub
@@ -19,5 +23,10 @@ class NortchApp : Application() {
         LocalPlayer.init(this)
         MediaHub.init(this)
         MusicLibrary.load(this)
+        Shelf.init(this)
+        Clips.init()
+        Recents.init(this)
+        // "Enable Nortch" is on: put the island back on screen.
+        IslandOverlayService.startIfEnabled(this)
     }
 }

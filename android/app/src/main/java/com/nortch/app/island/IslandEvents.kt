@@ -4,18 +4,24 @@ import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** A short-lived island moment: a volume/brightness change, charging, a screenshot. */
+/** A short-lived island moment: a volume/brightness change, charging, a screenshot… */
 sealed class Moment(val at: Long = System.currentTimeMillis()) {
     /** [kind]: "volume" | "brightness" | "ringer"; [level] 0–1; [label] e.g. "Vibrate". */
     class Hud(val kind: String, val level: Float, val label: String = "") : Moment()
     class Charging(val level: Int) : Moment()
     class Shot(val uri: Uri, val image: ImageBitmap?) : Moment()
+    /** [count] things saved to the shelf (0 = couldn't save). */
+    class Saved(val count: Int) : Moment()
+    /** A clipboard item was pasted into the app ([pasted]) or just copied. */
+    class Copied(val pasted: Boolean) : Moment()
 }
 
 object IslandEvents {
     val moment = MutableStateFlow<Moment?>(null)
-    /** The user tapped the island open (shows the big player). */
+    /** The island is open (the big panel with Music, Shelf, Clipboard and Apps). */
     val expanded = MutableStateFlow(false)
+    /** Which part of the open island: "music" | "shelf" | "clips" | "apps". */
+    val tab = MutableStateFlow("music")
 
     fun show(m: Moment) {
         moment.value = m
@@ -23,5 +29,14 @@ object IslandEvents {
 
     fun clear(m: Moment) {
         if (moment.value === m) moment.value = null
+    }
+
+    fun open(tab: String? = null) {
+        if (tab != null) this.tab.value = tab
+        expanded.value = true
+    }
+
+    fun close() {
+        expanded.value = false
     }
 }

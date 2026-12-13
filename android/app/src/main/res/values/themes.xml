@@ -15,6 +15,13 @@
         <item name="android:windowNoTitle">true</item>
     </style>
 
+    <!-- No window of its own (share target, file picker). -->
+    <style name="Theme.Nortch.Invisible" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+
     <style name="Theme.Nortch.Fullscreen" parent="Theme.Nortch">
         <item name="android:windowFullscreen">true</item>
     </style>

@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">Nortch</string>
     <string name="settings">Nortch Settings</string>
+    <string name="home_name">Nortch Home</string>
+    <string name="shelf_name">Nortch Shelf</string>
     <string name="island_service">Nortch Dynamic Island</string>
-    <string name="island_service_description">Shows Nortch\'s Dynamic Island at the top of the screen over every app: the music playing with live lyrics, charging, volume and brightness, screenshots, messages and downloads. It also lets the volume buttons show the island instead of Android\'s volume popup, and lets you double-tap the home screen to lock the phone. Nortch doesn\'t read what\'s on your screen or anything you type.</string>
+    <string name="island_service_description">Shows Nortch\'s Dynamic Island at the top of the screen over every app: the music playing with live lyrics, charging, volume and brightness, screenshots, messages and downloads. It also lets the volume buttons show the island instead of Android\'s volume popup, keeps a list of the apps you used recently, pastes from your clipboard history into the text box you\'re typing in, and lets you double-tap the home screen to lock the phone. Nortch only notices which app is open and which text box has the cursor; it doesn\'t read or save what\'s on your screen or what you type.</string>
 </resources>

@@ -16,6 +16,13 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- The always-on island: draws over other apps, keeps running, comes back after a restart. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Recent apps in the island (only if you allow "Usage access"). -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
     <!-- A launcher sees every app that has a launcher icon, and icon packs. -->
     <queries>
@@ -57,20 +64,55 @@
             android:taskAffinity=""
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:label="@string/home_name"
             android:theme="@style/Theme.Nortch.Home">
+            <!-- Optional: Nortch's home screen (only if you choose it as your home app). -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- The Nortch app: the Dynamic Island's controls. -->
+        <activity
+            android:name=".ui.settings.SettingsActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.Nortch">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
+        <!-- "Nortch Shelf" in every app's Share menu. -->
         <activity
-            android:name=".ui.settings.SettingsActivity"
+            android:name=".ui.share.ShareActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/shelf_name"
+            android:icon="@mipmap/ic_launcher"
+            android:noHistory="true"
+            android:theme="@style/Theme.Nortch.Invisible">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".ui.share.PickActivity"
             android:exported="false"
-            android:label="@string/settings"
-            android:theme="@style/Theme.Nortch" />
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.Nortch.Invisible" />
 
         <activity
             android:name=".ui.player.PlayerActivity"
@@ -101,6 +143,24 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/island_service" />
         </service>
+
+        <service
+            android:name=".island.IslandOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the user's Dynamic Island overlay on screen over other apps while they have it turned on." />
+        </service>
+
+        <receiver
+            android:name=".island.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".media.MusicService"

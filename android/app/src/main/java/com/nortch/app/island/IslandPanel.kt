@@ -1,0 +1,407 @@
+package com.nortch.app.island
+
+import android.content.Intent
+import android.view.View
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.draganddrop.dragAndDropSource
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPicture
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.TextSnippet
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropTransferData
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nortch.app.data.AppInfo
+import com.nortch.app.data.Apps
+import com.nortch.app.data.Prefs
+import com.nortch.app.media.LocalPlayer
+import com.nortch.app.media.MediaHub
+import com.nortch.app.media.NowPlaying
+import com.nortch.app.ui.common.AppIconImage
+import com.nortch.app.ui.common.Art
+import com.nortch.app.ui.player.PlayerActivity
+import com.nortch.app.ui.settings.SettingsActivity
+import com.nortch.app.ui.share.PickActivity
+import com.nortch.app.ui.widgets.KaraokeText
+import com.nortch.app.ui.widgets.decodeScaled
+import com.nortch.app.util.formatTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+private val Dim = Color.White.copy(alpha = 0.55f)
+private val Chip = Color(0x1FFFFFFF)
+
+/** The open island: Music · Shelf · Clipboard · Apps. */
+@Composable
+fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp = 12.dp) {
+    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = top, bottom = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (np != null) TabChip(Icons.Rounded.MusicNote, "Music", tab == "music") { IslandEvents.tab.value = "music" }
+                TabChip(Icons.Rounded.Inventory2, "Shelf", tab == "shelf") { IslandEvents.tab.value = "shelf" }
+                TabChip(Icons.Rounded.ContentPaste, "Clipboard", tab == "clips") { IslandEvents.tab.value = "clips" }
+                TabChip(Icons.Rounded.Apps, "Apps", tab == "apps") { IslandEvents.tab.value = "apps" }
+            }
+            Box(Modifier.size(30.dp).clip(CircleShape).background(Chip).clickable { IslandEvents.close() }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.KeyboardArrowUp, "Close", tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        AnimatedContent(tab, transitionSpec = { (fadeIn(tween(220, 60)) + slideInHorizontally(tween(260)) { it / 12 }) togetherWith fadeOut(tween(100)) }, label = "tab", modifier = Modifier.weight(1f)) { t ->
+            when (t) {
+                "music" -> np?.let { MusicTab(it) } ?: AppsTab()
+                "shelf" -> ShelfTab()
+                "clips" -> ClipsTab()
+                else -> AppsTab()
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabChip(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (on) Color.White else Chip).clickable(onClick = onClick).padding(horizontal = if (on) 11.dp else 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, label, tint = if (on) Color.Black else Color.White, modifier = Modifier.size(16.dp))
+        if (on) {
+            Spacer(Modifier.width(5.dp))
+            Text(label, color = Color.Black, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
+/* ---------------- music ---------------- */
+
+@Composable
+private fun MusicTab(n: NowPlaying) {
+    val ctx = LocalContext.current
+    val s by Prefs.settings.collectAsState()
+    val favs by LocalPlayer.favs.collectAsState()
+    val lyric = rememberLyricState(n, true)
+    val pos = rememberSongPosition(n)
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Art(n.art, Modifier.size(54.dp).clickable { MediaHub.openApp(ctx); IslandEvents.close() }, RoundedCornerShape(12.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(n.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(n.artist, color = Dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (n.local) {
+                val on = n.songId in favs
+                Icon(if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favourite", tint = if (on) Color(0xFFFF453A) else Color.White, modifier = Modifier.size(24.dp).clickable { LocalPlayer.toggleFav(n.songId) })
+                Spacer(Modifier.width(10.dp))
+            }
+            Bars(n.playing, Color(n.color))
+        }
+        Box(Modifier.fillMaxWidth().height(26.dp).padding(top = 6.dp)) {
+            val l = lyric.value
+            if (l != null && l.line.isNotEmpty()) KaraokeText(l.line, l.progress, 14.5.sp, maxLines = 1, weight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.weight(1f))
+        if (n.durationMs > 0) {
+            val p = pos.value
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(formatTime(p), color = Dim, fontSize = 10.sp)
+                Box(
+                    Modifier.weight(1f).padding(horizontal = 8.dp).height(18.dp).pointerInput(n.durationMs) {
+                        detectTapGestures { o -> MediaHub.seek((o.x / size.width * n.durationMs).toLong()) }
+                    },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x33FFFFFF))) {
+                        Box(Modifier.fillMaxWidth((p / n.durationMs.toFloat()).coerceIn(0f, 1f)).fillMaxHeight().background(Color.White))
+                    }
+                }
+                Text("-" + formatTime(n.durationMs - p), color = Dim, fontSize = 10.sp)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            SmallIcon(Icons.Rounded.PictureInPicture, if (s.music.floating) Color(0xFF30D158) else Color.White) {
+                Prefs.update { it.copy(music = it.music.copy(floating = !it.music.floating, floatingLocked = false)) }
+            }
+            Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(34.dp).clickable { MediaHub.previous() })
+            Box(Modifier.size(46.dp).clip(CircleShape).background(Color.White).clickable { MediaHub.toggle() }, contentAlignment = Alignment.Center) {
+                Icon(if (n.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", tint = Color.Black, modifier = Modifier.size(28.dp))
+            }
+            Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(34.dp).clickable { MediaHub.next() })
+            SmallIcon(Icons.Rounded.OpenInFull, Color.White) {
+                IslandEvents.close()
+                ctx.startActivity(Intent(ctx, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallIcon(icon: ImageVector, tint: Color, onClick: () -> Unit) {
+    Box(Modifier.size(34.dp).clip(CircleShape).background(Chip).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
+    }
+}
+
+/* ---------------- shelf ---------------- */
+
+@Composable
+private fun ShelfTab() {
+    val ctx = LocalContext.current
+    val items by Shelf.items.collectAsState()
+    Column(Modifier.fillMaxSize()) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(end = 4.dp), modifier = Modifier.weight(1f)) {
+            item {
+                Column(
+                    Modifier.width(84.dp).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(Chip).clickable {
+                        IslandEvents.close()
+                        ctx.startActivity(Intent(ctx, PickActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(26.dp))
+                    Spacer(Modifier.height(4.dp))
+                    Text("Add", color = Color.White, fontSize = 12.sp)
+                }
+            }
+            items(items.size, key = { items[it].id }) { k -> ShelfTile(items[k]) }
+        }
+        Text(
+            if (items.isEmpty()) "Share anything to \"Nortch Shelf\" from any app, or tap Add." else "Tap to open · hold and drag into another app",
+            color = Dim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ShelfTile(item: ShelfItem) {
+    val ctx = LocalContext.current
+    var thumb by remember(item.id) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(item.id) {
+        if (item.isImage) thumb = withContext(Dispatchers.IO) { decodeScaled(ctx, android.net.Uri.fromFile(Shelf.fileOf(item)), 240) }
+    }
+    Box(Modifier.width(96.dp).fillMaxHeight()) {
+        Column(
+            Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C1E))
+                .dragAndDropSource {
+                    detectTapGestures(
+                        onTap = {
+                            IslandEvents.close()
+                            Shelf.open(ctx, item)
+                        },
+                        onLongPress = {
+                            try {
+                                startTransfer(DragAndDropTransferData(Shelf.clipOf(ctx, item), flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ))
+                            } catch (_: Exception) {
+                                Shelf.share(ctx, item)
+                            }
+                        },
+                    )
+                },
+        ) {
+            Box(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF2C2C2E)), contentAlignment = Alignment.Center) {
+                val t = thumb
+                when {
+                    t != null -> Image(t, item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    item.kind == "text" -> Text(item.text, color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp, lineHeight = 13.sp, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(8.dp))
+                    else -> {
+                        val icon = when {
+                            item.kind == "link" -> Icons.Rounded.Link
+                            item.isVideo || item.mime.startsWith("audio/") -> Icons.Rounded.PlayCircle
+                            item.kind == "text" -> Icons.Rounded.TextSnippet
+                            else -> Icons.Rounded.Description
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(icon, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                            val ext = item.name.substringAfterLast('.', "").uppercase().take(4)
+                            if (ext.isNotEmpty() && item.kind == "file") Text(ext, color = Dim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            Text(item.name, color = Color.White, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp))
+        }
+        Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(22.dp).clip(CircleShape).background(Color(0xCC000000)).clickable { Shelf.remove(item.id) }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Close, "Remove", tint = Color.White, modifier = Modifier.size(14.dp))
+        }
+    }
+}
+
+/* ---------------- clipboard ---------------- */
+
+@Composable
+private fun ClipsTab() {
+    val ctx = LocalContext.current
+    val s by Prefs.settings.collectAsState()
+    val clips by Clips.items.collectAsState()
+    // The island has focus now: pick up what was copied.
+    LaunchedEffect(Unit) {
+        delay(250)
+        Clips.capture(ctx)
+    }
+    if (!s.island.clipboard) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Clipboard history is off (Nortch → Island)", color = Dim, fontSize = 13.sp) }
+        return
+    }
+    if (clips.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("Copy something in any app, then open this:\nit'll be kept here (last 20).", color = Dim, fontSize = 13.sp, textAlign = TextAlign.Center)
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(clips.size, key = { clips[it].at.toString() + it }) { k ->
+                val c = clips[k]
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF1C1C1E)).clickable { IslandHost.current?.paste(c.text) }.padding(start = 12.dp, top = 9.dp, bottom = 9.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(c.text, color = Color.White, fontSize = 13.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(ago(c.at), color = Dim, fontSize = 10.5.sp)
+                    }
+                    Icon(Icons.Rounded.Close, "Remove", tint = Dim, modifier = Modifier.size(28.dp).clip(CircleShape).clickable { Clips.remove(c) }.padding(6.dp))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (IslandService.instance != null) "Tap to paste into the box you were typing in" else "Tap to copy", color = Dim, fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Clear", color = Color(0xFFFF453A), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { Clips.clear() }.padding(4.dp))
+        }
+    }
+}
+
+private fun ago(t: Long): String {
+    val m = (System.currentTimeMillis() - t) / 60_000
+    return when {
+        m < 1 -> "Just now"
+        m < 60 -> "$m min ago"
+        m < 1440 -> "${m / 60} h ago"
+        else -> "${m / 1440} d ago"
+    }
+}
+
+/* ---------------- apps ---------------- */
+
+@Composable
+private fun AppsTab() {
+    val ctx = LocalContext.current
+    val s by Prefs.settings.collectAsState()
+    val all by Apps.list.collectAsState()
+    val recents by Recents.pkgs.collectAsState()
+    val recentApps = remember(recents, all) { recents.mapNotNull { p -> all.firstOrNull { it.pkg == p } }.take(8) }
+    val pinned = remember(s.island.apps, s.dock.apps, all) {
+        (s.island.apps.ifEmpty { s.dock.apps }).mapNotNull { Apps.get(it) }.ifEmpty { all.take(8) }.take(8)
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Recent", color = Dim, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(6.dp))
+        if (recentApps.isEmpty()) Text("Apps you open show up here.", color = Dim, fontSize = 12.sp, modifier = Modifier.height(64.dp))
+        else LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(recentApps.size, key = { recentApps[it].key }) { k -> AppCell(recentApps[k], s.iconShape) }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Pinned", color = Dim, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Row(
+                Modifier.clip(RoundedCornerShape(10.dp)).clickable {
+                    IslandEvents.close()
+                    ctx.startActivity(Intent(ctx, SettingsActivity::class.java).putExtra("page", "islandApps").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Edit, null, tint = Dim, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("Edit", color = Dim, fontSize = 11.5.sp)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(pinned.size, key = { "p" + pinned[it].key }) { k -> AppCell(pinned[k], s.iconShape) }
+        }
+    }
+}
+
+@Composable
+private fun AppCell(a: AppInfo, shape: String) {
+    val ctx = LocalContext.current
+    Column(
+        Modifier.width(54.dp).clickable {
+            IslandEvents.close()
+            Apps.launch(ctx, a)
+        },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AppIconImage(a, 46.dp, shape)
+        Text(a.label, color = Color.White, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 3.dp))
+    }
+}

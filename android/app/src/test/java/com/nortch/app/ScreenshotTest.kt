@@ -136,20 +136,57 @@ class ScreenshotTest {
     fun settings() = paparazzi.snapshot { Host { SettingsScreen(onBack = {}) } }
 
     @Test
-    fun islandMedia() = paparazzi.snapshot { NortchTheme { Box(Modifier.fillMaxSize().background(Color(0xFF8899AA))) { IslandUi(false) { _, _, _, _, _ -> } } } }
+    fun islandMedia() = paparazzi.snapshot { NortchTheme { Box(Modifier.fillMaxSize().background(Color(0xFF8899AA))) { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { IslandUi(false, null) { } } } } }
 
     @Test
     fun islandExpanded() {
         IslandEvents.expanded.value = true
-        paparazzi.snapshot { NortchTheme { Box(Modifier.fillMaxSize().background(Color(0xFF8899AA))) { IslandUi(false) { _, _, _, _, _ -> } } } }
+        paparazzi.snapshot { NortchTheme { Box(Modifier.fillMaxSize().background(Color(0xFF8899AA))) { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { IslandUi(false, null) { } } } } }
         IslandEvents.expanded.value = false
     }
 
     @Test
     fun islandHud() {
         IslandEvents.show(Moment.Hud("volume", 0.6f))
-        paparazzi.snapshot { NortchTheme { Box(Modifier.fillMaxSize().background(Color(0xFF8899AA))) { IslandUi(false) { _, _, _, _, _ -> } } } }
+        paparazzi.snapshot { NortchTheme { Box(Modifier.fillMaxSize().background(Color(0xFF8899AA))) { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { IslandUi(false, null) { } } } } }
         IslandEvents.moment.value = null
+    }
+
+    private fun islandShot(tab: String?) {
+        if (tab != null) IslandEvents.open(tab)
+        paparazzi.snapshot { Host { Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B5876), Color(0xFF4E4376))))) { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { IslandUi(false, null) { } } } } }
+        IslandEvents.close()
+    }
+
+    @Test
+    fun islandIdle() {
+        MediaHub.preview(null)
+        islandShot(null)
+    }
+
+    @Test
+    fun islandMusicTab() = islandShot("music")
+
+    @Test
+    fun islandShelfTab() {
+        com.nortch.app.island.Shelf.init(paparazzi.context)
+        com.nortch.app.island.Shelf.clear()
+        com.nortch.app.island.Shelf.addText("Meeting at 6 pm, Anna Nagar")
+        com.nortch.app.island.Shelf.addText("https://github.com/dakshinraghuvaran-lgtm/nortch")
+        islandShot("shelf")
+    }
+
+    @Test
+    fun islandClipsTab() {
+        com.nortch.app.island.Clips.clear()
+        listOf("OTP is 482913", "Chennai Central → Bengaluru, 7:10 am", "https://maps.app.goo.gl/xyz", "Happy birthday da! 🎉").forEach { com.nortch.app.island.Clips.add(it) }
+        islandShot("clips")
+    }
+
+    @Test
+    fun islandAppsTab() {
+        com.nortch.app.island.Recents.pkgs.value = listOf("pkg13", "pkg2", "pkg5", "pkg7", "pkg0")
+        islandShot("apps")
     }
 
     @Test

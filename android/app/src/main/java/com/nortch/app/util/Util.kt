@@ -111,6 +111,32 @@ object Perms {
         return r?.activityInfo?.packageName == c.packageName
     }
 
+    fun overlay(c: Context): Boolean = try {
+        Settings.canDrawOverlays(c)
+    } catch (_: Throwable) {
+        false
+    }
+    fun openOverlay(c: Context) = start(c, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${c.packageName}")))
+
+    fun batteryFree(c: Context): Boolean = try {
+        (c.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(c.packageName)
+    } catch (_: Throwable) {
+        false
+    }
+    @android.annotation.SuppressLint("BatteryLife")
+    fun openBattery(c: Context) = start(c, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${c.packageName}")))
+
+    fun usage(c: Context): Boolean = try {
+        val ops = c.getSystemService(Context.APP_OPS_SERVICE) as android.app.AppOpsManager
+        @Suppress("DEPRECATION")
+        val mode = if (Build.VERSION.SDK_INT >= 29) ops.unsafeCheckOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), c.packageName)
+        else ops.checkOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), c.packageName)
+        mode == android.app.AppOpsManager.MODE_ALLOWED
+    } catch (_: Throwable) {
+        false
+    }
+    fun openUsage(c: Context) = start(c, Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+
     fun openNotificationAccess(c: Context) = start(c, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
     fun openAccessibility(c: Context) = start(c, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     fun openAppSettings(c: Context) = start(c, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}")))

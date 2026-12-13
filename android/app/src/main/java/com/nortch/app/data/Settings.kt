@@ -53,8 +53,18 @@ data class DockSettings(
 
 data class IslandSettings(
     val enabled: Boolean = true,
-    /** Show the small pill even when nothing is happening (around the camera). */
-    val idlePill: Boolean = false,
+    /** The black pill around the camera stays on screen all the time, like an iPhone. */
+    val idlePill: Boolean = true,
+    /** Line the island up with the phone's camera hole automatically. */
+    val autoPosition: Boolean = true,
+    /** Hide while an app is full screen (videos, games). */
+    val hideFullscreen: Boolean = true,
+    /** Keep a history of what you copy (opened from the island). */
+    val clipboard: Boolean = true,
+    /** Swipe the music island left/right for next/previous song. */
+    val swipeTracks: Boolean = true,
+    /** Apps pinned in the island's Apps tab. */
+    val apps: List<String> = emptyList(),
     val width: Int = 118,
     val height: Int = 34,
     val offsetY: Int = 8,
@@ -174,7 +184,9 @@ data class Settings(
         })
         put("island", JSONObject().apply {
             val i = island
-            put("enabled", i.enabled); put("idlePill", i.idlePill); put("width", i.width); put("height", i.height)
+            put("enabled", i.enabled); put("pill", i.idlePill); put("width", i.width); put("height", i.height)
+            put("autoPosition", i.autoPosition); put("hideFullscreen", i.hideFullscreen); put("clipboard", i.clipboard)
+            put("swipeTracks", i.swipeTracks); put("apps", JSONArray(i.apps))
             put("offsetY", i.offsetY); put("offsetX", i.offsetX); put("liveLyrics", i.liveLyrics); put("hud", i.hud)
             put("replaceVolume", i.replaceVolume); put("charging", i.charging); put("screenshots", i.screenshots)
             put("notifications", i.notifications); put("downloads", i.downloads); put("hideLandscape", i.hideLandscape)
@@ -275,7 +287,12 @@ data class Settings(
                     } ?: DEFAULT_WIDGETS,
                     island = IslandSettings(
                         enabled = i.optBoolean("enabled", di.enabled),
-                        idlePill = i.optBoolean("idlePill", di.idlePill),
+                        idlePill = i.optBoolean("pill", di.idlePill),
+                        autoPosition = i.optBoolean("autoPosition", di.autoPosition),
+                        hideFullscreen = i.optBoolean("hideFullscreen", di.hideFullscreen),
+                        clipboard = i.optBoolean("clipboard", di.clipboard),
+                        swipeTracks = i.optBoolean("swipeTracks", di.swipeTracks),
+                        apps = i.optJSONArray("apps").strings(),
                         width = i.optInt("width", di.width).coerceIn(70, 220),
                         height = i.optInt("height", di.height).coerceIn(24, 50),
                         offsetY = i.optInt("offsetY", di.offsetY).coerceIn(0, 80),
