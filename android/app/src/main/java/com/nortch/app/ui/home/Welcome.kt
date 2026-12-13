@@ -70,7 +70,7 @@ fun Welcome() {
     val notif = Perms.notificationAccess(ctx)
     val acc = Perms.accessibility(ctx)
     val media = Perms.audioFiles(ctx)
-    Box(Modifier.fillMaxSize().background(Color(0xF2000000)).clickable(enabled = false) {}) {
+    Box(Modifier.fillMaxSize().background(Color(0xF2000000)).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),

@@ -71,8 +71,8 @@ class HomeState {
     fun startDrag(key: String, from: From, pos: Offset, folderId: String? = null) {
         val s = Prefs.now
         menu = null
-        drawer = false
-        folder = null
+        // The drawer / folder stays open (but invisible) until the drop: closing it now
+        // would end the drag that started inside it.
         homeWork.clear(); homeWork.addAll(s.homeApps)
         dockWork.clear(); dockWork.addAll(s.dock.apps)
         if (from == From.FOLDER) {
@@ -147,6 +147,8 @@ class HomeState {
         val from = dragFrom
         val fid = dragFolder
         dragKey = null
+        if (from == From.DRAWER) drawer = false
+        if (from == From.FOLDER) folder = null
         val target = folderTarget
         folderTarget = null
         if (overUninstall) {
@@ -194,6 +196,8 @@ class HomeState {
     }
 
     fun cancelDrag() {
+        if (dragKey != null && dragFrom == From.DRAWER) drawer = false
+        if (dragKey != null && dragFrom == From.FOLDER) folder = null
         dragKey = null
         folderTarget = null
         overRemove = false

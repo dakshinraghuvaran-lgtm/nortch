@@ -209,13 +209,13 @@ fun HomeScreen(state: HomeState, homePresses: Flow<Unit>, startPage: Int? = null
         DragGhost(state, settings.homeIconSize.dp, settings.iconShape)
 
         AnimatedVisibility(state.drawer, enter = slideInVertically(tween(320)) { it / 3 } + fadeIn(tween(220)), exit = slideOutVertically(tween(260)) { it / 3 } + fadeOut(tween(200))) {
-            Drawer(state)
+            Box(Modifier.graphicsLayer { alpha = if (state.dragging && state.dragFrom == From.DRAWER) 0f else 1f }) { Drawer(state) }
         }
         AnimatedVisibility(state.search, enter = fadeIn(tween(180)) + slideInVertically(tween(260)) { -it / 8 }, exit = fadeOut(tween(160))) {
             SearchScreen(onClose = { state.search = false })
         }
         AnimatedVisibility(state.folder != null, enter = fadeIn() + scaleIn(initialScale = 0.85f), exit = fadeOut() + scaleOut(targetScale = 0.9f)) {
-            FolderPopup(state)
+            Box(Modifier.graphicsLayer { alpha = if (state.dragging && state.dragFrom == From.FOLDER) 0f else 1f }) { FolderPopup(state) }
         }
         AnimatedVisibility(state.dockSheet, enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
             DockStudio(onClose = { state.dockSheet = false })
@@ -270,7 +270,7 @@ private fun AppGrid(state: HomeState, list: List<String>, page: Int, per: Int, c
                             Modifier
                                 .weight(1f)
                                 .fillMaxSize()
-                                .onGloballyPositioned { if (i < list.size || state.dragging) state.homeCells[i] = it.boundsInRoot() },
+                                .onGloballyPositioned { state.homeCells[i] = it.boundsInRoot() },
                             contentAlignment = Alignment.Center,
                         ) {
                             androidx.compose.runtime.DisposableEffect(i) { onDispose { state.homeCells.remove(i) } }

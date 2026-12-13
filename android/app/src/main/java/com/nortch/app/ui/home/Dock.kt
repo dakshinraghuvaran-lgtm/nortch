@@ -142,7 +142,7 @@ fun Dock(state: HomeState, modifier: Modifier = Modifier) {
                             }
                             if (c.changedToUp()) {
                                 // Slide along the dock and let go on an icon: opens it.
-                                if (slid && !c.isConsumed && state.menu == null && c.position.y > -40) {
+                                if (slid && !c.isConsumed && state.menu == null && !state.dragging && c.position.y > -40) {
                                     val k = apps.getOrNull(lastHover)
                                     val app = k?.let { Apps.get(it) }
                                     if (app != null) Apps.launch(ctx, app)
