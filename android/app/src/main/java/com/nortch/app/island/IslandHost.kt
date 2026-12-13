@@ -67,8 +67,16 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
     override val lifecycle: Lifecycle get() = registry
     override val savedStateRegistry: SavedStateRegistry get() = saved.savedStateRegistry
 
-    private val ctx: Context = service
-    private val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    /** Overlays get a window context (Android 11+), the way Android expects windows from a service. */
+    private val ctx: Context = if (windowType == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY && Build.VERSION.SDK_INT >= 30) {
+        try {
+            val d = (service.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).getDisplay(android.view.Display.DEFAULT_DISPLAY)
+            service.createWindowContext(d, windowType, null)
+        } catch (_: Exception) {
+            service
+        }
+    } else service
+    private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val am = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -82,6 +90,10 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
     private var camera by mutableStateOf<Camera?>(null)
     private var lyricsVisible = false
     private var started = false
+    private val statusBar: Int by lazy {
+        val id = ctx.resources.getIdentifier("status_bar_height", "dimen", "android")
+        if (id > 0) ctx.resources.getDimensionPixelSize(id) else (24 * ctx.resources.displayMetrics.density).toInt()
+    }
 
     fun start() {
         if (started) return
@@ -94,9 +106,13 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         try {
             addIsland()
         } catch (e: Exception) {
+            status.value = "error: ${e.javaClass.simpleName}"
             CrashLog.line("island window: $e")
         }
         listen()
+        watchdog()
+        // Say hello, so you can see where the island is.
+        main.postDelayed({ IslandEvents.show(Moment.Hello()) }, 600)
         scope.launch {
             Prefs.settings.collect { s ->
                 val want = s.music.floating && s.island.enabled
@@ -109,7 +125,11 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
     fun stop() {
         if (!started) return
         started = false
-        if (current === this) current = null
+        if (current === this) {
+            current = null
+            status.value = "stopped"
+        }
+        main.removeCallbacks(check)
         registry.currentState = Lifecycle.State.DESTROYED
         scope.cancel()
         unlisten()
@@ -169,7 +189,7 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         val v = compose {
             val s by Prefs.settings.collectAsState()
             val hide = (landscape && s.island.hideLandscape) || (fullscreen && s.island.hideFullscreen)
-            IslandUi(hide, camera) { spec -> resizeIsland(spec) }
+            IslandUi(hide, camera, statusBar) { spec -> resizeIsland(spec) }
         }
         v.setOnTouchListener { _, e ->
             if (e.action == MotionEvent.ACTION_OUTSIDE) IslandEvents.close()
@@ -197,6 +217,35 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         wm.addView(v, p)
         island = v
         islandParams = p
+        status.value = if (windowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) "accessibility" else "overlay"
+        CrashLog.line("island shown (${status.value})")
+    }
+
+    /** Some phones remove other apps' windows (cleaners, game modes): put the island back. */
+    private val check = object : Runnable {
+        override fun run() {
+            if (!started) return
+            val v = island
+            if (v == null || !v.isAttachedToWindow) {
+                try {
+                    v?.let { wm.removeView(it) }
+                } catch (_: Exception) {
+                }
+                island = null
+                try {
+                    addIsland()
+                } catch (e: Exception) {
+                    status.value = "error: ${e.javaClass.simpleName}"
+                    CrashLog.line("island re-add: $e")
+                }
+            }
+            main.postDelayed(this, 5000)
+        }
+    }
+
+    private fun watchdog() {
+        main.removeCallbacks(check)
+        main.postDelayed(check, 5000)
     }
 
     private fun resizeIsland(spec: WindowSpec) {
@@ -344,6 +393,13 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         }
     }
 
+    /** Volume changes, a second way (some phones don't send the volume broadcast). */
+    private val volume = object : ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) {
+            if (am.getStreamVolume(AudioManager.STREAM_MUSIC) != lastVolume) showVolume()
+        }
+    }
+
     private var lastShot = 0L
 
     private val shots = object : ContentObserver(main) {
@@ -389,6 +445,7 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         try {
             if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, f, Context.RECEIVER_EXPORTED) else ctx.registerReceiver(receiver, f)
             ctx.contentResolver.registerContentObserver(Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS), false, brightness)
+            ctx.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volume)
             ctx.contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, shots)
         } catch (e: Exception) {
             CrashLog.line("island listen: $e")
@@ -403,6 +460,7 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         }
         try {
             ctx.contentResolver.unregisterContentObserver(brightness)
+            ctx.contentResolver.unregisterContentObserver(volume)
             ctx.contentResolver.unregisterContentObserver(shots)
         } catch (_: Exception) {
         }
@@ -458,5 +516,8 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         /** The island that's showing now (whichever service hosts it). */
         @Volatile
         var current: IslandHost? = null
+
+        /** "" (not started) | "overlay" | "accessibility" | "stopped" | "error: …" — shown in the app. */
+        val status = kotlinx.coroutines.flow.MutableStateFlow("")
     }
 }

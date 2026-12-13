@@ -14,6 +14,8 @@ sealed class Moment(val at: Long = System.currentTimeMillis()) {
     class Saved(val count: Int) : Moment()
     /** A clipboard item was pasted into the app ([pasted]) or just copied. */
     class Copied(val pasted: Boolean) : Moment()
+    /** "Nortch is on": shown when the island starts, so you can see where it is. */
+    class Hello : Moment()
 }
 
 object IslandEvents {

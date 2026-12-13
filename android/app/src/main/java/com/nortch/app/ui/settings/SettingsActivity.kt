@@ -85,6 +85,8 @@ import com.nortch.app.data.Prefs
 import com.nortch.app.data.Settings
 import com.nortch.app.island.Clips
 import com.nortch.app.island.IslandEvents
+import com.nortch.app.island.IslandHost
+import com.nortch.app.island.IslandService
 import com.nortch.app.island.IslandOverlayService
 import com.nortch.app.island.Moment
 import com.nortch.app.island.Shelf
@@ -225,7 +227,8 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
             item { IslandHero(tick) }
             item {
                 Section("Turn on") {
-                    PermRow(Icons.Rounded.Layers, "Display over other apps", Perms.overlay(ctx) || Perms.accessibility(ctx), "Lets the island show on top of every app") { Perms.openOverlay(ctx) }
+                    PermRow(Icons.Rounded.Layers, "Display over other apps", Perms.overlay(ctx), "Lets the island show on top of every app") { Perms.openOverlay(ctx) }
+                    if (Build.MANUFACTURER.lowercase() in listOf("xiaomi", "redmi", "poco")) PermRow(Icons.Rounded.Layers, "Xiaomi: pop-up windows", false, "Other permissions → \"Display pop-up windows while running in the background\" → Allow") { openXiaomiPermissions(ctx) }
                     PermRow(Icons.Rounded.Notifications, "Notification access", Perms.notificationAccess(ctx), "Music & lyrics from any app, messages, downloads") { Perms.openNotificationAccess(ctx) }
                     PermRow(Icons.Rounded.BatteryChargingFull, "Keep running in the background", Perms.batteryFree(ctx), "So the phone doesn't close the island to save battery") { Perms.openBattery(ctx) }
                     PermRow(Icons.Rounded.History, "Recent apps", Perms.usage(ctx) || Perms.accessibility(ctx), "Usage access: which apps you opened, for the Apps tab") { Perms.openUsage(ctx) }
@@ -248,8 +251,14 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
             item {
                 val i = s.island
                 Section("Dynamic Island") {
-                    ToggleRow("Island", i.enabled) { v -> island { it.copy(enabled = v) } }
+                    Choice("Show the island using", listOf("auto" to "Auto", "overlay" to "Display over apps", "accessibility" to "Accessibility"), i.mode) { v ->
+                        island { it.copy(mode = v) }
+                        IslandService.instance?.applyMode()
+                        if (v == "accessibility") IslandOverlayService.stop(ctx) else IslandOverlayService.startIfEnabled(ctx)
+                    }
                     ToggleRow("Always show the pill", i.idlePill, "The black pill stays around the camera, like an iPhone") { v -> island { it.copy(idlePill = v) } }
+                    ToggleRow("Light edge", i.outline, "A thin outline, so you can see the island on dark screens") { v -> island { it.copy(outline = v) } }
+                    ToggleRow("Show it lower", i.lower, "Just below the status bar, if your phone hides it at the very top") { v -> island { it.copy(lower = v) } }
                     ToggleRow("Fit around the camera", i.autoPosition, "Lines the island up with your camera hole") { v -> island { it.copy(autoPosition = v) } }
                     if (!i.autoPosition) {
                         SliderRow("From the top", i.offsetY.toFloat(), 0f..60f, label = { "${it.roundToInt()}" }) { v -> island { it.copy(offsetY = v.roundToInt()) } }
@@ -261,6 +270,8 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                     ToggleRow("Swipe for next / previous song", i.swipeTracks) { v -> island { it.copy(swipeTracks = v) } }
                     ToggleRow("Volume, brightness & ringer", i.hud) { v -> island { it.copy(hud = v) } }
                     ToggleRow("Replace Android's volume popup", i.replaceVolume, "Volume buttons show the island instead") { v -> island { it.copy(replaceVolume = v) } }
+                    ToggleRow("Calls", i.calls, "Answer or decline in the island, then the call timer") { v -> island { it.copy(calls = v) } }
+                    ToggleRow("Timers & stopwatch", i.timers, "From your Clock app, ticking in the island") { v -> island { it.copy(timers = v) } }
                     ToggleRow("Charging", i.charging) { v -> island { it.copy(charging = v) } }
                     ToggleRow("Screenshot preview", i.screenshots) { v -> island { it.copy(screenshots = v) } }
                     ToggleRow("Messages & notifications", i.notifications) { v -> island { it.copy(notifications = v) } }
@@ -346,6 +357,14 @@ private fun appLabel(ctx: android.content.Context, pkg: String) = try {
     pkg
 }
 
+private fun openXiaomiPermissions(ctx: android.content.Context) {
+    try {
+        ctx.startActivity(android.content.Intent("miui.intent.action.APP_PERM_EDITOR").setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity").putExtra("extra_pkgname", ctx.packageName).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Exception) {
+        Perms.openAppSettings(ctx)
+    }
+}
+
 private fun shareLog(ctx: android.content.Context) {
     try {
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
@@ -423,21 +442,37 @@ private fun HiddenApps() {
     }
 }
 
-/** The top of the Nortch app: the island, and the one switch that turns it on. */
+/** The top of the Nortch app: the island, the one switch that turns it on, and whether it's really showing. */
 @Composable
 private fun IslandHero(tick: Int) {
     val ctx = LocalContext.current
     val s by Prefs.settings.collectAsState()
+    val status by IslandHost.status.collectAsState()
     @Suppress("UNUSED_EXPRESSION") tick
-    val a11y = Perms.accessibility(ctx)
     val overlay = Perms.overlay(ctx)
-    val canShow = a11y || overlay
-    val on = s.island.enabled && canShow
-    // Back from Android's permission screen (or opened again): make sure it's showing.
-    LaunchedEffect(tick, s.island.enabled) { if (s.island.enabled) IslandOverlayService.startIfEnabled(ctx) }
+    val a11yShowing = IslandService.instance?.showing == true
+    val showing = status == "overlay" || status == "accessibility"
+    val enabled = s.island.enabled
+    // Starting takes a moment: only call it a problem after a few seconds.
+    var waited by remember { mutableStateOf(false) }
+    LaunchedEffect(tick, enabled, status) {
+        waited = false
+        if (enabled) IslandOverlayService.startIfEnabled(ctx)
+        kotlinx.coroutines.delay(3500)
+        waited = true
+    }
+    val problem: String? = when {
+        !enabled -> null
+        showing -> null
+        !overlay && !a11yShowing && s.island.mode != "accessibility" -> "Allow \"Display over other apps\" for Nortch"
+        s.island.mode == "accessibility" && !Perms.accessibility(ctx) -> "Turn on Nortch in Accessibility (or choose Auto below)"
+        status.startsWith("error") -> "Android stopped the island ($status)"
+        waited -> "The island isn't showing yet"
+        else -> null
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(24.dp)).background(Ui.Panel).padding(18.dp)) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(width = 150.dp, height = 40.dp).clip(RoundedCornerShape(20.dp)).background(Color.Black).border(0.6.dp, if (on) LocalAccent.current.copy(alpha = 0.7f) else Color(0x33FFFFFF), RoundedCornerShape(20.dp)))
+            Box(Modifier.size(width = 150.dp, height = 40.dp).clip(RoundedCornerShape(20.dp)).background(Color.Black).border(0.8.dp, if (showing) Ui.Green.copy(alpha = 0.8f) else Color(0x33FFFFFF), RoundedCornerShape(20.dp)))
         }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -445,28 +480,49 @@ private fun IslandHero(tick: Int) {
                 Text("Enable Nortch", color = Ui.Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text(
                     when {
-                        on && a11y -> "On, with extra powers — stays on even after you close the app"
-                        on -> "On — stays on screen even after you close the app"
-                        s.island.enabled && !canShow -> "Allow \"Display over other apps\" for Nortch"
-                        else -> "Off"
-                    }, color = if (on) Ui.Green else Ui.InkDim, fontSize = 13.sp,
+                        !enabled -> "Off"
+                        showing && status == "accessibility" -> "Showing ✓ (with Accessibility) — stays on after you close the app"
+                        showing -> "Showing ✓ — stays on screen after you close the app"
+                        problem != null -> problem
+                        else -> "Starting…"
+                    }, color = if (showing) Ui.Green else if (problem != null) Ui.Orange else Ui.InkDim, fontSize = 13.sp,
                 )
             }
-            Switch(on, { v ->
+            Switch(enabled && (showing || problem == null || overlay || a11yShowing), { v ->
                 if (v) {
                     island { it.copy(enabled = true) }
-                    if (!canShow) Perms.openOverlay(ctx) else IslandOverlayService.startIfEnabled(ctx)
+                    if (!overlay && !Perms.accessibility(ctx)) Perms.openOverlay(ctx) else IslandOverlayService.startIfEnabled(ctx)
                 } else {
                     island { it.copy(enabled = false) }
                     IslandOverlayService.stop(ctx)
                 }
             }, colors = SwitchDefaults.colors(checkedTrackColor = Ui.Green, checkedThumbColor = Color.White))
         }
-        if (on) {
+        if (problem != null) {
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.clip(RoundedCornerShape(50)).background(LocalAccent.current).clickable {
+                    when {
+                        !overlay && s.island.mode != "accessibility" -> Perms.openOverlay(ctx)
+                        s.island.mode == "accessibility" && !Perms.accessibility(ctx) -> Perms.openAccessibility(ctx)
+                        else -> {
+                            IslandOverlayService.stop(ctx)
+                            IslandService.instance?.applyMode()
+                            IslandOverlayService.startIfEnabled(ctx)
+                        }
+                    }
+                }.padding(horizontal = 18.dp, vertical = 9.dp)) { Text("Fix", color = Color.White, fontWeight = FontWeight.SemiBold) }
+                Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0x22FFFFFF)).clickable { shareLog(ctx) }.padding(horizontal = 18.dp, vertical = 9.dp)) {
+                    Text("Send me the log", color = Ui.Ink)
+                }
+            }
+        }
+        if (enabled && showing) {
             Spacer(Modifier.height(12.dp))
             Text("Tap the island to open Music · Shelf · Clipboard · Apps. Swipe down on it to open, up to close; swipe sideways for the next song.", color = Ui.InkDim, fontSize = 12.5.sp)
             Spacer(Modifier.height(10.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { Chip("Show me", false) { IslandEvents.show(Moment.Hello()) } }
                 item { Chip("Open it", false) { IslandEvents.open() } }
                 item { Chip("Volume", false) { IslandEvents.show(Moment.Hud("volume", 0.6f)) } }
                 item { Chip("Charging", false) { IslandEvents.show(Moment.Charging(80)) } }

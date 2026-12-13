@@ -18,9 +18,34 @@ data class Alert(val id: String, val pkg: String, val title: String, val text: S
 /** Something in progress (a download, an upload, an export…) from a notification's progress bar. */
 data class Progress(val key: String, val pkg: String, val title: String, val progress: Int, val max: Int, val indeterminate: Boolean, val done: Boolean = false)
 
+/** A phone or WhatsApp call: ringing ([incoming]) or going on (since [since]). */
+data class CallInfo(
+    val key: String,
+    val pkg: String,
+    val name: String,
+    val incoming: Boolean,
+    val since: Long,
+    val icon: ImageBitmap?,
+    val answer: android.app.PendingIntent?,
+    val decline: android.app.PendingIntent?,
+    val open: android.app.PendingIntent?,
+)
+
+/** A running timer (counting down to [endsAt]) or stopwatch (counting up from [base]). */
+data class TimerInfo(val key: String, val pkg: String, val title: String, val endsAt: Long, val base: Long, val countDown: Boolean, val open: android.app.PendingIntent?)
+
 object Notifs {
     val alert = MutableStateFlow<Alert?>(null)
     val progress = MutableStateFlow<Progress?>(null)
+    val call = MutableStateFlow<CallInfo?>(null)
+    val timer = MutableStateFlow<TimerInfo?>(null)
+
+    fun send(pi: android.app.PendingIntent?) {
+        try {
+            pi?.send()
+        } catch (_: Exception) {
+        }
+    }
     var service: NotifListener? = null
 
     /** Opens the app behind an alert (its own tap action). */
@@ -62,6 +87,17 @@ class NotifListener : NotificationListenerService() {
         val n = sbn.notification ?: return
         if (sbn.packageName == packageName) return
         val extras = n.extras
+        // Calls → answer / decline in the island, then the call timer.
+        if (isCall(n)) {
+            Notifs.call.value = callOf(sbn, n)
+            return
+        }
+        // Timers and stopwatches (a ticking clock in the notification).
+        if (extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false) && n.category != Notification.CATEGORY_TRANSPORT) {
+            val down = extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false)
+            Notifs.timer.value = TimerInfo(sbn.key, sbn.packageName, title(n).ifBlank { if (down) "Timer" else "Stopwatch" }, if (down) n.`when` else 0L, n.`when`, down, n.contentIntent)
+            return
+        } else if (Notifs.timer.value?.key == sbn.key) Notifs.timer.value = null
         // Progress bars → the island's live activity.
         val max = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
         val indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
@@ -98,12 +134,49 @@ class NotifListener : NotificationListenerService() {
         sbn ?: return
         seen.remove(sbn.key)
         recount()
+        if (Notifs.call.value?.key == sbn.key) Notifs.call.value = null
+        if (Notifs.timer.value?.key == sbn.key) Notifs.timer.value = null
         val prev = Notifs.progress.value
         if (prev != null && prev.key == sbn.key && !prev.done) {
             // A bar that went away near the end usually means it finished.
             val nearly = prev.max > 0 && prev.progress >= prev.max * 0.9
             Notifs.progress.value = if (nearly) prev.copy(done = true, progress = prev.max) else null
         }
+    }
+
+    private fun isCall(n: Notification): Boolean {
+        if (n.category == Notification.CATEGORY_CALL) return true
+        if (Build.VERSION.SDK_INT >= 31 && n.extras.containsKey(Notification.EXTRA_CALL_TYPE)) return true
+        return n.extras.getString(Notification.EXTRA_TEMPLATE)?.contains("CallStyle") == true
+    }
+
+    private val answerWords = listOf("answer", "accept", "pick up", "उठाएं", "ஏற்க", "பதில்")
+    private val declineWords = listOf("decline", "reject", "hang up", "end", "dismiss", "अस्वीकार", "நிராகரி", "துண்டி")
+
+    private fun callOf(sbn: StatusBarNotification, n: Notification): CallInfo {
+        val actions = n.actions ?: emptyArray()
+        fun find(words: List<String>) = actions.firstOrNull { a -> val t = a.title?.toString()?.lowercase().orEmpty(); words.any { t.contains(it) } }?.actionIntent
+        var answer = find(answerWords)
+        var decline = find(declineWords)
+        val type = if (Build.VERSION.SDK_INT >= 31) n.extras.getInt(Notification.EXTRA_CALL_TYPE, 0) else 0
+        // Call style: incoming = 1 (decline first, answer last), ongoing = 2.
+        val incoming = when (type) {
+            1, 3 -> true
+            2 -> false
+            else -> answer != null || (!sbn.isOngoing && n.fullScreenIntent != null)
+        }
+        if (incoming && answer == null && actions.size >= 2) answer = actions.last().actionIntent
+        if (decline == null && actions.isNotEmpty()) decline = actions.first().actionIntent
+        val name = when {
+            Build.VERSION.SDK_INT >= 33 -> n.extras.getParcelable(Notification.EXTRA_CALL_PERSON, android.app.Person::class.java)?.name?.toString()
+            Build.VERSION.SDK_INT >= 31 -> @Suppress("DEPRECATION") n.extras.getParcelable<android.app.Person>(Notification.EXTRA_CALL_PERSON)?.name?.toString()
+            else -> null
+        }
+        return CallInfo(
+            sbn.key, sbn.packageName, (name ?: title(n)).ifBlank { "Call" }, incoming,
+            if (n.`when` > 0) n.`when` else System.currentTimeMillis(), iconOf(n),
+            if (incoming) answer else null, decline, n.contentIntent ?: n.fullScreenIntent,
+        )
     }
 
     private fun title(n: Notification): String =

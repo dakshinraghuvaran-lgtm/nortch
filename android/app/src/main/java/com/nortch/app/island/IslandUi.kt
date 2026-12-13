@@ -35,6 +35,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CallEnd
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.BrightnessLow
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -67,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -104,7 +108,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private enum class View { NONE, IDLE, MEDIA, DOWNLOAD, OPEN, ALERT, DONE, CHARGING, SHOT, HUD, SAVED, COPIED }
+private enum class View { NONE, IDLE, MEDIA, DOWNLOAD, OPEN, ALERT, DONE, CHARGING, SHOT, HUD, SAVED, COPIED, HELLO, CALL_IN, CALL, TIMER }
 
 /** Where the camera is (px, window coordinates), so the island can sit around it. */
 data class Camera(val centerX: Int, val centerY: Int, val width: Int, val height: Int, val screenWidth: Int)
@@ -161,7 +165,7 @@ fun rememberSongPosition(np: NowPlaying?): State<Long> = produceState(np?.positi
  * per frame), and the window only resizes at the start (to grow) and end (to shrink).
  */
 @Composable
-fun IslandUi(hidden: Boolean, camera: Camera?, onWindow: (WindowSpec) -> Unit) {
+fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (WindowSpec) -> Unit) {
     val ctx = LocalContext.current
     val s by Prefs.settings.collectAsState()
     val np by MediaHub.now.collectAsState()
@@ -170,6 +174,8 @@ fun IslandUi(hidden: Boolean, camera: Camera?, onWindow: (WindowSpec) -> Unit) {
     val tab by IslandEvents.tab.collectAsState()
     val alert by Notifs.alert.collectAsState()
     val progress by Notifs.progress.collectAsState()
+    val call by Notifs.call.collectAsState()
+    val timer by Notifs.timer.collectAsState()
     val density = LocalDensity.current
     val screenW = LocalConfiguration.current.screenWidthDp.dp
     val i = s.island
@@ -183,6 +189,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, onWindow: (WindowSpec) -> Unit) {
                 is Moment.Charging -> 3000
                 is Moment.Shot -> 6500
                 is Moment.Saved, is Moment.Copied -> 1800
+                is Moment.Hello -> 2600
             }
         )
         IslandEvents.clear(m)
@@ -212,7 +219,9 @@ fun IslandUi(hidden: Boolean, camera: Camera?, onWindow: (WindowSpec) -> Unit) {
     val tabNow = if (tab == "music" && np == null) "apps" else tab
     val view = when {
         !i.enabled || hidden -> View.NONE
+        call?.incoming == true && i.calls -> View.CALL_IN
         open -> View.OPEN
+        moment is Moment.Hello -> View.HELLO
         moment is Moment.Hud && i.hud -> View.HUD
         moment is Moment.Shot -> View.SHOT
         moment is Moment.Saved -> View.SAVED
@@ -220,7 +229,9 @@ fun IslandUi(hidden: Boolean, camera: Camera?, onWindow: (WindowSpec) -> Unit) {
         moment is Moment.Charging -> View.CHARGING
         progress?.done == true && i.downloads -> View.DONE
         alert != null && i.notifications -> View.ALERT
+        call != null && i.calls -> View.CALL
         mediaOn -> View.MEDIA
+        timer != null && i.timers -> View.TIMER
         progress != null && i.downloads -> View.DOWNLOAD
         i.idlePill -> View.IDLE
         else -> View.NONE
@@ -245,7 +256,9 @@ fun IslandUi(hidden: Boolean, camera: Camera?, onWindow: (WindowSpec) -> Unit) {
         View.MEDIA -> if (lyricOn) (w0 + 150.dp).coerceAtMost(statusRoom + 40.dp) to (h0 + 26.dp) else (w0 + 86.dp).coerceAtMost(screenW - 16.dp) to h0
         View.DOWNLOAD -> (w0 + 76.dp) to h0
         View.HUD -> (w0 + 140.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
-        View.CHARGING, View.SAVED, View.COPIED -> (w0 + 150.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
+        View.CHARGING, View.SAVED, View.COPIED, View.HELLO -> (w0 + 150.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
+        View.CALL, View.TIMER -> (w0 + 96.dp).coerceAtMost(screenW - 24.dp) to h0
+        View.CALL_IN -> panelW to (top + 84.dp)
         View.DONE -> (w0 + 170.dp).coerceAtMost(screenW - 24.dp) to (top + 40.dp)
         View.ALERT -> panelW to (top + 66.dp)
         View.SHOT -> 290.dp.coerceAtMost(screenW - 24.dp) to (top + 150.dp)
@@ -268,7 +281,11 @@ fun IslandUi(hidden: Boolean, camera: Camera?, onWindow: (WindowSpec) -> Unit) {
     val win = remember { floatArrayOf(0f, 0f) }
     val camX = camera?.let { it.centerX - it.screenWidth / 2 }
     val x = if (i.autoPosition && camX != null) camX else with(density) { i.offsetX.dp.roundToPx() }
-    val y = if (i.autoPosition && camera != null) (camera.centerY - with(density) { h0.roundToPx() } / 2).coerceAtLeast(0) else with(density) { i.offsetY.dp.roundToPx() }
+    val y = when {
+        i.lower -> statusBar + with(density) { 4.dp.roundToPx() }
+        i.autoPosition && camera != null -> (camera.centerY - with(density) { h0.roundToPx() } / 2).coerceAtLeast(0)
+        else -> with(density) { i.offsetY.dp.roundToPx() }
+    }
     val touchable = view != View.NONE
     val focusable = view == View.OPEN && tabNow == "clips"
     LaunchedEffect(tw, th, radius, x, y, touchable, focusable) {
@@ -319,6 +336,11 @@ fun IslandUi(hidden: Boolean, camera: Camera?, onWindow: (WindowSpec) -> Unit) {
                     spotShadowColor = tint
                 }
                 .background(Color.Black)
+                .then(if (i.outline) Modifier.drawWithContent {
+                    drawContent()
+                    val r = ar.value
+                    drawRoundRect(Color.White.copy(alpha = 0.22f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(r), style = Stroke(1.2.dp.toPx()))
+                } else Modifier)
                 .islandGestures(view, open),
             contentAlignment = Alignment.Center,
         ) {
@@ -339,6 +361,10 @@ fun IslandUi(hidden: Boolean, camera: Camera?, onWindow: (WindowSpec) -> Unit) {
                     View.SAVED -> (moment as? Moment.Saved)?.let { SmallMoment(Icons.Rounded.Inventory2, if (it.count > 0) "Saved" else "Not saved", if (it.count > 0) "Shelf" else "") }
                     View.COPIED -> (moment as? Moment.Copied)?.let { SmallMoment(Icons.Rounded.ContentPaste, if (it.pasted) "Pasted" else "Copied", "") }
                     View.ALERT -> alert?.let { Box(Modifier.padding(top = top - 6.dp)) { AlertView(it) } }
+                    View.HELLO -> SmallMoment(Icons.Rounded.CheckCircle, "Nortch", "is on", Color(0xFF30D158))
+                    View.CALL_IN -> call?.let { Box(Modifier.padding(top = top - 6.dp)) { IncomingCall(it) } }
+                    View.CALL -> call?.let { OngoingCall(it) }
+                    View.TIMER -> timer?.let { TimerCompact(it) }
                     View.DOWNLOAD -> progress?.let { DownloadCompact(it) }
                     View.DONE -> progress?.let { Box(Modifier.padding(top = top - 6.dp)) { DoneView(it) } }
                     else -> Box(Modifier.fillMaxSize())
@@ -419,9 +445,77 @@ private fun Modifier.islandGestures(view: View, open: Boolean): Modifier {
                     if (p.done) Notifs.progress.value = null
                 }
                 View.SAVED -> IslandEvents.open("shelf")
+                View.CALL, View.CALL_IN -> Notifs.call.value?.let { Notifs.send(it.open) }
+                View.TIMER -> Notifs.timer.value?.let { Notifs.send(it.open) }
                 else -> {}
             }
         }
+    }
+}
+
+/* ---------------- calls & timers ---------------- */
+
+private val CallGreen = Color(0xFF30D158)
+private val CallRed = Color(0xFFFF3B30)
+
+@Composable
+private fun IncomingCall(c: com.nortch.app.media.CallInfo) {
+    val s by Prefs.settings.collectAsState()
+    val app = remember(c.pkg) { Apps.list.value.firstOrNull { it.pkg == c.pkg } }
+    Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (c.icon != null) Image(c.icon, null, Modifier.size(46.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+        else if (app != null) com.nortch.app.ui.common.AppIconImage(app, 46.dp, s.iconShape)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(app?.label ?: "Incoming call", color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp, maxLines = 1)
+            Text(c.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        CallButton(Icons.Rounded.CallEnd, CallRed) { Notifs.send(c.decline) }
+        Spacer(Modifier.width(12.dp))
+        if (c.answer != null) CallButton(Icons.Rounded.Call, CallGreen) { Notifs.send(c.answer) }
+    }
+}
+
+@Composable
+private fun CallButton(icon: ImageVector, bg: Color, onClick: () -> Unit) {
+    Box(Modifier.size(46.dp).clip(CircleShape).background(bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
+    }
+}
+
+/** A ticking clock (call length, timer, stopwatch) that redraws itself once a second. */
+@Composable
+private fun Ticking(text: (Long) -> String, color: Color) {
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(1000 - value % 1000)
+        }
+    }
+    Text(text(now), color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+}
+
+private fun clock(ms: Long): String {
+    val t = (ms.coerceAtLeast(0) / 1000).toInt()
+    return if (t >= 3600) "%d:%02d:%02d".format(t / 3600, t / 60 % 60, t % 60) else "%d:%02d".format(t / 60, t % 60)
+}
+
+@Composable
+private fun OngoingCall(c: com.nortch.app.media.CallInfo) {
+    Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Call, null, tint = CallGreen, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.weight(1f))
+        Ticking({ now -> clock(now - c.since) }, CallGreen)
+    }
+}
+
+@Composable
+private fun TimerCompact(t: com.nortch.app.media.TimerInfo) {
+    val orange = Color(0xFFFF9F0A)
+    Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Timer, null, tint = orange, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.weight(1f))
+        Ticking({ now -> if (t.countDown) clock(t.endsAt - now + 999) else clock(now - t.base) }, orange)
     }
 }
 
@@ -469,9 +563,9 @@ fun Bars(playing: Boolean, color: Color, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SmallMoment(icon: ImageVector, label: String, extra: String) {
+private fun SmallMoment(icon: ImageVector, label: String, extra: String, tint: Color = Color(0xFFFFD60A)) {
     Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = Color(0xFFFFD60A), modifier = Modifier.size(20.dp))
+        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
         Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.weight(1f))

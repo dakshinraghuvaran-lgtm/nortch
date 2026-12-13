@@ -41,7 +41,7 @@ class IslandOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         goForeground()
-        if (intent?.action == ACT_STOP || !Prefs.now.island.enabled || IslandService.instance != null || !Settings.canDrawOverlays(this)) {
+        if (intent?.action == ACT_STOP || !wanted(this)) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -119,9 +119,17 @@ class IslandOverlayService : Service() {
         var running = false
             private set
 
+        /** Should this service show the island: enabled, allowed, and the accessibility service isn't showing it. */
+        fun wanted(context: Context): Boolean {
+            val i = Prefs.now.island
+            if (!i.enabled || i.mode == "accessibility") return false
+            if (!com.nortch.app.util.Perms.overlay(context)) return false
+            return i.mode == "overlay" || IslandService.instance?.showing != true
+        }
+
         /** Starts the always-on island if Nortch is enabled, allowed to draw over apps, and the accessibility island isn't on. */
         fun startIfEnabled(context: Context) {
-            if (!Prefs.now.island.enabled || IslandService.instance != null || !Settings.canDrawOverlays(context)) return
+            if (!wanted(context)) return
             try {
                 val i = Intent(context, IslandOverlayService::class.java)
                 if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i) else context.startService(i)

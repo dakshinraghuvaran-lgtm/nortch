@@ -190,5 +190,20 @@ class ScreenshotTest {
     }
 
     @Test
+    fun islandCall() {
+        com.nortch.app.media.Notifs.call.value = com.nortch.app.media.CallInfo("k", "pkg2", "Amma", true, System.currentTimeMillis(), null, null, null, null)
+        islandShot(null)
+        com.nortch.app.media.Notifs.call.value = null
+    }
+
+    @Test
+    fun islandTimer() {
+        MediaHub.preview(null)
+        com.nortch.app.media.Notifs.timer.value = com.nortch.app.media.TimerInfo("t", "clock", "Timer", System.currentTimeMillis() + 245_000, 0, true, null)
+        islandShot(null)
+        com.nortch.app.media.Notifs.timer.value = null
+    }
+
+    @Test
     fun dockPanel() = paparazzi.snapshot { NortchTheme { Wallpaper { DockStudio(onClose = {}) } } }
 }

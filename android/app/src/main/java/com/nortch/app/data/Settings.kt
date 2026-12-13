@@ -57,14 +57,23 @@ data class IslandSettings(
     val idlePill: Boolean = true,
     /** Line the island up with the phone's camera hole automatically. */
     val autoPosition: Boolean = true,
-    /** Hide while an app is full screen (videos, games). */
-    val hideFullscreen: Boolean = true,
+    /** Hide while an app is full screen (videos, games). Off by default: some phones report it wrongly. */
+    val hideFullscreen: Boolean = false,
     /** Keep a history of what you copy (opened from the island). */
     val clipboard: Boolean = true,
     /** Swipe the music island left/right for next/previous song. */
     val swipeTracks: Boolean = true,
     /** Apps pinned in the island's Apps tab. */
     val apps: List<String> = emptyList(),
+    /** A thin light edge, so the black island shows on dark screens too. */
+    val outline: Boolean = true,
+    /** Sit just below the status bar instead of around the camera. */
+    val lower: Boolean = false,
+    /** How the island is shown: "auto" | "overlay" (Display over other apps) | "accessibility". */
+    val mode: String = "auto",
+    /** Calls (answer / decline, call timer) and timers in the island. */
+    val calls: Boolean = true,
+    val timers: Boolean = true,
     val width: Int = 118,
     val height: Int = 34,
     val offsetY: Int = 8,
@@ -185,8 +194,9 @@ data class Settings(
         put("island", JSONObject().apply {
             val i = island
             put("enabled", i.enabled); put("pill", i.idlePill); put("width", i.width); put("height", i.height)
-            put("autoPosition", i.autoPosition); put("hideFullscreen", i.hideFullscreen); put("clipboard", i.clipboard)
+            put("autoPosition", i.autoPosition); put("autoHide", i.hideFullscreen); put("clipboard", i.clipboard)
             put("swipeTracks", i.swipeTracks); put("apps", JSONArray(i.apps))
+            put("outline", i.outline); put("lower", i.lower); put("mode", i.mode); put("calls", i.calls); put("timers", i.timers)
             put("offsetY", i.offsetY); put("offsetX", i.offsetX); put("liveLyrics", i.liveLyrics); put("hud", i.hud)
             put("replaceVolume", i.replaceVolume); put("charging", i.charging); put("screenshots", i.screenshots)
             put("notifications", i.notifications); put("downloads", i.downloads); put("hideLandscape", i.hideLandscape)
@@ -289,10 +299,15 @@ data class Settings(
                         enabled = i.optBoolean("enabled", di.enabled),
                         idlePill = i.optBoolean("pill", di.idlePill),
                         autoPosition = i.optBoolean("autoPosition", di.autoPosition),
-                        hideFullscreen = i.optBoolean("hideFullscreen", di.hideFullscreen),
+                        hideFullscreen = i.optBoolean("autoHide", di.hideFullscreen),
                         clipboard = i.optBoolean("clipboard", di.clipboard),
                         swipeTracks = i.optBoolean("swipeTracks", di.swipeTracks),
                         apps = i.optJSONArray("apps").strings(),
+                        outline = i.optBoolean("outline", di.outline),
+                        lower = i.optBoolean("lower", di.lower),
+                        mode = i.optString("mode", di.mode),
+                        calls = i.optBoolean("calls", di.calls),
+                        timers = i.optBoolean("timers", di.timers),
                         width = i.optInt("width", di.width).coerceIn(70, 220),
                         height = i.optInt("height", di.height).coerceIn(24, 50),
                         offsetY = i.optInt("offsetY", di.offsetY).coerceIn(0, 80),

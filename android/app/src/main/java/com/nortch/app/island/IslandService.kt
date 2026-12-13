@@ -25,9 +25,12 @@ class IslandService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         am = getSystemService(AUDIO_SERVICE) as AudioManager
-        // One island at a time: this one takes over from the always-on service.
-        IslandOverlayService.stop(this)
-        host = IslandHost(this, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY).also { it.start() }
+        // One island at a time: this one takes over from the always-on service
+        // (unless you chose "Display over other apps" in Nortch).
+        if (Prefs.now.island.mode != "overlay") {
+            IslandOverlayService.stop(this)
+            host = IslandHost(this, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY).also { it.start() }
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -76,7 +79,7 @@ class IslandService : AccessibilityService() {
             } catch (_: SecurityException) {
                 return false
             }
-            host?.showVolume()
+            IslandHost.current?.showVolume()
         }
         return true
     }
@@ -88,6 +91,21 @@ class IslandService : AccessibilityService() {
     } catch (_: Exception) {
         false
     }
+
+    /** Follows the "Show the island using" choice: shows or hands over the island. */
+    fun applyMode() {
+        if (Prefs.now.island.mode == "overlay") {
+            host?.stop()
+            host = null
+            IslandOverlayService.startIfEnabled(applicationContext)
+        } else if (host == null) {
+            IslandOverlayService.stop(this)
+            host = IslandHost(this, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY).also { it.start() }
+        }
+    }
+
+    /** Whether this service is the one showing the island. */
+    val showing get() = host != null
 
     companion object {
         @Volatile
