@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nortch</string>
+    <string name="settings">Nortch Settings</string>
+    <string name="island_service">Nortch Dynamic Island</string>
+    <string name="island_service_description">Shows Nortch\'s Dynamic Island at the top of the screen over every app: the music playing with live lyrics, charging, volume and brightness, screenshots, messages and downloads. It also lets the volume buttons show the island instead of Android\'s volume popup, and lets you double-tap the home screen to lock the phone. Nortch doesn\'t read what\'s on your screen or anything you type.</string>
+</resources>

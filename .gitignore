@@ -4,3 +4,11 @@ src-tauri/target/
 src-tauri/gen/
 *.log
 .DS_Store
+download/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.kotlin/
+*.jks
+*.keystore

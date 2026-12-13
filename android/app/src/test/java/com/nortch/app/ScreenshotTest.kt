@@ -1,0 +1,157 @@
+package com.nortch.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.os.SystemClock
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import app.cash.paparazzi.DeviceConfig
+import app.cash.paparazzi.Paparazzi
+import com.nortch.app.data.AppInfo
+import com.nortch.app.data.Apps
+import com.nortch.app.data.Prefs
+import com.nortch.app.data.WidgetItem
+import com.nortch.app.island.IslandEvents
+import com.nortch.app.island.IslandUi
+import com.nortch.app.island.Moment
+import com.nortch.app.lyrics.LLine
+import com.nortch.app.lyrics.Lyrics
+import com.nortch.app.lyrics.LyricsDoc
+import com.nortch.app.lyrics.Variant
+import com.nortch.app.media.MediaHub
+import com.nortch.app.media.NowPlaying
+import com.nortch.app.ui.home.DockStudio
+import com.nortch.app.ui.home.HomeScreen
+import com.nortch.app.ui.home.HomeState
+import com.nortch.app.ui.player.PlayerScreen
+import com.nortch.app.ui.search.SearchScreen
+import com.nortch.app.ui.settings.SettingsScreen
+import com.nortch.app.ui.theme.NortchTheme
+import kotlinx.coroutines.flow.emptyFlow
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/** Renders Nortch's screens to PNGs (app/src/test/snapshots) to check how they look. */
+class ScreenshotTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(softButtons = false), theme = "android:Theme.Material.NoActionBar", maxPercentDifference = 100.0)
+
+    private val colors = listOf(0xFF34C759, 0xFF0A84FF, 0xFFFF9F0A, 0xFFFF375F, 0xFFBF5AF2, 0xFF5E5CE6, 0xFF30B0C7, 0xFFFF453A, 0xFF8E8E93, 0xFFFFD60A, 0xFF64D2FF, 0xFFAC8E68)
+    private val names = listOf("Phone", "Messages", "WhatsApp", "Chrome", "Camera", "Spotify", "YouTube", "Gmail", "Maps", "Photos", "Settings", "Calendar", "Clock", "Instagram", "Files", "Weather", "Notes", "Play Store", "Calculator", "Contacts")
+
+    private fun art(c1: Int, c2: Int, size: Int = 256): Bitmap {
+        val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(b)
+        val p = Paint()
+        p.shader = android.graphics.LinearGradient(0f, 0f, size.toFloat(), size.toFloat(), c1, c2, android.graphics.Shader.TileMode.CLAMP)
+        cv.drawRect(0f, 0f, size.toFloat(), size.toFloat(), p)
+        p.shader = null
+        p.color = 0x55FFFFFF
+        cv.drawCircle(size * 0.65f, size * 0.4f, size * 0.25f, p)
+        return b
+    }
+
+    @Before
+    fun setUp() {
+        Prefs.init(paparazzi.context)
+        val apps = names.mapIndexed { i, n -> AppInfo("pkg$i/Main", n, "pkg$i", "Main") }
+        Apps.preview(apps) { a, size ->
+            val i = names.indexOf(a.label)
+            val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b)
+            c.drawColor(colors[i % colors.size].toInt())
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textSize = size * 0.42f; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+            c.drawText(a.label.take(1), size / 2f, size * 0.64f, p)
+            b
+        }
+        Prefs.update {
+            it.copy(
+                onboarded = true,
+                dock = it.dock.copy(apps = apps.take(5).map { a -> a.key }),
+                homeApps = apps.drop(5).map { a -> a.key },
+                widgets = listOf(
+                    WidgetItem("c", "digital", "medium"),
+                    WidgetItem("m", "music", "medium"),
+                    WidgetItem("b", "battery", "small"),
+                    WidgetItem("d", "calendar", "small"),
+                    WidgetItem("n", "notes", "medium"),
+                ),
+            )
+        }
+        MediaHub.preview(
+            NowPlaying("Nilave Nee Enge", "A. R. Rahman", "Midnight", 245_000, 64_000, SystemClock.elapsedRealtime(), 1f, false, "pkg5", false,
+                art(0xFFFF2E63.toInt(), 0xFF7B2FF7.toInt()).asImageBitmap(), 0xFFFF5C8A.toInt())
+        )
+        val lines = listOf(58 to "City lights are calling out my name", 62 to "நிலவே நீ எங்கே, இரவே நீ சொல்லு", 66 to "Every street a river", 72 to "உன்னோடு வாழ்ந்தால் போதும் என் காதலே")
+        Lyrics.preview(LyricsDoc("Nilave Nee Enge\u0001A. R. Rahman", "found", listOf(Variant("native", true, lines.map { (t, s) -> LLine(t * 1000L, s) }, ""))))
+    }
+
+    /** Stand-in for the Activity's permission/file pickers (they aren't opened in a screenshot). */
+    private val registry = object : androidx.activity.result.ActivityResultRegistryOwner {
+        override val activityResultRegistry = object : androidx.activity.result.ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: androidx.activity.result.contract.ActivityResultContract<I, O>, input: I, options: androidx.core.app.ActivityOptionsCompat?) {}
+        }
+    }
+
+    @Composable
+    private fun Host(content: @Composable () -> Unit) {
+        androidx.compose.runtime.CompositionLocalProvider(androidx.activity.compose.LocalActivityResultRegistryOwner provides registry) { NortchTheme { content() } }
+    }
+
+    @Composable
+    private fun Wallpaper(content: @Composable () -> Unit) {
+        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF1D2B64), Color(0xFF6A3093), Color(0xFFF8CDDA))))) { content() }
+    }
+
+    @Test
+    fun home() = paparazzi.snapshot { NortchTheme { Wallpaper { HomeScreen(HomeState(), emptyFlow()) } } }
+
+    @Test
+    fun widgets() = paparazzi.snapshot { Host { Wallpaper { HomeScreen(HomeState(), emptyFlow(), startPage = 0) } } }
+
+    @Test
+    fun widgetsEdit() = paparazzi.snapshot { Host { Wallpaper { HomeScreen(HomeState().apply { edit = true }, emptyFlow(), startPage = 0) } } }
+
+    @Test
+    fun drawer() = paparazzi.snapshot { NortchTheme { Wallpaper { HomeScreen(HomeState().apply { drawer = true }, emptyFlow()) } } }
+
+    @Test
+    fun dockStudio() = paparazzi.snapshot { NortchTheme { Wallpaper { HomeScreen(HomeState().apply { dockSheet = true }, emptyFlow()) } } }
+
+    @Test
+    fun search() = paparazzi.snapshot { NortchTheme { Wallpaper { SearchScreen(onClose = {}) } } }
+
+    @Test
+    fun player() = paparazzi.snapshot { Host { PlayerScreen(onClose = {}) } }
+
+    @Test
+    fun settings() = paparazzi.snapshot { Host { SettingsScreen(onBack = {}) } }
+
+    @Test
+    fun islandMedia() = paparazzi.snapshot { NortchTheme { Box(Modifier.fillMaxSize().background(Color(0xFF8899AA))) { IslandUi(false) { _, _, _, _, _ -> } } } }
+
+    @Test
+    fun islandExpanded() {
+        IslandEvents.expanded.value = true
+        paparazzi.snapshot { NortchTheme { Box(Modifier.fillMaxSize().background(Color(0xFF8899AA))) { IslandUi(false) { _, _, _, _, _ -> } } } }
+        IslandEvents.expanded.value = false
+    }
+
+    @Test
+    fun islandHud() {
+        IslandEvents.show(Moment.Hud("volume", 0.6f))
+        paparazzi.snapshot { NortchTheme { Box(Modifier.fillMaxSize().background(Color(0xFF8899AA))) { IslandUi(false) { _, _, _, _, _ -> } } } }
+        IslandEvents.moment.value = null
+    }
+
+    @Test
+    fun dockPanel() = paparazzi.snapshot { NortchTheme { Wallpaper { DockStudio(onClose = {}) } } }
+}

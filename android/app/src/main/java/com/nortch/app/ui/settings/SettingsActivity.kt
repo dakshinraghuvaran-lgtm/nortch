@@ -1,0 +1,363 @@
+package com.nortch.app.ui.settings
+
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Accessibility
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.nortch.app.BuildConfig
+import com.nortch.app.CrashLog
+import com.nortch.app.data.Accents
+import com.nortch.app.data.Apps
+import com.nortch.app.data.IconShapes
+import com.nortch.app.data.IslandSettings
+import com.nortch.app.data.MusicSettings
+import com.nortch.app.data.Prefs
+import com.nortch.app.data.Settings
+import com.nortch.app.media.MediaHub
+import com.nortch.app.media.MusicLibrary
+import com.nortch.app.ui.common.AppIconImage
+import com.nortch.app.ui.common.Choice
+import com.nortch.app.ui.common.RowItem
+import com.nortch.app.ui.common.Section
+import com.nortch.app.ui.common.SliderRow
+import com.nortch.app.ui.common.ToggleRow
+import com.nortch.app.ui.home.DockControls
+import com.nortch.app.ui.theme.LocalAccent
+import com.nortch.app.ui.theme.NortchTheme
+import com.nortch.app.ui.theme.Ui
+import com.nortch.app.ui.widgets.SoundPanel
+import com.nortch.app.util.Backup
+import com.nortch.app.util.Open
+import com.nortch.app.util.Perms
+import com.nortch.app.util.Updater
+import java.io.File
+import kotlin.math.roundToInt
+
+class SettingsActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        setContent { NortchTheme { SettingsScreen(onBack = { finish() }) } }
+    }
+}
+
+private fun upd(f: (Settings) -> Settings) = Prefs.update(f)
+private fun island(f: (IslandSettings) -> IslandSettings) = Prefs.update { it.copy(island = f(it.island)) }
+private fun music(f: (MusicSettings) -> MusicSettings) = Prefs.update { it.copy(music = f(it.music)) }
+
+@Composable
+fun SettingsScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val s by Prefs.settings.collectAsState()
+    val life = LocalLifecycleOwner.current
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { life.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { tick++ } }
+    @Suppress("UNUSED_EXPRESSION") tick
+    var page by remember { mutableStateOf("") }
+    val askMedia = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        tick++
+        MusicLibrary.load(ctx)
+    }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) Toast.makeText(ctx, if (Backup.write(ctx, uri)) "Backup saved" else "Couldn't save the backup", Toast.LENGTH_SHORT).show()
+    }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) Toast.makeText(ctx, if (Backup.read(ctx, uri)) "Restored" else "That isn't a Nortch backup", Toast.LENGTH_SHORT).show()
+    }
+    val update by Updater.available.collectAsState()
+    val ustatus by Updater.status.collectAsState()
+    val uprog by Updater.progress.collectAsState()
+
+    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.ArrowBack, "Back", tint = Ui.Ink, modifier = Modifier.size(44.dp).clip(CircleShape).clickable { if (page.isNotEmpty()) page = "" else onBack() }.padding(10.dp))
+            Text(
+                when (page) {
+                    "dock" -> "Dock"
+                    "hidden" -> "Hidden apps"
+                    else -> "Settings"
+                }, style = Ui.Title, modifier = Modifier.padding(start = 4.dp),
+            )
+        }
+        if (page == "dock") {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) { item { Section("Dock") { DockControls() } } }
+            return@Column
+        }
+        if (page == "hidden") {
+            HiddenApps()
+            return@Column
+        }
+        LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(bottom = 40.dp)) {
+            item {
+                Section("Turn on") {
+                    PermRow(Icons.Rounded.Home, "Use Nortch as home screen", Perms.isDefaultHome(ctx)) { Perms.start(ctx, Perms.homeIntent(ctx)) }
+                    PermRow(Icons.Rounded.Notifications, "Notification access", Perms.notificationAccess(ctx), "Music from any app, badges, island alerts") { Perms.openNotificationAccess(ctx) }
+                    PermRow(Icons.Rounded.Accessibility, "Dynamic Island (Accessibility)", Perms.accessibility(ctx), "Island over apps, volume popup, double-tap lock") { Perms.openAccessibility(ctx) }
+                    PermRow(Icons.Rounded.LibraryMusic, "Music & screenshots", Perms.audioFiles(ctx) && Perms.images(ctx)) {
+                        askMedia.launch(if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.POST_NOTIFICATIONS) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE))
+                    }
+                    PermRow(Icons.Rounded.Mic, "Microphone (visualizer & beat glow)", Perms.mic(ctx), "Only listens to the music playing; nothing is recorded") { askMic.launch(Manifest.permission.RECORD_AUDIO) }
+                }
+            }
+            if (update != null) item {
+                Section("Update") {
+                    RowItem("Nortch ${update!!.version} is ready", if (ustatus == "downloading") "Downloading… ${(uprog * 100).roundToInt()}%" else "Tap to update", Icons.Rounded.SystemUpdate, onClick = { Updater.install(ctx) })
+                }
+            }
+            item {
+                Section("Look") {
+                    Choice("Theme", listOf("dark" to "Dark", "light" to "Light", "system" to "Follow phone"), s.theme) { v -> upd { it.copy(theme = v) } }
+                    AccentRow(s.accent) { v -> upd { it.copy(accent = v) }; Apps.clearAllIcons() }
+                    Choice("Glass", listOf("clear" to "Clear", "normal" to "Normal", "frosted" to "Frosted"), s.glass) { v -> upd { it.copy(glass = v) } }
+                    Choice("Icon shape", IconShapes.names, s.iconShape) { v -> upd { it.copy(iconShape = v) }; Apps.clearAllIcons() }
+                    if (Build.VERSION.SDK_INT >= 33) ToggleRow("Themed icons", s.iconTheme == "themed", "One-colour icons in your accent colour (apps that support it)") { v ->
+                        upd { it.copy(iconTheme = if (v) "themed" else "normal") }
+                        Apps.clearAllIcons()
+                    }
+                    val packs = remember { Apps.iconPacks() }
+                    if (packs.isNotEmpty()) Choice("Icon pack", listOf("" to "None") + packs, s.iconPack) { v -> upd { it.copy(iconPack = v) }; Apps.clearAllIcons() }
+                    SliderRow("Darken wallpaper", s.wallpaperDim, 0f..0.6f, label = { "${(it * 100).roundToInt()}%" }) { v -> upd { it.copy(wallpaperDim = v) } }
+                    RowItem("Change wallpaper", icon = Icons.Rounded.Wallpaper, onClick = { Open.wallpaper(ctx) })
+                }
+            }
+            item {
+                Section("Home screen") {
+                    SliderRow("Columns", s.homeColumns.toFloat(), 3f..7f, steps = 3, label = { "${it.roundToInt()}" }) { v -> upd { it.copy(homeColumns = v.roundToInt()) } }
+                    SliderRow("Rows", s.homeRows.toFloat(), 3f..8f, steps = 4, label = { "${it.roundToInt()}" }) { v -> upd { it.copy(homeRows = v.roundToInt()) } }
+                    SliderRow("Icon size", s.homeIconSize.toFloat(), 40f..76f, label = { "${it.roundToInt()}" }) { v -> upd { it.copy(homeIconSize = v.roundToInt()) } }
+                    ToggleRow("App names", s.homeLabels) { v -> upd { it.copy(homeLabels = v) } }
+                    ToggleRow("Widgets page", s.widgetsPage, "The first page shows your widgets") { v -> upd { it.copy(widgetsPage = v) } }
+                    Choice("All apps", listOf("grid" to "Grid", "list" to "List"), s.drawerStyle) { v -> upd { it.copy(drawerStyle = v) } }
+                    RowItem("Hidden apps", "${s.hidden.size} hidden", Icons.Rounded.Visibility, onClick = { page = "hidden" })
+                    Choice("Swipe up", listOf("drawer" to "All apps", "search" to "Search"), s.swipeUp) { v -> upd { it.copy(swipeUp = v) } }
+                    Choice("Swipe down", listOf("search" to "Search", "notifications" to "Notifications", "none" to "Nothing"), s.swipeDown) { v -> upd { it.copy(swipeDown = v) } }
+                    Choice("Double tap", listOf("lock" to "Lock phone", "none" to "Nothing"), s.doubleTap) { v -> upd { it.copy(doubleTap = v) } }
+                }
+            }
+            item {
+                Section("Dock") {
+                    RowItem("Customise the dock", "Style, colours, size, magnify, badges and more", onClick = { page = "dock" })
+                }
+            }
+            item {
+                val i = s.island
+                Section("Dynamic Island") {
+                    ToggleRow("Island", i.enabled) { v -> island { it.copy(enabled = v) } }
+                    ToggleRow("Show the pill when idle", i.idlePill, "A small black pill around the camera all the time") { v -> island { it.copy(idlePill = v) } }
+                    SliderRow("Width", i.width.toFloat(), 70f..220f, label = { "${it.roundToInt()}" }) { v -> island { it.copy(width = v.roundToInt()) } }
+                    SliderRow("Height", i.height.toFloat(), 24f..50f, label = { "${it.roundToInt()}" }) { v -> island { it.copy(height = v.roundToInt()) } }
+                    SliderRow("From the top", i.offsetY.toFloat(), 0f..60f, label = { "${it.roundToInt()}" }) { v -> island { it.copy(offsetY = v.roundToInt()) } }
+                    SliderRow("Left / right", i.offsetX.toFloat(), -150f..150f, label = { "${it.roundToInt()}" }) { v -> island { it.copy(offsetX = v.roundToInt()) } }
+                    ToggleRow("Live lyrics", i.liveLyrics) { v -> island { it.copy(liveLyrics = v) } }
+                    ToggleRow("Volume, brightness & ringer", i.hud) { v -> island { it.copy(hud = v) } }
+                    ToggleRow("Replace Android's volume popup", i.replaceVolume, "Volume buttons show the island instead") { v -> island { it.copy(replaceVolume = v) } }
+                    ToggleRow("Charging", i.charging) { v -> island { it.copy(charging = v) } }
+                    ToggleRow("Screenshot preview", i.screenshots) { v -> island { it.copy(screenshots = v) } }
+                    ToggleRow("Messages & notifications", i.notifications) { v -> island { it.copy(notifications = v) } }
+                    ToggleRow("Downloads & progress", i.downloads) { v -> island { it.copy(downloads = v) } }
+                    ToggleRow("Glow to the beat", i.beatGlow, "Needs the microphone permission") { v -> island { it.copy(beatGlow = v) } }
+                    ToggleRow("Hide in landscape (videos, games)", i.hideLandscape) { v -> island { it.copy(hideLandscape = v) } }
+                }
+            }
+            item {
+                val m = s.music
+                val sources by MediaHub.sources.collectAsState()
+                Section("Music & lyrics") {
+                    Choice("Follow music from", listOf("auto" to "Any app") + sources.map { it to appLabel(ctx, it) }, m.source) { v -> music { it.copy(source = v) } }
+                    ToggleRow("Lyrics", m.lyrics, "From LRCLIB, a free lyrics library") { v -> music { it.copy(lyrics = v) } }
+                    ToggleRow("Floating lyrics over apps", m.floating) { v -> music { it.copy(floating = v) } }
+                    if (m.floating) {
+                        ToggleRow("Lock floating lyrics", m.floatingLocked, "Touches pass through to the app underneath") { v -> music { it.copy(floatingLocked = v) } }
+                        Choice("Floating look", listOf("glass" to "Glass", "clear" to "Clear", "colour" to "Album colour"), m.floatingLook) { v -> music { it.copy(floatingLook = v) } }
+                        ToggleRow("Show the next line", m.floatingNext) { v -> music { it.copy(floatingNext = v) } }
+                    }
+                    Choice("Full-screen lyrics", listOf("cinematic" to "One line (cinematic)", "scroll" to "All lines"), m.lyricsStyle) { v -> music { it.copy(lyricsStyle = v) } }
+                    ToggleRow("Visualizer", m.visualizer) { v -> music { it.copy(visualizer = v) } }
+                    SoundPanel()
+                }
+            }
+            item {
+                Section("Weather & clock") {
+                    CityRow(s.city)
+                    ToggleRow("Fahrenheit (°F)", s.fahrenheit) { v -> upd { it.copy(fahrenheit = v) } }
+                    ToggleRow("24-hour clock", s.clock24) { v -> upd { it.copy(clock24 = v) } }
+                }
+            }
+            item {
+                Section("Backup") {
+                    RowItem("Save a backup", "Dock, home screen, widgets, notes, favourites…", Icons.Rounded.Backup, onClick = { save.launch("nortch-backup.json") })
+                    RowItem("Restore from a backup", icon = Icons.Rounded.Restore, onClick = { restore.launch(arrayOf("application/json", "*/*")) })
+                }
+            }
+            item {
+                Section("Updates") {
+                    ToggleRow("Check for updates", s.checkUpdates) { v -> upd { it.copy(checkUpdates = v) } }
+                    RowItem(
+                        "Check now",
+                        when (ustatus) {
+                            "checking" -> "Checking…"
+                            "latest" -> "You have the latest version"
+                            "offline" -> "Couldn't reach GitHub"
+                            "failed" -> "The download failed — try again"
+                            else -> null
+                        }, Icons.Rounded.SystemUpdate, onClick = { Updater.check(force = true) },
+                    )
+                }
+            }
+            item {
+                Section("About") {
+                    RowItem("Nortch for Android", "Version ${BuildConfig.VERSION_NAME}")
+                    RowItem("Share the log", "If something goes wrong, send this so it can be fixed", Icons.Rounded.BugReport, onClick = { shareLog(ctx) })
+                }
+            }
+        }
+    }
+}
+
+private fun appLabel(ctx: android.content.Context, pkg: String) = try {
+    ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
+} catch (_: Exception) {
+    pkg
+}
+
+private fun shareLog(ctx: android.content.Context) {
+    try {
+        val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
+        val f = File(dir, "nortch-log.txt")
+        f.writeText("Nortch ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}\n\n" + CrashLog.text())
+        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share log"))
+    } catch (_: Exception) {
+    }
+}
+
+@Composable
+private fun PermRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, done: Boolean, subtitle: String? = null, onClick: () -> Unit) {
+    RowItem(title, subtitle, icon, onClick = if (done) null else onClick) {
+        if (done) Icon(Icons.Rounded.Check, "On", tint = Ui.Green)
+        else Box(Modifier.clip(RoundedCornerShape(50)).background(LocalAccent.current).padding(horizontal = 12.dp, vertical = 5.dp)) { Text("Turn on", color = Color.White, fontSize = 13.sp) }
+    }
+}
+
+@Composable
+private fun AccentRow(selected: String, onPick: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Text("Accent colour", color = Ui.Ink, fontSize = 15.sp, modifier = Modifier.padding(bottom = 8.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(Accents.list.size) { i ->
+                val (name, argb) = Accents.list[i]
+                Box(Modifier.size(34.dp).clip(CircleShape).background(Color(argb)).border(if (selected == name) 3.dp else 0.dp, Color.White, CircleShape).clickable { onPick(name) })
+            }
+            item { Chip("Album", selected == "album") { onPick("album") } }
+            if (Build.VERSION.SDK_INT >= 31) item { Chip("Wallpaper", selected == "wallpaper") { onPick("wallpaper") } }
+        }
+    }
+}
+
+@Composable
+private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
+    Box(Modifier.height(34.dp).clip(RoundedCornerShape(50)).background(if (on) LocalAccent.current else Color(0x22FFFFFF)).clickable(onClick = onClick).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+    }
+}
+
+@Composable
+private fun CityRow(city: String) {
+    var text by remember { mutableStateOf(city) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Text("City (for weather)", color = Ui.Ink, fontSize = 15.sp)
+        Box(Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0x1FFFFFFF)).padding(12.dp)) {
+            if (text.isEmpty()) Text("e.g. Chennai", color = Ui.InkFaint, fontSize = 15.sp)
+            androidx.compose.foundation.text.BasicTextField(text, {
+                text = it
+                Prefs.update { s -> s.copy(city = it.trim()) }
+            }, singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = Ui.Ink, fontSize = 15.sp), cursorBrush = androidx.compose.ui.graphics.SolidColor(LocalAccent.current), modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun HiddenApps() {
+    val s by Prefs.settings.collectAsState()
+    val all by Apps.list.collectAsState()
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+        item { Text("Hidden apps don't show in All apps or search. Tap to show or hide.", color = Ui.InkDim, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp)) }
+        items(all.size) { i ->
+            val a = all[i]
+            val hidden = a.key in s.hidden
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                Prefs.update { it.copy(hidden = if (hidden) it.hidden - a.key else it.hidden + a.key) }
+            }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                AppIconImage(a, 38.dp, s.iconShape)
+                Spacer(Modifier.width(12.dp))
+                Text(a.label, color = Ui.Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Text(if (hidden) "Hidden" else "Shown", color = if (hidden) Ui.Orange else Ui.InkDim, fontSize = 13.sp)
+            }
+        }
+    }
+}

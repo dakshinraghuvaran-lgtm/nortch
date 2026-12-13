@@ -3,6 +3,12 @@ name: Build Windows app
 on:
   push:
     branches: ["**"]
+    # The Android app builds on its own (build-android.yml).
+    paths-ignore:
+      - "android/**"
+      - ".github/workflows/build-android.yml"
+      - ".github/workflows/build-windows.yml"
+      - ".gitignore"
   workflow_dispatch:
 
 permissions:
