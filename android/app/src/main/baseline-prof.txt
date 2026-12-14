@@ -1,0 +1,21 @@
+# Nortch's own code, compiled ahead of time when the app is installed (no warm-up stutter).
+HSPLcom/nortch/app/NortchApp;->**(**)**
+HSPLcom/nortch/app/CrashLog;->**(**)**
+HSPLcom/nortch/app/island/**;->**(**)**
+HSPLcom/nortch/app/media/**;->**(**)**
+HSPLcom/nortch/app/lyrics/**;->**(**)**
+HSPLcom/nortch/app/data/**;->**(**)**
+HSPLcom/nortch/app/util/**;->**(**)**
+HSPLcom/nortch/app/ui/theme/**;->**(**)**
+HSPLcom/nortch/app/ui/common/**;->**(**)**
+HSPLcom/nortch/app/ui/widgets/MusicWidgetsKt;->**(**)**
+HSPLcom/nortch/app/ui/settings/**;->**(**)**
+Lcom/nortch/app/NortchApp;
+Lcom/nortch/app/island/**;
+Lcom/nortch/app/media/**;
+Lcom/nortch/app/lyrics/**;
+Lcom/nortch/app/data/**;
+Lcom/nortch/app/util/**;
+Lcom/nortch/app/ui/theme/**;
+Lcom/nortch/app/ui/common/**;
+Lcom/nortch/app/ui/settings/**;

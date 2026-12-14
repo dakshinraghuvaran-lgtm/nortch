@@ -111,6 +111,7 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         }
         listen()
         watchdog()
+        prewarm()
         // Say hello, so you can see where the island is.
         main.postDelayed({ IslandEvents.show(Moment.Hello()) }, 600)
         scope.launch {
@@ -221,6 +222,18 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         CrashLog.line("island shown (${status.value})")
     }
 
+    /** Draws the Apps tab's icons ahead of time, so the panel opens without pop-in. */
+    private fun prewarm() {
+        scope.launch {
+            delay(1500)
+            val s = Prefs.now
+            val px = (46 * ctx.resources.displayMetrics.density).toInt()
+            val keys = (s.island.apps.ifEmpty { s.dock.apps }).mapNotNull { com.nortch.app.data.Apps.get(it) } +
+                Recents.pkgs.value.mapNotNull { p -> com.nortch.app.data.Apps.list.value.firstOrNull { it.pkg == p } }
+            keys.distinct().take(16).forEach { com.nortch.app.data.Apps.icon(it, px, s.iconShape) }
+        }
+    }
+
     /** Some phones remove other apps' windows (cleaners, game modes): put the island back. */
     private val check = object : Runnable {
         override fun run() {
@@ -248,15 +261,30 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         main.postDelayed(check, 5000)
     }
 
+    /** The screen's fastest refresh rate (90/120 Hz phones), asked for only while the island moves. */
+    private val maxRate: Float by lazy {
+        try {
+            val d = (ctx.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).getDisplay(android.view.Display.DEFAULT_DISPLAY)
+            if (Build.VERSION.SDK_INT >= 23) {
+                val m = d.mode
+                d.supportedModes.filter { it.physicalWidth == m.physicalWidth && it.physicalHeight == m.physicalHeight }.maxOfOrNull { it.refreshRate } ?: 0f
+            } else 0f
+        } catch (_: Exception) {
+            0f
+        }
+    }
+
     private fun resizeIsland(spec: WindowSpec) {
         val v = island ?: return
         val p = islandParams ?: return
+        val rate = if (spec.fast && maxRate > 61f) maxRate else 0f
         val nw = spec.w.coerceAtLeast(1)
         val nh = spec.h.coerceAtLeast(1)
         var flags = if (spec.touchable) p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv() else p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         flags = if (spec.focusable) flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv() else flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         val y = spec.y.coerceAtLeast(0)
-        if (p.width == nw && p.height == nh && p.flags == flags && p.x == spec.x && p.y == y) return
+        if (p.width == nw && p.height == nh && p.flags == flags && p.x == spec.x && p.y == y && p.preferredRefreshRate == rate) return
+        p.preferredRefreshRate = rate
         p.width = nw
         p.height = nh
         p.flags = flags

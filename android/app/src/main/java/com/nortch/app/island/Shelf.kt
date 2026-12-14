@@ -197,17 +197,20 @@ object Recents {
 
     fun init(context: Context) {
         pkgs.value = Prefs.str("recents").split(",").filter { it.isNotEmpty() }
-        skip += listOf(context.packageName, "android", "com.android.systemui")
-        // Home screens and keyboards aren't "apps you used".
-        try {
-            context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0).forEach { skip += it.activityInfo.packageName }
-            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).enabledInputMethodList.forEach { skip += it.packageName }
-        } catch (_: Exception) {
-        }
+        synchronized(skip) { skip += listOf(context.packageName, "android", "com.android.systemui") }
+        // Home screens and keyboards aren't "apps you used" (looked up in the background).
+        Thread {
+            try {
+                val more = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0).map { it.activityInfo.packageName } +
+                    (context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).enabledInputMethodList.map { it.packageName }
+                synchronized(skip) { skip += more }
+            } catch (_: Exception) {
+            }
+        }.start()
     }
 
     fun opened(pkg: String) {
-        if (pkg in skip || pkgs.value.firstOrNull() == pkg) return
+        if (synchronized(skip) { pkg in skip } || pkgs.value.firstOrNull() == pkg) return
         if (Apps.list.value.none { it.pkg == pkg }) return
         pkgs.value = (listOf(pkg) + pkgs.value.filter { it != pkg }).take(12)
         Prefs.putStr("recents", pkgs.value.joinToString(","))

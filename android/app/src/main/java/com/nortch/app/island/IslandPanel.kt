@@ -99,7 +99,14 @@ private val Chip = Color(0x1FFFFFFF)
 
 /** The open island: Music · Shelf · Clipboard · Apps. */
 @Composable
-fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp = 12.dp) {
+fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp = 12.dp, track: LyricTrack? = null, lyric: androidx.compose.runtime.State<com.nortch.app.lyrics.LineState?>? = null) {
+    // The panel's body arrives a frame after the island starts opening, so the
+    // opening animation starts instantly.
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos { }
+        ready = true
+    }
     Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = top, bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -113,9 +120,13 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
             }
         }
         Spacer(Modifier.height(10.dp))
+        if (!ready) {
+            Spacer(Modifier.weight(1f))
+            return@Column
+        }
         AnimatedContent(tab, transitionSpec = { (fadeIn(tween(220, 60)) + slideInHorizontally(tween(260)) { it / 12 }) togetherWith fadeOut(tween(100)) }, label = "tab", modifier = Modifier.weight(1f)) { t ->
             when (t) {
-                "music" -> np?.let { MusicTab(it) } ?: AppsTab()
+                "music" -> np?.let { MusicTab(it, track, lyric) } ?: AppsTab()
                 "shelf" -> ShelfTab()
                 "clips" -> ClipsTab()
                 else -> AppsTab()
@@ -141,12 +152,12 @@ private fun TabChip(icon: ImageVector, label: String, on: Boolean, onClick: () -
 /* ---------------- music ---------------- */
 
 @Composable
-private fun MusicTab(n: NowPlaying) {
+private fun MusicTab(n: NowPlaying, track0: LyricTrack?, lyric0: androidx.compose.runtime.State<com.nortch.app.lyrics.LineState?>?) {
     val ctx = LocalContext.current
     val s by Prefs.settings.collectAsState()
     val favs by LocalPlayer.favs.collectAsState()
-    val lyric = rememberLyricState(n, true)
-    val pos = rememberSongPosition(n)
+    val track = track0 ?: rememberLyricTrack(n, true)
+    val lyric = lyric0 ?: rememberLyricLine(track)
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Art(n.art, Modifier.size(54.dp).clickable { MediaHub.openApp(ctx); IslandEvents.close() }, RoundedCornerShape(12.dp))
@@ -162,12 +173,15 @@ private fun MusicTab(n: NowPlaying) {
             }
             Bars(n.playing, Color(n.color))
         }
-        Box(Modifier.fillMaxWidth().height(26.dp).padding(top = 6.dp)) {
+        Box(Modifier.fillMaxWidth().height(26.dp).padding(top = 6.dp), contentAlignment = Alignment.CenterStart) {
             val l = lyric.value
-            if (l != null && l.line.isNotEmpty()) KaraokeText(l.line, l.progress, 14.5.sp, maxLines = 1, weight = FontWeight.SemiBold)
+            if (l != null && l.line.isNotEmpty()) AnimatedContent(l.index, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "pl") { idx ->
+                LiveKaraoke(track?.shown?.lines?.getOrNull(idx)?.text ?: l.line, track, idx, 14.5.sp, Modifier.fillMaxWidth(), color = Color.White)
+            }
         }
         Spacer(Modifier.weight(1f))
         if (n.durationMs > 0) {
+            val pos = rememberSongPosition(n)
             val p = pos.value
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(formatTime(p), color = Dim, fontSize = 10.sp)
@@ -177,9 +191,7 @@ private fun MusicTab(n: NowPlaying) {
                     },
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x33FFFFFF))) {
-                        Box(Modifier.fillMaxWidth((p / n.durationMs.toFloat()).coerceIn(0f, 1f)).fillMaxHeight().background(Color.White))
-                    }
+                    SmoothBar(n, Modifier.fillMaxWidth().height(4.dp))
                 }
                 Text("-" + formatTime(n.durationMs - p), color = Dim, fontSize = 10.sp)
             }
@@ -198,6 +210,19 @@ private fun MusicTab(n: NowPlaying) {
                 ctx.startActivity(Intent(ctx, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
+    }
+}
+
+/** The song's progress, gliding every frame (drawn, not recomposed). */
+@Composable
+private fun SmoothBar(n: NowPlaying, modifier: Modifier) {
+    val frame = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    LaunchedEffect(n) { if (n.playing) while (true) androidx.compose.runtime.withFrameMillis { frame.longValue = it } }
+    androidx.compose.foundation.Canvas(modifier.clip(RoundedCornerShape(2.dp))) {
+        @Suppress("UNUSED_EXPRESSION") frame.longValue
+        val f = (n.position() / n.durationMs.toFloat()).coerceIn(0f, 1f)
+        drawRect(Color(0x33FFFFFF))
+        drawRect(Color.White, size = size.copy(width = size.width * f))
     }
 }
 

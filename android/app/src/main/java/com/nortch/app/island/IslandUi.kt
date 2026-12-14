@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.changedToUp
@@ -114,34 +115,92 @@ private enum class View { NONE, IDLE, MEDIA, DOWNLOAD, OPEN, ALERT, DONE, CHARGI
 data class Camera(val centerX: Int, val centerY: Int, val width: Int, val height: Int, val screenWidth: Int)
 
 /** What the service needs to place the island's window. */
-data class WindowSpec(val w: Int, val h: Int, val x: Int, val y: Int, val touchable: Boolean, val focusable: Boolean)
+data class WindowSpec(val w: Int, val h: Int, val x: Int, val y: Int, val touchable: Boolean, val focusable: Boolean, val fast: Boolean = false)
 
 /** iPhone-like spring: quick, a touch of bounce, settles cleanly. */
 private val Morph = spring<Float>(dampingRatio = 0.78f, stiffness = 340f)
 
-/** The lyric line being sung, ticking ~12×/s (read it only where it's drawn). */
+/** A song's synced lyrics, ready to say where the singer is at any moment. */
+class LyricTrack(val np: NowPlaying, val shown: com.nortch.app.lyrics.Shown, val offset: Long) {
+    fun at(now: Long = android.os.SystemClock.elapsedRealtime()): LineState = Lyrics.at(shown, np.position(now), offset)
+
+    /** How long until the next line starts (ms). */
+    fun untilNext(st: LineState): Long {
+        val pos = np.position() + 250 + offset
+        val next = shown.lines.getOrNull(st.index + 1)?.t ?: return 1000
+        return (next - pos).coerceIn(16, 1000)
+    }
+}
+
 @Composable
-fun rememberLyricState(np: NowPlaying?, on: Boolean): State<LineState?> {
+fun rememberLyricTrack(np: NowPlaying?, on: Boolean): LyricTrack? {
     val doc by Lyrics.current.collectAsState()
     val s by Prefs.settings.collectAsState()
     val offsets by Lyrics.offsets.collectAsState()
-    return produceState<LineState?>(null, np, on, doc, s.music.script, offsets) {
+    return remember(np, on, doc, s.music.script, offsets) {
         val d = doc
-        if (!on || np == null || d == null || d.key != np.key) {
-            value = null
-            return@produceState
-        }
+        if (!on || np == null || d == null || d.key != np.key) return@remember null
         val shown = Lyrics.view(d, s.music.script)
-        if (shown == null || !shown.synced) {
-            value = null
-            return@produceState
+        if (shown == null || !shown.synced) null else LyricTrack(np, shown, offsets[np.key] ?: 0L)
+    }
+}
+
+/**
+ * The line being sung. Changes only when a new line starts (timed to the line, not
+ * polled), so the island re-lays itself out once per line; the karaoke fill moves
+ * every frame in [LiveKaraoke] without recomposing anything.
+ */
+@Composable
+fun rememberLyricLine(track: LyricTrack?): State<LineState?> = produceState(track?.at(), track) {
+    if (track == null) {
+        value = null
+        return@produceState
+    }
+    var last = Int.MIN_VALUE
+    while (true) {
+        val st = track.at()
+        if (st.index != last) {
+            value = st
+            last = st.index
         }
-        val off = offsets[np.key] ?: 0L
-        while (true) {
-            value = Lyrics.at(shown, np.position(), off)
-            if (!np.playing) break
-            delay(80)
-        }
+        if (!track.np.playing) break
+        delay(track.untilNext(st))
+    }
+}
+
+@Deprecated("Use rememberLyricTrack + rememberLyricLine")
+@Composable
+fun rememberLyricState(np: NowPlaying?, on: Boolean): State<LineState?> = rememberLyricLine(rememberLyricTrack(np, on))
+
+/**
+ * A lyric line with the sung part bright and the rest dim, the fill gliding every
+ * frame while the song plays — drawn, not recomposed (light on the phone).
+ */
+@Composable
+fun LiveKaraoke(
+    text: String,
+    track: LyricTrack?,
+    index: Int,
+    textSize: androidx.compose.ui.unit.TextUnit,
+    modifier: Modifier = Modifier,
+    weight: FontWeight = FontWeight.SemiBold,
+    color: Color = Color.White,
+) {
+    val frame = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    val playing = track?.np?.playing == true
+    LaunchedEffect(track, index, playing) {
+        if (playing) while (true) androidx.compose.runtime.withFrameMillis { frame.longValue = it }
+    }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Text(text, color = color.copy(alpha = 0.42f), fontSize = textSize, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            text, color = color, fontSize = textSize, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.drawWithContent {
+                @Suppress("UNUSED_EXPRESSION") frame.longValue
+                val p = track?.at()?.let { st -> if (st.index == index) st.progress else if (st.index > index) 1f else 0f } ?: 1f
+                clipRect(right = size.width * p) { this@drawWithContent.drawContent() }
+            },
+        )
     }
 }
 
@@ -238,7 +297,8 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     }
 
     // Lyrics: the island only re-lays itself out when a line starts or ends.
-    val lyric = rememberLyricState(np, i.liveLyrics && view == View.MEDIA)
+    val track = rememberLyricTrack(np, i.liveLyrics && (mediaOn || open))
+    val lyric = rememberLyricLine(track)
     val lyricOn by remember { derivedStateOf { !lyric.value?.line.isNullOrEmpty() } }
 
     // Size of the pill around the camera.
@@ -279,6 +339,13 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val ar = remember { Animatable(if (inspect) with(density) { radius.toPx() } else 0f) }
     val glow = with(density) { 14.dp.toPx() }
     val win = remember { floatArrayOf(0f, 0f) }
+    // The size the island is heading to (px): content is laid out at this size once.
+    val target = remember { floatArrayOf(with(density) { tw.toPx() }, with(density) { th.toPx() }) }
+    // Touch feel: a little squish when pressed, a stretch when pulled, a nudge sideways.
+    val press = remember { Animatable(0f) }
+    val pull = remember { Animatable(0f) }
+    val side = remember { Animatable(0f) }
+    val feelScope = androidx.compose.runtime.rememberCoroutineScope()
     val camX = camera?.let { it.centerX - it.screenWidth / 2 }
     val x = if (i.autoPosition && camX != null) camX else with(density) { i.offsetX.dp.roundToPx() }
     val y = when {
@@ -290,15 +357,24 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val focusable = view == View.OPEN && tabNow == "clips"
     LaunchedEffect(tw, th, radius, x, y, touchable, focusable) {
         val (twp, thp, rp) = with(density) { Triple(tw.toPx(), th.toPx(), radius.toPx()) }
+        target[0] = twp
+        target[1] = thp
         // Grow the window first (so nothing is cut off), then animate, then fit it.
         val gw = maxOf(twp, aw.value) + glow * 2
         val gh = maxOf(thp, ah.value) + glow
+        var grew = false
         if (gw > win[0] || gh > win[1] || twp == 0f) {
             if (twp > 0f || aw.value > 0f) {
+                grew = gw > win[0] || gh > win[1]
                 win[0] = maxOf(gw, win[0]); win[1] = maxOf(gh, win[1])
-                onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable))
+                onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable, fast = true))
             }
-        } else onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable))
+        } else onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable, fast = true))
+        // Let the bigger window reach the screen before moving (no clipped edges).
+        if (grew && !inspect) {
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.withFrameNanos { }
+        }
         coroutineScope {
             launch { aw.animateTo(twp, Morph) }
             launch { ah.animateTo(thp, Morph) }
@@ -306,7 +382,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         }
         win[0] = if (twp > 0f) twp + glow * 2 else 1f
         win[1] = if (thp > 0f) thp + glow else 1f
-        onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable && twp > 0f, focusable))
+        onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable && twp > 0f, focusable, fast = false))
     }
 
     // Beat glow (drawn in the layer, no recomposition).
@@ -323,13 +399,22 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
             Modifier
                 .layout { m, _ ->
                     val wpx = aw.value.toInt().coerceAtLeast(0)
-                    val hpx = ah.value.toInt().coerceAtLeast(0)
-                    val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(wpx, hpx))
-                    layout(wpx, hpx) { p.place(0, 0) }
+                    val hpx = (ah.value + pull.value).toInt().coerceAtLeast(0)
+                    // Content is laid out at the size it's heading to (once), and revealed
+                    // as the island grows — not re-laid-out every frame.
+                    val cw = maxOf(wpx, target[0].toInt())
+                    val ch = maxOf(hpx, target[1].toInt())
+                    val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(cw, ch))
+                    layout(wpx, hpx) { p.place((wpx - cw) / 2, 0) }
                 }
                 .graphicsLayer {
                     shape = RoundedCornerShape(ar.value)
                     clip = true
+                    val sq = 1f - 0.035f * press.value
+                    scaleX = sq
+                    scaleY = sq
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                    translationX = side.value
                     val l = if (glowOn) level.value else 0f
                     shadowElevation = if (l > 0.05f) (6f + 26f * l) * density.density else 0f
                     ambientShadowColor = tint
@@ -341,7 +426,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                     val r = ar.value
                     drawRoundRect(Color.White.copy(alpha = 0.22f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(r), style = Stroke(1.2.dp.toPx()))
                 } else Modifier)
-                .islandGestures(view, open),
+                .islandGestures(view, open, press, pull, side, feelScope, with(density) { 12.dp.toPx() }),
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(
@@ -353,8 +438,8 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                 label = "island",
             ) { v ->
                 when (v) {
-                    View.MEDIA -> np?.let { MediaCompact(it, lyric, h0) }
-                    View.OPEN -> IslandPanel(np, tabNow, top)
+                    View.MEDIA -> np?.let { MediaCompact(it, lyric, track, h0) }
+                    View.OPEN -> IslandPanel(np, tabNow, top, track, lyric)
                     View.HUD -> (moment as? Moment.Hud)?.let { HudView(it) }
                     View.CHARGING -> (moment as? Moment.Charging)?.let { ChargingView(it.level) }
                     View.SHOT -> (moment as? Moment.Shot)?.let { Box(Modifier.padding(top = top - 8.dp)) { ShotView(it) } }
@@ -377,14 +462,29 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
 
 /** Tap, hold and swipes on the island. */
 @Composable
-private fun Modifier.islandGestures(view: View, open: Boolean): Modifier {
+private fun Modifier.islandGestures(
+    view: View,
+    open: Boolean,
+    press: Animatable<Float, *>,
+    pull: Animatable<Float, *>,
+    side: Animatable<Float, *>,
+    scope: kotlinx.coroutines.CoroutineScope,
+    maxStretch: Float,
+): Modifier {
     val ctx = LocalContext.current
     val view0 = androidx.compose.ui.platform.LocalView.current
     val s by Prefs.settings.collectAsState()
     return this.pointerInput(view, open, s.island.swipeTracks) {
         val slop = viewConfiguration.touchSlop
+        val soft = spring<Float>(dampingRatio = 0.55f, stiffness = 500f)
+        fun release() {
+            scope.launch { press.animateTo(0f, soft) }
+            scope.launch { pull.animateTo(0f, soft) }
+            scope.launch { side.animateTo(0f, soft) }
+        }
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
+            scope.launch { press.animateTo(1f, tween(90)) }
             var dx = 0f
             var dy = 0f
             var long = false
@@ -394,11 +494,18 @@ private fun Modifier.islandGestures(view: View, open: Boolean): Modifier {
                     val c = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull null
                     dx = c.position.x - down.position.x
                     dy = c.position.y - down.position.y
+                    // Follow the finger a little (rubber band).
+                    if (view == View.MEDIA || view == View.IDLE || view == View.OPEN) {
+                        val stretch = (dy.coerceAtLeast(0f) * 0.25f).coerceAtMost(maxStretch)
+                        val nudge = (dx * 0.12f).coerceIn(-maxStretch * 0.8f, maxStretch * 0.8f)
+                        scope.launch { pull.snapTo(stretch); side.snapTo(nudge) }
+                    }
                     if (c.changedToUp()) return@withTimeoutOrNull c
                     if (c.isConsumed) return@withTimeoutOrNull null
                 }
                 @Suppress("UNREACHABLE_CODE") null
             }
+            release()
             if (up == null && abs(dx) < slop && abs(dy) < slop) {
                 long = true
                 Haptics.press(view0)
@@ -423,8 +530,10 @@ private fun Modifier.islandGestures(view: View, open: Boolean): Modifier {
                 return@awaitEachGesture
             }
             if (abs(dy) > slop * 2) {
-                if (dy > 0 && !open && (view == View.MEDIA || view == View.IDLE)) IslandEvents.open(if (view == View.MEDIA) "music" else null)
-                else if (dy < 0) when (view) {
+                if (dy > 0 && !open && (view == View.MEDIA || view == View.IDLE)) {
+                    Haptics.tick(view0)
+                    IslandEvents.open(if (view == View.MEDIA) "music" else null)
+                } else if (dy < 0) when (view) {
                     View.OPEN -> IslandEvents.close()
                     View.ALERT -> Notifs.alert.value = null
                     View.DONE -> Notifs.progress.value = null
@@ -434,8 +543,14 @@ private fun Modifier.islandGestures(view: View, open: Boolean): Modifier {
             }
             // A tap.
             when (view) {
-                View.IDLE -> IslandEvents.open(if (MediaHub.now.value != null) "music" else null)
-                View.MEDIA -> IslandEvents.open("music")
+                View.IDLE -> {
+                    Haptics.tick(view0)
+                    IslandEvents.open(if (MediaHub.now.value != null) "music" else null)
+                }
+                View.MEDIA -> {
+                    Haptics.tick(view0)
+                    IslandEvents.open("music")
+                }
                 View.ALERT -> Notifs.alert.value?.let {
                     Notifs.open(it)
                     Notifs.alert.value = null
@@ -520,7 +635,7 @@ private fun TimerCompact(t: com.nortch.app.media.TimerInfo) {
 }
 
 @Composable
-private fun MediaCompact(n: NowPlaying, lyric: State<LineState?>, rowH: Dp) {
+private fun MediaCompact(n: NowPlaying, lyric: State<LineState?>, track: LyricTrack?, rowH: Dp) {
     val line = lyric.value
     // Cover on the left of the camera, bars on the right; the lyric line below it.
     Column(Modifier.fillMaxSize()) {
@@ -530,10 +645,9 @@ private fun MediaCompact(n: NowPlaying, lyric: State<LineState?>, rowH: Dp) {
             Bars(n.playing, Color(n.color))
         }
         if (line != null && line.line.isNotEmpty()) {
-            Box(Modifier.fillMaxWidth().weight(1f).padding(start = 14.dp, end = 14.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
-                AnimatedContent(line.line, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "ly") { t ->
-                    KaraokeText(t, if (t == line.line) line.progress else 1f, 12.5.sp, maxLines = 1, weight = FontWeight.SemiBold)
-                }
+            AnimatedContent(line.index, transitionSpec = { (fadeIn(tween(220)) + androidx.compose.animation.slideInVertically(tween(260)) { it / 3 }) togetherWith fadeOut(tween(120)) }, label = "ly", modifier = Modifier.fillMaxWidth().weight(1f).padding(start = 14.dp, end = 14.dp, bottom = 6.dp)) { idx ->
+                val t = track?.shown?.lines?.getOrNull(idx)?.text ?: line.line
+                LiveKaraoke(t, track, idx, 12.5.sp, Modifier.fillMaxSize())
             }
         }
     }

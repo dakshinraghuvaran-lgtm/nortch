@@ -65,6 +65,9 @@ object Notifs {
  */
 class NotifListener : NotificationListenerService() {
     private val seen = HashSet<String>()
+    /** Pictures are decoded off the main thread; the island shows first, the picture fills in. */
+    private val bg = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
     override fun onListenerConnected() {
         Notifs.service = this
@@ -89,7 +92,12 @@ class NotifListener : NotificationListenerService() {
         val extras = n.extras
         // Calls → answer / decline in the island, then the call timer.
         if (isCall(n)) {
-            Notifs.call.value = callOf(sbn, n)
+            val c = callOf(sbn, n)
+            Notifs.call.value = c
+            bg.execute {
+                val icon = iconOf(n) ?: return@execute
+                main.post { if (Notifs.call.value?.key == c.key && Notifs.call.value?.icon == null) Notifs.call.value = Notifs.call.value?.copy(icon = icon) }
+            }
             return
         }
         // Timers and stopwatches (a ticking clock in the notification).
@@ -127,7 +135,12 @@ class NotifListener : NotificationListenerService() {
         val t = title(n)
         val text = (extras.getCharSequence(Notification.EXTRA_TEXT) ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT))?.toString().orEmpty()
         if (t.isBlank() && text.isBlank()) return
-        Notifs.alert.value = Alert(sbn.key + n.`when`, sbn.packageName, t, text, iconOf(n), System.currentTimeMillis(), sbn.key)
+        val a = Alert(sbn.key + n.`when`, sbn.packageName, t, text, null, System.currentTimeMillis(), sbn.key)
+        Notifs.alert.value = a
+        bg.execute {
+            val icon = iconOf(n) ?: return@execute
+            main.post { if (Notifs.alert.value?.id == a.id) Notifs.alert.value = a.copy(icon = icon) }
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
@@ -174,7 +187,7 @@ class NotifListener : NotificationListenerService() {
         }
         return CallInfo(
             sbn.key, sbn.packageName, (name ?: title(n)).ifBlank { "Call" }, incoming,
-            if (n.`when` > 0) n.`when` else System.currentTimeMillis(), iconOf(n),
+            if (n.`when` > 0) n.`when` else System.currentTimeMillis(), null,
             if (incoming) answer else null, decline, n.contentIntent ?: n.fullScreenIntent,
         )
     }
