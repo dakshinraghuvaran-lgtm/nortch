@@ -31,8 +31,11 @@ data class CallInfo(
     val open: android.app.PendingIntent?,
 )
 
-/** A running timer (counting down to [endsAt]) or stopwatch (counting up from [base]). */
-data class TimerInfo(val key: String, val pkg: String, val title: String, val endsAt: Long, val base: Long, val countDown: Boolean, val open: android.app.PendingIntent?)
+/**
+ * A timer (counting down to [endsAt]) or stopwatch (counting up from [base]), wall-clock ms.
+ * [fixed] is the time shown while it's paused (or when the app shows only text).
+ */
+data class TimerInfo(val key: String, val pkg: String, val title: String, val endsAt: Long, val base: Long, val countDown: Boolean, val open: android.app.PendingIntent?, val fixed: String? = null)
 
 object Notifs {
     val alert = MutableStateFlow<Alert?>(null)
@@ -100,10 +103,10 @@ class NotifListener : NotificationListenerService() {
             }
             return
         }
-        // Timers and stopwatches (a ticking clock in the notification).
-        if (extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false) && n.category != Notification.CATEGORY_TRANSPORT) {
-            val down = extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false)
-            Notifs.timer.value = TimerInfo(sbn.key, sbn.packageName, title(n).ifBlank { if (down) "Timer" else "Stopwatch" }, if (down) n.`when` else 0L, n.`when`, down, n.contentIntent)
+        // Timers and stopwatches (Clock apps, cooking/workout timers…).
+        val tm = timerOf(sbn, n)
+        if (tm != null) {
+            Notifs.timer.value = tm
             return
         } else if (Notifs.timer.value?.key == sbn.key) Notifs.timer.value = null
         // Progress bars → the island's live activity.
@@ -127,13 +130,14 @@ class NotifListener : NotificationListenerService() {
         if (!fresh || quiet) return
         val ranking = Ranking()
         val important = try {
-            currentRanking.getRanking(sbn.key, ranking) && ranking.importance >= android.app.NotificationManager.IMPORTANCE_DEFAULT && !ranking.isAmbient
+            // Every app's messages (quiet ones too), but not silent ones, and not during Do Not Disturb.
+            currentRanking.getRanking(sbn.key, ranking) && ranking.importance >= android.app.NotificationManager.IMPORTANCE_LOW && !ranking.isAmbient && ranking.matchesInterruptionFilter()
         } catch (_: Exception) {
             true
         }
         if (!important) return
         val t = title(n)
-        val text = (extras.getCharSequence(Notification.EXTRA_TEXT) ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT))?.toString().orEmpty()
+        val text = bodyOf(n)
         if (t.isBlank() && text.isBlank()) return
         val a = Alert(sbn.key + n.`when`, sbn.packageName, t, text, null, System.currentTimeMillis(), sbn.key)
         Notifs.alert.value = a
@@ -149,12 +153,85 @@ class NotifListener : NotificationListenerService() {
         recount()
         if (Notifs.call.value?.key == sbn.key) Notifs.call.value = null
         if (Notifs.timer.value?.key == sbn.key) Notifs.timer.value = null
+        lastLook.remove(sbn.key)
         val prev = Notifs.progress.value
         if (prev != null && prev.key == sbn.key && !prev.done) {
             // A bar that went away near the end usually means it finished.
             val nearly = prev.max > 0 && prev.progress >= prev.max * 0.9
             Notifs.progress.value = if (nearly) prev.copy(done = true, progress = prev.max) else null
         }
+    }
+
+    /* ---------------- timers ---------------- */
+
+    private val timeRe = Regex("""(?<![\d:])(\d{1,2}:)?\d{1,2}:\d{2}(?![\d:])""")
+    private val lastLook = HashMap<String, Pair<Long, TimerInfo?>>()
+
+    private fun timerOf(sbn: StatusBarNotification, n: Notification): TimerInfo? {
+        val e = n.extras
+        val pkg = sbn.packageName
+        val chrono = e.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false) && n.category != Notification.CATEGORY_TRANSPORT
+        val clocky = pkg.contains("clock", true) || pkg.contains("timer", true) || pkg.contains("alarm", true) ||
+            n.category == "stopwatch" || (n.category == Notification.CATEGORY_ALARM && sbn.isOngoing)
+        if (!chrono && !(clocky && sbn.isOngoing)) return null
+        val actions = n.actions?.map { it.title?.toString()?.lowercase().orEmpty() } ?: emptyList()
+        val paused = actions.any { it.contains("resume") || it == "start" || it.contains("continue") } && actions.none { it.contains("pause") }
+        val label = title(n).ifBlank { "Timer" }
+        val texts = listOfNotNull(e.getCharSequence(Notification.EXTRA_TITLE), e.getCharSequence(Notification.EXTRA_TEXT), e.getCharSequence(Notification.EXTRA_SUB_TEXT)).joinToString(" ")
+        if (chrono) {
+            val down = e.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false)
+            return TimerInfo(sbn.key, pkg, label, if (down) n.`when` else 0L, n.`when`, down, n.contentIntent, if (paused) timeRe.find(texts)?.value else null)
+        }
+        // Custom layouts (Google, Samsung, Xiaomi Clock…): look inside for the ticking clock.
+        // Throttled: at most every 1.5 s per notification, unless pause/resume changed.
+        val now = System.currentTimeMillis()
+        lastLook[sbn.key]?.let { (at, info) -> if (now - at < 1500 && info != null && (info.fixed != null) == paused) return info }
+        var base = 0L
+        var down = false
+        var shown: String? = null
+        val rv = n.bigContentView ?: n.contentView ?: n.headsUpContentView
+        if (rv != null) try {
+            val root = android.widget.FrameLayout(this)
+            val v = rv.apply(this, root)
+            fun walk(x: android.view.View) {
+                if (x is android.widget.Chronometer && base == 0L) {
+                    base = x.base
+                    if (Build.VERSION.SDK_INT >= 24) down = x.isCountDown
+                    shown = x.text?.toString()
+                } else if (x is android.widget.TextView && shown == null) {
+                    timeRe.find(x.text ?: "")?.let { shown = it.value }
+                }
+                if (x is android.view.ViewGroup) for (k in 0 until x.childCount) walk(x.getChildAt(k))
+            }
+            walk(v)
+        } catch (_: Throwable) {
+        }
+        if (shown == null) shown = timeRe.find(texts)?.value
+        val info = when {
+            base != 0L && !paused -> {
+                // The chronometer counts on the elapsed-time clock: convert to wall-clock time.
+                val wall = now + (base - android.os.SystemClock.elapsedRealtime())
+                TimerInfo(sbn.key, pkg, label, if (down) wall else 0L, wall, down, n.contentIntent)
+            }
+            shown != null -> TimerInfo(sbn.key, pkg, label, 0L, 0L, false, n.contentIntent, shown)
+            clocky -> TimerInfo(sbn.key, pkg, label, 0L, 0L, false, n.contentIntent, if (paused) "Paused" else "")
+            else -> null
+        }
+        lastLook[sbn.key] = now to info
+        if (lastLook.size > 20) lastLook.keys.firstOrNull()?.let { lastLook.remove(it) }
+        return info
+    }
+
+    /** The message text, whichever way the app wrote it (plain, big text, inbox, chat). */
+    private fun bodyOf(n: Notification): String {
+        val e = n.extras
+        e.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
+        e.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
+        e.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.lastOrNull()?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
+        @Suppress("DEPRECATION")
+        val msgs = e.getParcelableArray(Notification.EXTRA_MESSAGES)
+        (msgs?.lastOrNull() as? android.os.Bundle)?.getCharSequence("text")?.toString()?.let { return it }
+        return ""
     }
 
     private fun isCall(n: Notification): Boolean {

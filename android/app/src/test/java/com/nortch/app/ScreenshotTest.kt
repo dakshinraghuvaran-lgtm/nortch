@@ -179,6 +179,13 @@ class ScreenshotTest {
     }
 
     @Test
+    fun islandMusicTimer() {
+        com.nortch.app.media.Notifs.timer.value = com.nortch.app.media.TimerInfo("t", "clock", "Timer", System.currentTimeMillis() + 185_000, 0, true, null)
+        islandShot(null)
+        com.nortch.app.media.Notifs.timer.value = null
+    }
+
+    @Test
     fun islandAlert() {
         MediaHub.preview(null)
         com.nortch.app.media.Notifs.alert.value = com.nortch.app.media.Alert("a", "pkg2", "Priya", "Bro, are you coming tonight? 🎉", null, System.currentTimeMillis(), "a")

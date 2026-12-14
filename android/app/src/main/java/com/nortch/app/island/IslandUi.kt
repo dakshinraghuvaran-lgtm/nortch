@@ -332,7 +332,10 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val (tw0, th) = when (view) {
         View.NONE -> 0.dp to 0.dp
         View.IDLE -> w0 to h0
-        View.MEDIA -> if (lyricOn) (w0 + 150.dp).coerceAtMost(statusRoom + 40.dp) to (h0 + 26.dp) else (w0 + 86.dp).coerceAtMost(screenW - 16.dp) to h0
+        View.MEDIA -> {
+            val extra = if (timer != null && i.timers) 40.dp else 0.dp
+            if (lyricOn) (w0 + 150.dp + extra).coerceAtMost(statusRoom + 60.dp) to (h0 + 26.dp) else (w0 + 86.dp + extra).coerceAtMost(screenW - 16.dp) to h0
+        }
         View.DOWNLOAD -> (w0 + 76.dp) to h0
         View.HUD -> (w0 + 140.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
         View.CHARGING, View.SAVED, View.COPIED, View.HELLO -> (w0 + 150.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
@@ -724,19 +727,39 @@ private fun OngoingCall(c: com.nortch.app.media.CallInfo) {
 
 @Composable
 private fun TimerCompact(t: com.nortch.app.media.TimerInfo) {
-    val orange = Color(0xFFFF9F0A)
-    Split({ Icon(Icons.Rounded.Timer, null, tint = orange, modifier = Modifier.size(18.dp)) }, { Ticking({ now -> if (t.countDown) clock(t.endsAt - now + 999) else clock(now - t.base) }, orange) })
+    Split({ Icon(Icons.Rounded.Timer, null, tint = TimerOrange, modifier = Modifier.size(18.dp)) }, { TimerText(t) })
+}
+
+private val TimerOrange = Color(0xFFFF9F0A)
+
+/** The timer's time: ticking while it runs, fixed while paused. */
+@Composable
+private fun TimerText(t: com.nortch.app.media.TimerInfo) {
+    val fixed = t.fixed
+    if (fixed != null) {
+        if (fixed.isNotEmpty()) Text(fixed, color = TimerOrange.copy(alpha = 0.8f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        return
+    }
+    Ticking({ now -> if (t.countDown) clock(t.endsAt - now + 999) else clock(now - t.base) }, TimerOrange)
 }
 
 @Composable
 private fun MediaCompact(n: NowPlaying, lyric: State<LineState?>, track: LyricTrack?, rowH: Dp) {
     val line = lyric.value
+    val timer by Notifs.timer.collectAsState()
+    val s by Prefs.settings.collectAsState()
+    val t = timer?.takeIf { s.island.timers }
     // Cover on the left of the camera, bars on the right; the lyric line below it.
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().height(rowH).padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Art(n.art, Modifier.size(rowH * 0.7f), RoundedCornerShape(8.dp))
             Spacer(Modifier.weight(1f))
-            Bars(n.playing, Color(n.color))
+            // Music and a timer at once: the timer takes the right side.
+            if (t != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Timer, null, tint = TimerOrange, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+                TimerText(t)
+            } else Bars(n.playing, Color(n.color))
         }
         if (line != null && line.line.isNotEmpty()) {
             AnimatedContent(line.index, transitionSpec = { (fadeIn(tween(220)) + androidx.compose.animation.slideInVertically(tween(260)) { it / 3 }) togetherWith fadeOut(tween(120)) }, label = "ly", modifier = Modifier.fillMaxWidth().weight(1f).padding(start = 14.dp, end = 14.dp, bottom = 6.dp)) { idx ->
