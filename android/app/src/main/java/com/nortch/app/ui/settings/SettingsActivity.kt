@@ -256,7 +256,10 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                         IslandService.instance?.applyMode()
                         if (v == "accessibility") IslandOverlayService.stop(ctx) else IslandOverlayService.startIfEnabled(ctx)
                     }
-                    ToggleRow("Always show the pill", i.idlePill, "The black pill stays around the camera, like an iPhone") { v -> island { it.copy(idlePill = v) } }
+                    Choice("Look", listOf("notch" to "Notch (waterdrop phones)", "island" to "Floating island"), i.style) { v -> island { it.copy(style = v) } }
+                    ToggleRow("Stay visible when nothing's happening", i.idlePill, "Off: hidden until there's music, a message, a copy, a call…") { v -> island { it.copy(idlePill = v) } }
+                    ToggleRow("Tap the camera to open", i.tapZone, "While it's hidden, tap or swipe down at the camera") { v -> island { it.copy(tapZone = v) } }
+                    ToggleRow("Show when you copy something", i.copyMoments, "Needs the Accessibility extra powers") { v -> island { it.copy(copyMoments = v) } }
                     ToggleRow("Light edge", i.outline, "A thin outline, so you can see the island on dark screens") { v -> island { it.copy(outline = v) } }
                     ToggleRow("Show it lower", i.lower, "Just below the status bar, if your phone hides it at the very top") { v -> island { it.copy(lower = v) } }
                     ToggleRow("Fit around the camera", i.autoPosition, "Lines the island up with your camera hole") { v -> island { it.copy(autoPosition = v) } }

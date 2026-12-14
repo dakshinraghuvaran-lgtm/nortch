@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -70,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -116,6 +118,19 @@ data class Camera(val centerX: Int, val centerY: Int, val width: Int, val height
 
 /** What the service needs to place the island's window. */
 data class WindowSpec(val w: Int, val h: Int, val x: Int, val y: Int, val touchable: Boolean, val focusable: Boolean, val fast: Boolean = false)
+
+/** The space the camera takes in the middle of the island's top row. */
+val LocalCamGap = androidx.compose.runtime.compositionLocalOf { 0.dp }
+
+/** A top-row layout that keeps the camera clear: [left] before it, [right] after it. */
+@Composable
+fun Split(left: @Composable () -> Unit, right: @Composable () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { left() }
+        Spacer(Modifier.width(LocalCamGap.current))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { right() }
+    }
+}
 
 /** iPhone-like spring: quick, a touch of bounce, settles cleanly. */
 private val Morph = spring<Float>(dampingRatio = 0.78f, stiffness = 340f)
@@ -301,16 +316,20 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val lyric = rememberLyricLine(track)
     val lyricOn by remember { derivedStateOf { !lyric.value?.line.isNullOrEmpty() } }
 
-    // Size of the pill around the camera.
-    val camW = camera?.let { with(density) { it.width.toDp() } } ?: 0.dp
-    val camH = camera?.let { with(density) { it.height.toDp() } } ?: 0.dp
-    val w0 = maxOf(i.width.dp, camW + 56.dp)
-    val h0 = maxOf(i.height.dp, camH + 10.dp)
+    // Geometry: a notch hanging from the top edge (around a waterdrop camera), or a
+    // floating pill (around a hole-punch camera).
+    val notch = i.style == "notch"
+    val sbDp = with(density) { statusBar.toDp() }
+    val camW = camera?.let { with(density) { it.width.toDp() } } ?: if (notch) 26.dp else 0.dp
+    val camH = camera?.let { with(density) { it.height.toDp() } } ?: if (notch) sbDp * 0.8f else 0.dp
+    val ear = if (notch) 9.dp else 0.dp
+    val w0 = if (notch) maxOf(camW + 34.dp, 72.dp) else maxOf(i.width.dp, camW + 56.dp)
+    val h0 = if (notch) maxOf(sbDp, camH + 6.dp, 24.dp) else maxOf(i.height.dp, camH + 10.dp)
     val panelW = (screenW - 16.dp).coerceAtMost(440.dp)
     // Tall views keep their content below the camera row.
-    val top = h0 - 2.dp
+    val top = if (notch) camH + 6.dp else h0 - 2.dp
     val statusRoom = (screenW - 150.dp).coerceAtLeast(w0)
-    val (tw, th) = when (view) {
+    val (tw0, th) = when (view) {
         View.NONE -> 0.dp to 0.dp
         View.IDLE -> w0 to h0
         View.MEDIA -> if (lyricOn) (w0 + 150.dp).coerceAtMost(statusRoom + 40.dp) to (h0 + 26.dp) else (w0 + 86.dp).coerceAtMost(screenW - 16.dp) to h0
@@ -329,7 +348,16 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
             else -> 212.dp
         }
     }
-    val radius = if (th <= 60.dp) th / 2 else 42.dp
+    // The notch's "ears" (curves into the top edge) sit outside the content.
+    val tw = if (tw0 > 0.dp && notch) (tw0 + ear * 2).coerceAtMost(screenW) else tw0
+    // Where it appears from and shrinks back into: a dot at the camera.
+    val dotW = if (notch) camW.coerceAtLeast(18.dp) + ear * 2 else camW.coerceAtLeast(14.dp) * 0.9f
+    val dotH = if (notch) camH.coerceAtLeast(14.dp) else dotW - ear * 2
+    val radius = when {
+        notch -> if (th <= 60.dp) minOf(th * 0.45f, 16.dp) else 26.dp
+        th <= 60.dp -> th / 2
+        else -> 42.dp
+    }
 
     // The morph: animated in px, read only in layout and draw. (Previews/screenshots
     // start at the final size.)
@@ -337,6 +365,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val aw = remember { Animatable(if (inspect) with(density) { tw.toPx() } else 0f) }
     val ah = remember { Animatable(if (inspect) with(density) { th.toPx() } else 0f) }
     val ar = remember { Animatable(if (inspect) with(density) { radius.toPx() } else 0f) }
+    val vis = remember { Animatable(if (inspect) 1f else 0f) }
     val glow = with(density) { 14.dp.toPx() }
     val win = remember { floatArrayOf(0f, 0f) }
     // The size the island is heading to (px): content is laid out at this size once.
@@ -350,39 +379,68 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val x = if (i.autoPosition && camX != null) camX else with(density) { i.offsetX.dp.roundToPx() }
     val y = when {
         i.lower -> statusBar + with(density) { 4.dp.roundToPx() }
+        notch -> 0
         i.autoPosition && camera != null -> (camera.centerY - with(density) { h0.roundToPx() } / 2).coerceAtLeast(0)
         else -> with(density) { i.offsetY.dp.roundToPx() }
     }
-    val touchable = view != View.NONE
-    val focusable = view == View.OPEN && tabNow == "clips"
+    val grab by IslandEvents.grab.collectAsState()
+    // Hidden: an invisible spot at the camera still opens the island (tap / swipe down).
+    val zone = view == View.NONE && i.enabled && !hidden && i.tapZone
+    val touchable = view != View.NONE || zone
+    val focusable = (view == View.OPEN && tabNow == "clips") || grab
     LaunchedEffect(tw, th, radius, x, y, touchable, focusable) {
         val (twp, thp, rp) = with(density) { Triple(tw.toPx(), th.toPx(), radius.toPx()) }
-        target[0] = twp
+        val (dw, dh) = with(density) { dotW.toPx() to dotH.toPx() }
+        val dr = if (notch) dh * 0.5f else dh / 2
+        target[0] = maxOf(twp, if (twp > 0f) 0f else 0f)
         target[1] = thp
+        val hiding = twp == 0f
+        // Appearing from nothing: start as a dot at the camera.
+        if (!hiding && aw.value == 0f && !inspect) {
+            aw.snapTo(dw); ah.snapTo(dh); ar.snapTo(dr); vis.snapTo(0f)
+        }
         // Grow the window first (so nothing is cut off), then animate, then fit it.
         val gw = maxOf(twp, aw.value) + glow * 2
         val gh = maxOf(thp, ah.value) + glow
         var grew = false
-        if (gw > win[0] || gh > win[1] || twp == 0f) {
-            if (twp > 0f || aw.value > 0f) {
-                grew = gw > win[0] || gh > win[1]
-                win[0] = maxOf(gw, win[0]); win[1] = maxOf(gh, win[1])
-                onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable, fast = true))
-            }
-        } else onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable, fast = true))
+        if (gw > win[0] || gh > win[1]) {
+            grew = true
+            win[0] = maxOf(gw, win[0]); win[1] = maxOf(gh, win[1])
+        }
+        if (aw.value > 0f || twp > 0f) onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable, fast = true))
         // Let the bigger window reach the screen before moving (no clipped edges).
         if (grew && !inspect) {
             androidx.compose.runtime.withFrameNanos { }
             androidx.compose.runtime.withFrameNanos { }
         }
-        coroutineScope {
+        if (hiding) {
+            // Back into the camera: shrink to the dot, then fade away.
+            if (aw.value > 0f) {
+                coroutineScope {
+                    launch { aw.animateTo(dw, Morph) }
+                    launch { ah.animateTo(dh, Morph) }
+                    launch { ar.animateTo(dr, Morph) }
+                }
+                vis.animateTo(0f, tween(130))
+            }
+            aw.snapTo(0f); ah.snapTo(0f)
+        } else coroutineScope {
+            launch { vis.animateTo(1f, tween(110)) }
             launch { aw.animateTo(twp, Morph) }
             launch { ah.animateTo(thp, Morph) }
             launch { ar.animateTo(rp, Morph) }
         }
-        win[0] = if (twp > 0f) twp + glow * 2 else 1f
-        win[1] = if (thp > 0f) thp + glow else 1f
-        onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable && twp > 0f, focusable, fast = false))
+        if (hiding) {
+            // Fully hidden: a small invisible window at the camera (tap to open), or none.
+            val zw = if (zone) (dw + with(density) { 36.dp.toPx() }) else 1f
+            val zh = if (zone) maxOf(dh, with(density) { 26.dp.toPx() }) else 1f
+            win[0] = zw; win[1] = zh
+            onWindow(WindowSpec(zw.toInt(), zh.toInt(), x, y, zone, false, fast = false))
+        } else {
+            win[0] = twp + glow * 2
+            win[1] = thp + glow
+            onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable, fast = false))
+        }
     }
 
     // Beat glow (drawn in the layer, no recomposition).
@@ -394,7 +452,10 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val level = Beat.level.collectAsState()
     val tint = np?.color?.let { Color(it) } ?: Color.White
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        Modifier.fillMaxSize().then(if (view == View.NONE && zone) Modifier.islandGestures(view, open, press, pull, side, feelScope, with(density) { 12.dp.toPx() }) else Modifier),
+        contentAlignment = Alignment.TopCenter,
+    ) {
         Box(
             Modifier
                 .layout { m, _ ->
@@ -408,8 +469,11 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                     layout(wpx, hpx) { p.place((wpx - cw) / 2, 0) }
                 }
                 .graphicsLayer {
-                    shape = RoundedCornerShape(ar.value)
-                    clip = true
+                    alpha = vis.value
+                    if (!notch) {
+                        shape = RoundedCornerShape(ar.value)
+                        clip = true
+                    }
                     val sq = 1f - 0.035f * press.value
                     scaleX = sq
                     scaleY = sq
@@ -420,15 +484,30 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                     ambientShadowColor = tint
                     spotShadowColor = tint
                 }
-                .background(Color.Black)
-                .then(if (i.outline) Modifier.drawWithContent {
-                    drawContent()
-                    val r = ar.value
-                    drawRoundRect(Color.White.copy(alpha = 0.22f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(r), style = Stroke(1.2.dp.toPx()))
-                } else Modifier)
+                .then(
+                    if (notch) Modifier.drawBehind {
+                        val path = notchPath(size.width, size.height, ar.value, ear.toPx())
+                        drawPath(path, Color.Black)
+                        val l = if (glowOn) level.value else 0f
+                        if (l > 0.05f) drawPath(path, tint.copy(alpha = 0.25f + 0.6f * l), style = Stroke((1.5f + 2.5f * l).dp.toPx()))
+                        else if (i.outline) drawPath(path, Color.White.copy(alpha = 0.2f), style = Stroke(1.1.dp.toPx()))
+                    } else Modifier.background(Color.Black).then(if (i.outline) Modifier.drawWithContent {
+                        drawContent()
+                        val r = ar.value
+                        drawRoundRect(Color.White.copy(alpha = 0.22f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(r), style = Stroke(1.2.dp.toPx()))
+                    } else Modifier)
+                )
                 .islandGestures(view, open, press, pull, side, feelScope, with(density) { 12.dp.toPx() }),
             contentAlignment = Alignment.Center,
         ) {
+          androidx.compose.runtime.CompositionLocalProvider(LocalCamGap provides if (camera != null || notch) camW + 10.dp else 0.dp) {
+          Box(
+              if (notch) Modifier.fillMaxSize().padding(horizontal = ear).graphicsLayer {
+                  shape = RoundedCornerShape(topStart = 0f, topEnd = 0f, bottomEnd = ar.value, bottomStart = ar.value)
+                  clip = true
+              } else Modifier.fillMaxSize(),
+              contentAlignment = Alignment.Center,
+          ) {
             AnimatedContent(
                 view,
                 transitionSpec = {
@@ -444,7 +523,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                     View.CHARGING -> (moment as? Moment.Charging)?.let { ChargingView(it.level) }
                     View.SHOT -> (moment as? Moment.Shot)?.let { Box(Modifier.padding(top = top - 8.dp)) { ShotView(it) } }
                     View.SAVED -> (moment as? Moment.Saved)?.let { SmallMoment(Icons.Rounded.Inventory2, if (it.count > 0) "Saved" else "Not saved", if (it.count > 0) "Shelf" else "") }
-                    View.COPIED -> (moment as? Moment.Copied)?.let { SmallMoment(Icons.Rounded.ContentPaste, if (it.pasted) "Pasted" else "Copied", "") }
+                    View.COPIED -> (moment as? Moment.Copied)?.let { m -> CopiedView(m) }
                     View.ALERT -> alert?.let { Box(Modifier.padding(top = top - 6.dp)) { AlertView(it) } }
                     View.HELLO -> SmallMoment(Icons.Rounded.CheckCircle, "Nortch", "is on", Color(0xFF30D158))
                     View.CALL_IN -> call?.let { Box(Modifier.padding(top = top - 6.dp)) { IncomingCall(it) } }
@@ -455,9 +534,28 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                     else -> Box(Modifier.fillMaxSize())
                 }
             }
+          }
+          }
         }
     }
     @Suppress("UNUSED_EXPRESSION") abs(0)
+}
+
+/** A notch hanging from the top edge: curved "ears" into the edge, rounded bottom corners. */
+private fun notchPath(w: Float, h: Float, r: Float, ear: Float): androidx.compose.ui.graphics.Path {
+    val e = ear.coerceAtMost(w / 4).coerceAtMost(h)
+    val rr = r.coerceAtMost(minOf((w - 2 * e) / 2, h))
+    return androidx.compose.ui.graphics.Path().apply {
+        moveTo(0f, 0f)
+        quadraticTo(e, 0f, e, e)
+        lineTo(e, h - rr)
+        quadraticTo(e, h, e + rr, h)
+        lineTo(w - e - rr, h)
+        quadraticTo(w - e, h, w - e, h - rr)
+        lineTo(w - e, e)
+        quadraticTo(w - e, 0f, w, 0f)
+        close()
+    }
 }
 
 /** Tap, hold and swipes on the island. */
@@ -530,7 +628,7 @@ private fun Modifier.islandGestures(
                 return@awaitEachGesture
             }
             if (abs(dy) > slop * 2) {
-                if (dy > 0 && !open && (view == View.MEDIA || view == View.IDLE)) {
+                if (dy > 0 && !open && (view == View.MEDIA || view == View.IDLE || view == View.NONE)) {
                     Haptics.tick(view0)
                     IslandEvents.open(if (view == View.MEDIA) "music" else null)
                 } else if (dy < 0) when (view) {
@@ -543,6 +641,10 @@ private fun Modifier.islandGestures(
             }
             // A tap.
             when (view) {
+                View.NONE -> {
+                    Haptics.tick(view0)
+                    IslandEvents.open(if (MediaHub.now.value != null) "music" else null)
+                }
                 View.IDLE -> {
                     Haptics.tick(view0)
                     IslandEvents.open(if (MediaHub.now.value != null) "music" else null)
@@ -617,21 +719,13 @@ private fun clock(ms: Long): String {
 
 @Composable
 private fun OngoingCall(c: com.nortch.app.media.CallInfo) {
-    Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Rounded.Call, null, tint = CallGreen, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.weight(1f))
-        Ticking({ now -> clock(now - c.since) }, CallGreen)
-    }
+    Split({ Icon(Icons.Rounded.Call, null, tint = CallGreen, modifier = Modifier.size(18.dp)) }, { Ticking({ now -> clock(now - c.since) }, CallGreen) })
 }
 
 @Composable
 private fun TimerCompact(t: com.nortch.app.media.TimerInfo) {
     val orange = Color(0xFFFF9F0A)
-    Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Rounded.Timer, null, tint = orange, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.weight(1f))
-        Ticking({ now -> if (t.countDown) clock(t.endsAt - now + 999) else clock(now - t.base) }, orange)
-    }
+    Split({ Icon(Icons.Rounded.Timer, null, tint = orange, modifier = Modifier.size(18.dp)) }, { Ticking({ now -> if (t.countDown) clock(t.endsAt - now + 999) else clock(now - t.base) }, orange) })
 }
 
 @Composable
@@ -677,14 +771,31 @@ fun Bars(playing: Boolean, color: Color, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun CopiedView(m: Moment.Copied) {
+    val clips by Clips.items.collectAsState()
+    val fresh = clips.firstOrNull()?.takeIf { it.at >= m.at - 1500 }
+    Split({
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.ContentPaste, null, tint = Color(0xFFFFD60A), modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(7.dp))
+            Text(if (m.pasted) "Pasted" else "Copied", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }, {
+        if (fresh != null && !m.pasted) Text(fresh.text.replace('\n', ' '), color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    })
+}
+
+@Composable
 private fun SmallMoment(icon: ImageVector, label: String, extra: String, tint: Color = Color(0xFFFFD60A)) {
-    Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.weight(1f))
-        if (extra.isNotEmpty()) Text(extra, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
-    }
+    Split({
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }, {
+        if (extra.isNotEmpty()) Text(extra, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1)
+    })
 }
 
 @Composable
@@ -704,38 +815,37 @@ private fun HudView(h: Moment.Hud) {
     }
     val lv = remember { Animatable(h.level) }
     LaunchedEffect(h.level) { lv.animateTo(h.level, tween(140)) }
-    Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(12.dp))
-        if (h.kind == "ringer") {
-            Spacer(Modifier.weight(1f))
-            Text(h.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        } else {
-            Spacer(Modifier.weight(1f))
-            Canvas(Modifier.weight(0.9f).height(6.dp)) {
+    Split({ Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp)) }, {
+        if (h.kind == "ringer") Text(h.label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        else Row(verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.weight(1f).height(6.dp)) {
                 drawRoundRect(Color(0x33FFFFFF), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
                 drawRoundRect(Color.White, size = size.copy(width = size.width * lv.value.coerceIn(0f, 1f)), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
             }
-            Spacer(Modifier.width(10.dp))
-            Text("${(h.level * 100).toInt()}", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(28.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("${(h.level * 100).toInt()}", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
-    }
+    })
 }
 
 @Composable
 private fun ChargingView(level: Int) {
     val color = if (level < 20) Color(0xFFFF453A) else Color(0xFF30D158)
-    Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Rounded.Bolt, null, tint = color, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(8.dp))
-        Text("Charging", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.weight(1f))
-        Text("$level%", color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.size(width = 28.dp, height = 14.dp).clip(RoundedCornerShape(4.dp)).background(Color(0x33FFFFFF))) {
-            Box(Modifier.fillMaxWidth(level / 100f).fillMaxHeight().background(color))
+    Split({
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Bolt, null, tint = color, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Charging", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
-    }
+    }, {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$level%", color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(6.dp))
+            Box(Modifier.size(width = 26.dp, height = 13.dp).clip(RoundedCornerShape(4.dp)).background(Color(0x33FFFFFF))) {
+                Box(Modifier.fillMaxWidth(level / 100f).fillMaxHeight().background(color))
+            }
+        }
+    })
 }
 
 @Composable

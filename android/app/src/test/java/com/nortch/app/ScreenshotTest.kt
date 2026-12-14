@@ -152,16 +152,38 @@ class ScreenshotTest {
         IslandEvents.moment.value = null
     }
 
+    /** A waterdrop camera like the user's phone: centred, at the top edge (px on a 1080-wide screen). */
+    private val waterdrop = com.nortch.app.island.Camera(540, 36, 84, 72, 1080)
+
     private fun islandShot(tab: String?) {
         if (tab != null) IslandEvents.open(tab)
-        paparazzi.snapshot { Host { Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B5876), Color(0xFF4E4376))))) { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { IslandUi(false, null) { } } } } }
+        paparazzi.snapshot { Host { Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B5876), Color(0xFF4E4376))))) { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { IslandUi(false, waterdrop, 80) { } } } } }
         IslandEvents.close()
     }
 
     @Test
     fun islandIdle() {
         MediaHub.preview(null)
+        Prefs.update { it.copy(island = it.island.copy(idlePill = true)) }
         islandShot(null)
+        Prefs.update { it.copy(island = it.island.copy(idlePill = false)) }
+    }
+
+    @Test
+    fun islandCopied() {
+        MediaHub.preview(null)
+        com.nortch.app.island.Clips.add("Meet at Marina beach, 6 pm")
+        IslandEvents.show(com.nortch.app.island.Moment.Copied(false))
+        islandShot(null)
+        IslandEvents.moment.value = null
+    }
+
+    @Test
+    fun islandAlert() {
+        MediaHub.preview(null)
+        com.nortch.app.media.Notifs.alert.value = com.nortch.app.media.Alert("a", "pkg2", "Priya", "Bro, are you coming tonight? 🎉", null, System.currentTimeMillis(), "a")
+        islandShot(null)
+        com.nortch.app.media.Notifs.alert.value = null
     }
 
     @Test

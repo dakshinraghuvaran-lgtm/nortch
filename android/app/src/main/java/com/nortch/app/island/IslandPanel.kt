@@ -103,6 +103,7 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
     // The panel's body arrives a frame after the island starts opening, so the
     // opening animation starts instantly.
     var ready by remember { mutableStateOf(false) }
+    if (androidx.compose.ui.platform.LocalInspectionMode.current) ready = true
     LaunchedEffect(Unit) {
         androidx.compose.runtime.withFrameNanos { }
         ready = true

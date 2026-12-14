@@ -40,7 +40,40 @@ class IslandService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val e = event ?: return
-        if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) e.packageName?.toString()?.let { Recents.opened(it) }
+        when (e.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                val pkg = e.packageName?.toString() ?: return
+                Recents.opened(pkg)
+                // Android 13+ shows its own "copied" card when something is copied.
+                if (pkg == "com.android.systemui" && e.className?.toString()?.contains("lipboard") == true) copied()
+            }
+            // Tapping a "Copy" button (text selection bar, "Copy link"…).
+            AccessibilityEvent.TYPE_VIEW_CLICKED -> {
+                val t = (e.text.joinToString(" ") + " " + (e.contentDescription ?: "")).trim().lowercase()
+                if (copyWords.any { t == it || t.startsWith("$it ") }) copied()
+            }
+            // A "Copied to clipboard" toast.
+            AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED -> if (e.className?.toString()?.contains("Toast") == true) {
+                val t = e.text.joinToString(" ").lowercase()
+                if ("copied" in t || "clipboard" in t) copied()
+            }
+        }
+    }
+
+    private val copyWords = listOf("copy", "copy link", "copy text", "copy link address", "copied", "कॉपी", "कॉपी करें", "நகலெடு", "நகல்")
+    private var lastCopy = 0L
+
+    /** Something was copied: show it in the island and keep it in clipboard history. */
+    private fun copied() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastCopy < 1200 || !Prefs.now.island.copyMoments || !Prefs.now.island.enabled) return
+        lastCopy = now
+        IslandEvents.show(Moment.Copied(false))
+        // Android lets only the app in front read the clipboard: the island takes focus for a moment.
+        if (Prefs.now.island.clipboard) {
+            IslandEvents.grab.value = true
+            android.os.Handler(mainLooper).postDelayed({ IslandEvents.grab.value = false }, 900)
+        }
     }
 
     override fun onInterrupt() {}

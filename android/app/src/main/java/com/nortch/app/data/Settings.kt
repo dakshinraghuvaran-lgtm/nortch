@@ -53,8 +53,14 @@ data class DockSettings(
 
 data class IslandSettings(
     val enabled: Boolean = true,
-    /** The black pill around the camera stays on screen all the time, like an iPhone. */
-    val idlePill: Boolean = true,
+    /** Stay on screen when nothing is happening (off: hidden until something happens). */
+    val idlePill: Boolean = false,
+    /** "notch" (drops from the top edge, grows out of the camera) | "island" (floating pill). */
+    val style: String = "notch",
+    /** While hidden, tap or swipe down at the camera to open the island. */
+    val tapZone: Boolean = true,
+    /** Show "Copied" (and keep it in clipboard history) when you copy in any app. */
+    val copyMoments: Boolean = true,
     /** Line the island up with the phone's camera hole automatically. */
     val autoPosition: Boolean = true,
     /** Hide while an app is full screen (videos, games). Off by default: some phones report it wrongly. */
@@ -193,7 +199,7 @@ data class Settings(
         })
         put("island", JSONObject().apply {
             val i = island
-            put("enabled", i.enabled); put("pill", i.idlePill); put("width", i.width); put("height", i.height)
+            put("enabled", i.enabled); put("showIdle", i.idlePill); put("style", i.style); put("tapZone", i.tapZone); put("copy", i.copyMoments); put("width", i.width); put("height", i.height)
             put("autoPosition", i.autoPosition); put("autoHide", i.hideFullscreen); put("clipboard", i.clipboard)
             put("swipeTracks", i.swipeTracks); put("apps", JSONArray(i.apps))
             put("outline", i.outline); put("lower", i.lower); put("mode", i.mode); put("calls", i.calls); put("timers", i.timers)
@@ -297,7 +303,10 @@ data class Settings(
                     } ?: DEFAULT_WIDGETS,
                     island = IslandSettings(
                         enabled = i.optBoolean("enabled", di.enabled),
-                        idlePill = i.optBoolean("pill", di.idlePill),
+                        idlePill = i.optBoolean("showIdle", di.idlePill),
+                        style = i.optString("style", di.style),
+                        tapZone = i.optBoolean("tapZone", di.tapZone),
+                        copyMoments = i.optBoolean("copy", di.copyMoments),
                         autoPosition = i.optBoolean("autoPosition", di.autoPosition),
                         hideFullscreen = i.optBoolean("autoHide", di.hideFullscreen),
                         clipboard = i.optBoolean("clipboard", di.clipboard),

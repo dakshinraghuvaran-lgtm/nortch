@@ -205,7 +205,13 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
             } else false
         }
         // The island has focus: Android lets it read the clipboard now.
-        v.viewTreeObserver.addOnWindowFocusChangeListener { has -> if (has) Clips.capture(ctx) }
+        v.viewTreeObserver.addOnWindowFocusChangeListener { has ->
+            if (has) {
+                Clips.capture(ctx)
+                // Took focus only to read what was copied: give it straight back.
+                if (IslandEvents.grab.value) main.postDelayed({ IslandEvents.grab.value = false }, 120)
+            }
+        }
         // Full-screen apps hide the status bar: hide the island with it.
         v.setOnApplyWindowInsetsListener { view, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
