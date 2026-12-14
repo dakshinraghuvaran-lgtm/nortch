@@ -20,19 +20,31 @@ data class NotifEntry(
     val title: String,
     val text: String,
     val at: Long,
-    /** The sender's picture (a contact photo…), kept for this session only. */
-    val icon: ImageBitmap? = null,
-)
+) {
+    /** Lower-case words only, for searching (worked out once, when first searched). */
+    val find: String by lazy(LazyThreadSafetyMode.NONE) { "$title $text".lowercase().filter { it.isLetterOrDigit() || it == ' ' } }
+
+    /** Who it's from (the same person in the same app shares one picture). */
+    val sender get() = "$pkg|$title"
+}
 
 /**
  * Your last [MAX] notifications, from every app, newest first — shown in the island's
- * Alerts tab. Kept in a small file on the phone (never sent anywhere); the pictures and
- * tap actions live only while Nortch runs.
+ * Alerts tab. Kept in a small file on the phone (never sent anywhere). Pictures (contact
+ * photos) are kept for the most recent people only, and tap actions only while Nortch
+ * runs, so even 700 notifications stay light on memory.
  */
 object NotifHistory {
-    const val MAX = 100
+    const val MAX = 700
+
+    /** Tap actions kept in memory (older ones open through the app instead). */
+    private const val TAPS = 300
 
     val items = MutableStateFlow<List<NotifEntry>>(emptyList())
+
+    /** Pictures by sender, the most recent [com.nortch.app.util.Device.senderPictures] people. */
+    val pictures = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+    private val pictureOrder = LinkedHashMap<String, ImageBitmap>(64, 0.75f, true)
 
     /** What tapping an entry opens (main thread only). */
     private val taps = HashMap<Long, PendingIntent>()
@@ -66,7 +78,7 @@ object NotifHistory {
         val now = System.currentTimeMillis()
         val list = items.value
         val t = title.take(200)
-        val body = text.take(600)
+        val body = text.take(500)
         // Apps re-post a notification to update its time or count: the same words aren't new.
         val last = list.firstOrNull { it.key == key }
         if (last != null && last.title == t && last.text == body && now - last.at < 30 * 60_000L) {
@@ -83,12 +95,21 @@ object NotifHistory {
         }
         items.value = next
         tap?.let { taps[id] = it }
-        if (taps.size > MAX) {
-            val keep = next.mapTo(HashSet()) { it.id }
+        if (taps.size > TAPS + 50) {
+            val keep = HashSet<Long>(TAPS * 2)
+            for (k in 0 until minOf(TAPS, next.size)) keep += next[k].id
             taps.keys.retainAll(keep)
         }
         scheduleSave()
         return id
+    }
+
+    /** Keeps [icon] as [sender]'s picture (only the most recent people's are kept). */
+    fun setPicture(sender: String, icon: ImageBitmap) {
+        pictureOrder[sender] = icon
+        val max = com.nortch.app.util.Device.senderPictures
+        while (pictureOrder.size > max) pictureOrder.remove(pictureOrder.keys.first())
+        pictures.value = HashMap(pictureOrder)
     }
 
     /** Screenshots/tests only. */
@@ -96,13 +117,17 @@ object NotifHistory {
         items.value = list
     }
 
-    fun setIcon(id: Long, icon: ImageBitmap) {
-        items.value = items.value.map { if (it.id == id) it.copy(icon = icon) else it }
-    }
-
     fun remove(id: Long) {
         items.value = items.value.filter { it.id != id }
         taps.remove(id)
+        scheduleSave()
+    }
+
+    /** Removes everything from one app. */
+    fun removeApp(pkg: String) {
+        val gone = items.value.filter { it.pkg == pkg }.mapTo(HashSet()) { it.id }
+        items.value = items.value.filter { it.pkg != pkg }
+        taps.keys.removeAll(gone)
         scheduleSave()
     }
 
@@ -130,7 +155,7 @@ object NotifHistory {
 
     private fun scheduleSave() {
         main.removeCallbacks(saver)
-        main.postDelayed(saver, 1500)
+        main.postDelayed(saver, 3000)
     }
 
     private fun save() {

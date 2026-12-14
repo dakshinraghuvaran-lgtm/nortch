@@ -19,6 +19,7 @@ class NortchApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+        com.nortch.app.util.Device.init(this)
         Prefs.init(this)
         Apps.init(this)
         Lyrics.init(this)

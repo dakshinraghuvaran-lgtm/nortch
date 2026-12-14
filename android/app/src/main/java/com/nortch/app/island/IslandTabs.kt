@@ -138,7 +138,7 @@ internal fun SearchTab() {
     }
     val sets = remember(nq) { matchSettings(nq, 3) }
     val notes = remember(nq, history) {
-        if (nq.length < 2) emptyList() else history.filter { norm(it.title).contains(nq) || norm(it.text).contains(nq) }.take(4)
+        if (nq.length < 2) emptyList() else history.asSequence().filter { it.find.contains(nq) }.take(5).toList()
     }
     val clipHits = remember(nq, clips) {
         if (nq.length < 2) emptyList() else clips.filter { norm(it.text).contains(nq) }.take(3)
@@ -265,23 +265,64 @@ private fun ResultRow(icon: ImageVector, title: String, sub: String, onClick: ()
 
 /* ---------------- notifications ---------------- */
 
-/** Your last 100 notifications, newest first: tap to open, × to remove. */
+/**
+ * Your last 700 notifications, newest first, under Today / Yesterday / dates: tap to
+ * open, × to remove, and the app icons on top show just one app's.
+ */
 @Composable
 internal fun AlertsTab() {
     val ctx = LocalContext.current
     val s by Prefs.settings.collectAsState()
     val list by NotifHistory.items.collectAsState()
+    val pics by NotifHistory.pictures.collectAsState()
     val all by Apps.list.collectAsState()
     val byPkg = remember(all) { all.associateBy { it.pkg } }
+    var only by remember { mutableStateOf<String?>(null) }
+    // The apps with the most notifications, for the filter row.
+    val top = remember(list) { list.groupingBy { it.pkg }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key } }
+    if (only != null && only !in top) only = null
+    val shown = remember(list, only) { if (only == null) list else list.filter { it.pkg == only } }
+    // Rows with a day heading wherever the day changes.
+    val rows = remember(shown) { withDays(shown) }
     when {
         !s.island.history -> Empty("Notification history is off.\nTurn it on in Nortch → Dynamic Island.")
         list.isEmpty() -> Empty(if (Notifs.service == null) "Give Nortch notification access (in the app)\nto keep your notifications here." else "Your notifications will be kept here —\nthe last ${NotifHistory.MAX}, from every app.")
         else -> Column(Modifier.fillMaxSize()) {
+            if (top.size > 1) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+                    item {
+                        Box(
+                            Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (only == null) Color.White else Chip).clickable { only = null }.padding(horizontal = 11.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("All", color = if (only == null) Color.Black else Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                    items(top.size, key = { top[it] }) { k ->
+                        val pkg = top[k]
+                        val app = byPkg[pkg]
+                        val on = only == pkg
+                        Box(
+                            Modifier.size(30.dp).clip(CircleShape).background(if (on) Color.White else Chip).clickable { only = if (on) null else pkg },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (app != null) AppIconImage(app, 22.dp, "circle") else Text(pkg.substringAfterLast('.').take(1).uppercase(), color = if (on) Color.Black else Color.White, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(list.size, key = { list[it].id }) { k -> NotifRow(list[k], byPkg[list[k].pkg], s.iconShape) { e -> IslandEvents.close(); NotifHistory.open(ctx, e) } }
+                items(rows.size, key = { k -> rows[k].let { if (it is NotifEntry) it.id else "d" + (it as DayHead).first } }, contentType = { k -> if (rows[k] is NotifEntry) 1 else 0 }) { k ->
+                    when (val r = rows[k]) {
+                        is NotifEntry -> NotifRow(r, byPkg[r.pkg], pics[r.sender], s.iconShape) { e -> IslandEvents.close(); NotifHistory.open(ctx, e) }
+                        is DayHead -> Text(r.label, color = Dim, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp, top = if (k == 0) 0.dp else 6.dp))
+                    }
+                }
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${list.size} of the last ${NotifHistory.MAX} · tap to open", color = Dim, fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val who = only?.let { byPkg[it]?.label ?: it.substringAfterLast('.') }
+                Text(
+                    if (who != null) "${shown.size} from $who" else "${list.size} of the last ${NotifHistory.MAX} · tap to open",
+                    color = Dim, fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
                 // Two taps to clear, so a stray touch can't wipe them all.
                 var sure by remember { mutableStateOf(false) }
                 LaunchedEffect(sure) {
@@ -290,32 +331,78 @@ internal fun AlertsTab() {
                         sure = false
                     }
                 }
+                LaunchedEffect(only) { sure = false }
                 Text(
-                    if (sure) "Tap again to clear all" else "Clear", color = Color(0xFFFF453A), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { if (sure) NotifHistory.clear() else sure = true }.padding(4.dp),
+                    when {
+                        !sure -> if (who != null) "Clear $who" else "Clear"
+                        who != null -> "Tap again to clear $who"
+                        else -> "Tap again to clear all"
+                    },
+                    color = Color(0xFFFF453A), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                        if (!sure) sure = true
+                        else {
+                            val pkg = only
+                            if (pkg != null) {
+                                NotifHistory.removeApp(pkg)
+                                only = null
+                            } else NotifHistory.clear()
+                            sure = false
+                        }
+                    }.padding(4.dp),
                 )
             }
         }
     }
 }
 
+/** A day's heading in the list ([first]: the id of its first notification, so it's unique). */
+internal class DayHead(val label: String, val first: Long)
+
+/** The list with "Today", "Yesterday" or a date before each day's first notification. */
+internal fun withDays(list: List<NotifEntry>, now: Long = System.currentTimeMillis()): List<Any> {
+    val out = ArrayList<Any>(list.size + 16)
+    val cal = java.util.Calendar.getInstance()
+    fun dayOf(t: Long): Int {
+        cal.timeInMillis = t
+        return cal.get(java.util.Calendar.YEAR) * 1000 + cal.get(java.util.Calendar.DAY_OF_YEAR)
+    }
+    val today = dayOf(now)
+    val yesterday = dayOf(now - 86_400_000L)
+    val fmt = java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.getDefault())
+    var last = Int.MIN_VALUE
+    for (e in list) {
+        val d = dayOf(e.at)
+        if (d != last) {
+            val label = when (d) {
+                today -> "Today"
+                yesterday -> "Yesterday"
+                else -> fmt.format(java.util.Date(e.at))
+            }
+            out += DayHead(label, e.id)
+            last = d
+        }
+        out += e
+    }
+    return out
+}
+
 @Composable
-private fun NotifRow(e: NotifEntry, app: AppInfo?, shape: String, onOpen: (NotifEntry) -> Unit) {
+private fun NotifRow(e: NotifEntry, app: AppInfo?, picture: androidx.compose.ui.graphics.ImageBitmap?, shape: String, onOpen: (NotifEntry) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).clickable { onOpen(e) }.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(36.dp)) {
-            val icon = e.icon
             when {
-                icon != null -> Image(icon, null, Modifier.size(36.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                picture != null -> Image(picture, null, Modifier.size(36.dp).clip(CircleShape), contentScale = ContentScale.Crop)
                 app != null -> AppIconImage(app, 36.dp, shape)
                 else -> Box(Modifier.size(36.dp).clip(CircleShape).background(Chip), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Notifications, null, tint = Color.White, modifier = Modifier.size(18.dp))
                 }
             }
             // The app's own icon in the corner when the picture is someone's photo.
-            if (icon != null && app != null) Box(Modifier.align(Alignment.BottomEnd).size(15.dp).clip(CircleShape).background(Color.Black).padding(1.dp)) {
+            if (picture != null && app != null) Box(Modifier.align(Alignment.BottomEnd).size(15.dp).clip(CircleShape).background(Color.Black).padding(1.dp)) {
                 AppIconImage(app, 13.dp, "circle")
             }
         }

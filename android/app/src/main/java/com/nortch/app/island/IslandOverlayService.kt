@@ -46,7 +46,10 @@ class IslandOverlayService : Service() {
             return START_NOT_STICKY
         }
         if (host == null) {
-            host = IslandHost(this, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY).also { it.start() }
+            // Android 8+ draws over apps with the overlay window type; Android 7 with the older one.
+            @Suppress("DEPRECATION")
+            val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
+            host = IslandHost(this, type).also { it.start() }
             running = true
             pollRecents()
         }

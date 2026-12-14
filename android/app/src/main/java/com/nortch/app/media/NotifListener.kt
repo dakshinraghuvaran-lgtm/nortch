@@ -170,13 +170,18 @@ class NotifListener : NotificationListenerService() {
                 Notifs.alert.value = a
             }
         }
-        if (a == null && kept == null) return
-        // The picture (a contact photo…) is decoded off the main thread, then filled in.
+        // The picture (a contact photo…) is decoded off the main thread, then filled in —
+        // once per person for the history (a busy group doesn't decode it every message).
+        val sender = "${sbn.packageName}|${t.take(200)}"
+        val known = NotifHistory.pictures.value[sender]
+        if (a != null && known != null) Notifs.alert.value = a.copy(icon = known)
+        val needPicture = kept != null && known == null
+        if (!needPicture && (a == null || known != null)) return
         bg.execute {
             val icon = iconOf(n) ?: return@execute
             main.post {
-                if (a != null && Notifs.alert.value?.id == a.id) Notifs.alert.value = Notifs.alert.value?.copy(icon = icon)
-                if (kept != null) NotifHistory.setIcon(kept, icon)
+                if (a != null && Notifs.alert.value?.id == a.id && Notifs.alert.value?.icon == null) Notifs.alert.value = Notifs.alert.value?.copy(icon = icon)
+                if (kept != null) NotifHistory.setPicture(sender, icon)
             }
         }
     }

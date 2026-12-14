@@ -231,6 +231,13 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                     if (Build.MANUFACTURER.lowercase() in listOf("xiaomi", "redmi", "poco")) PermRow(Icons.Rounded.Layers, "Xiaomi: pop-up windows", false, "Other permissions → \"Display pop-up windows while running in the background\" → Allow") { openXiaomiPermissions(ctx) }
                     PermRow(Icons.Rounded.Notifications, "Notification access", Perms.notificationAccess(ctx), "Music & lyrics from any app, messages, downloads") { Perms.openNotificationAccess(ctx) }
                     PermRow(Icons.Rounded.BatteryChargingFull, "Keep running in the background", Perms.batteryFree(ctx), "So the phone doesn't close the island to save battery") { Perms.openBattery(ctx) }
+                    // Phone makers that close background apps by themselves: their own switch.
+                    if (com.nortch.app.util.Oem.hasAutostart) RowItem(
+                        "${com.nortch.app.util.Oem.name}: allow auto-start",
+                        "Turn Nortch on there, so ${com.nortch.app.util.Oem.name} never stops the island",
+                        Icons.Rounded.BatteryChargingFull,
+                        onClick = { com.nortch.app.util.Oem.openAutostart(ctx) },
+                    )
                     PermRow(Icons.Rounded.History, "Recent apps", Perms.usage(ctx) || Perms.accessibility(ctx), "Usage access: which apps you opened, for the Apps tab") { Perms.openUsage(ctx) }
                     PermRow(Icons.Rounded.LibraryMusic, "Music & screenshots", Perms.audioFiles(ctx) && Perms.images(ctx), "Your songs, and screenshot previews") {
                         askMedia.launch(if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.POST_NOTIFICATIONS) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE))
@@ -279,7 +286,7 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                     ToggleRow("Screenshot preview", i.screenshots) { v -> island { it.copy(screenshots = v) } }
                     ToggleRow("Messages & notifications", i.notifications) { v -> island { it.copy(notifications = v) } }
                     val kept by com.nortch.app.media.NotifHistory.items.collectAsState()
-                    ToggleRow("Notification history", i.history, "Your last 100 notifications in the island's Alerts tab · kept only on this phone") { v -> island { it.copy(history = v) } }
+                    ToggleRow("Notification history", i.history, "Your last ${com.nortch.app.media.NotifHistory.MAX} notifications in the island's Alerts tab · kept only on this phone") { v -> island { it.copy(history = v) } }
                     if (kept.isNotEmpty()) RowItem("Clear notification history", "${kept.size} kept", onClick = { com.nortch.app.media.NotifHistory.clear() })
                     ToggleRow("Downloads & progress", i.downloads) { v -> island { it.copy(downloads = v) } }
                     ToggleRow("Glow to the beat", i.beatGlow, "Needs the microphone permission") { v -> island { it.copy(beatGlow = v) } }
@@ -525,7 +532,7 @@ private fun IslandHero(tick: Int) {
         }
         if (enabled && showing) {
             Spacer(Modifier.height(12.dp))
-            Text("Swipe down a little at the camera (or tap the island) to open Music · Search · Alerts · Shelf · Clips · Apps. Swipe up to close; swipe sideways on the music for the next song. Hold a message to see your last 100 notifications.", color = Ui.InkDim, fontSize = 12.5.sp)
+            Text("Swipe down a little at the camera (or tap the island) to open Music · Search · Alerts · Shelf · Clips · Apps. Swipe up to close; swipe sideways on the music for the next song. Hold a message to see your last ${com.nortch.app.media.NotifHistory.MAX} notifications.", color = Ui.InkDim, fontSize = 12.5.sp)
             Spacer(Modifier.height(10.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { Chip("Show me", false) { IslandEvents.show(Moment.Hello()) } }

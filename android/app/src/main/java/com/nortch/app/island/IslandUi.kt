@@ -373,7 +373,8 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         View.ALERT -> panelW to (top + 66.dp)
         View.SHOT -> 290.dp.coerceAtMost(screenW - 24.dp) to (top + 150.dp)
         View.OPEN -> panelW to (top - 12.dp) + when (t) {
-            "clips", "alerts", "search" -> 330.dp
+            "alerts" -> 372.dp
+            "clips", "search" -> 330.dp
             "apps" -> 252.dp
             "shelf" -> 214.dp
             else -> 212.dp
@@ -515,6 +516,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         onDispose { if (glowOn) Beat.release() }
     }
     val level = Beat.level.collectAsState()
+    val lowEnd = com.nortch.app.util.Device.low
     val tint = np?.color?.let { Color(it) } ?: Color.White
     val view0 = androidx.compose.ui.platform.LocalView.current
 
@@ -588,7 +590,8 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                     scaleY = sq
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                     translationX = side.value
-                    val l = if (glowOn && !notch) level.value else 0f
+                    // The coloured shadow glow (floating style); lighter phones get a drawn edge instead.
+                    val l = if (glowOn && !notch && !lowEnd) level.value else 0f
                     shadowElevation = if (l > 0.05f) (6f + 26f * l) * density.density else 0f
                     ambientShadowColor = tint
                     spotShadowColor = tint
@@ -600,11 +603,13 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                         val l = if (glowOn) level.value else 0f
                         if (l > 0.05f) drawPath(path, tint.copy(alpha = 0.25f + 0.6f * l), style = Stroke((1.5f + 2.5f * l).dp.toPx()))
                         else if (i.outline) drawPath(path, Color.White.copy(alpha = 0.2f), style = Stroke(1.1.dp.toPx()))
-                    } else Modifier.background(Color.Black).then(if (i.outline) Modifier.drawWithContent {
+                    } else Modifier.background(Color.Black).drawWithContent {
                         drawContent()
-                        val r = ar.value
-                        drawRoundRect(Color.White.copy(alpha = 0.22f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(r), style = Stroke(1.2.dp.toPx()))
-                    } else Modifier)
+                        val r = androidx.compose.ui.geometry.CornerRadius(ar.value)
+                        val l = if (glowOn && lowEnd) level.value else 0f
+                        if (l > 0.05f) drawRoundRect(tint.copy(alpha = 0.25f + 0.6f * l), cornerRadius = r, style = Stroke((1.5f + 2.5f * l).dp.toPx()))
+                        else if (i.outline) drawRoundRect(Color.White.copy(alpha = 0.22f), cornerRadius = r, style = Stroke(1.2.dp.toPx()))
+                    }
                 ),
             contentAlignment = Alignment.TopCenter,
         ) {

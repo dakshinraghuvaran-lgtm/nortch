@@ -161,6 +161,26 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         }
     }
 
+    /** The camera's cutout from a window's insets (Android 9), in screen pixels — if it looks like a top camera. */
+    private fun cameraFromInsets(view: View, insets: android.view.WindowInsets): Camera? {
+        if (Build.VERSION.SDK_INT < 28) return null
+        return try {
+            val r = insets.displayCutout?.boundingRects?.firstOrNull() ?: return null
+            val loc = IntArray(2)
+            view.getLocationOnScreen(loc)
+            val sr = android.graphics.Rect(r)
+            sr.offset(loc[0], loc[1])
+            val dm = ctx.resources.displayMetrics
+            val w = dm.widthPixels
+            val min = (8 * dm.density).toInt()
+            val okSize = sr.width() in min..(w / 2) && sr.height() in min..(90 * dm.density).toInt()
+            if (sr.top > 4 || !okSize || sr.centerX() !in 0..w) null
+            else Camera(sr.centerX(), sr.centerY(), sr.width().coerceAtMost(w / 3), sr.height(), w)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     /* ---------------- windows ---------------- */
 
     private fun overlayParams(w: Int, h: Int, touchable: Boolean): WindowManager.LayoutParams {
@@ -191,7 +211,12 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         val content = compose {
             val s by Prefs.settings.collectAsState()
             val hide = (landscape && s.island.hideLandscape) || (fullscreen && s.island.hideFullscreen)
-            IslandUi(hide, camera, statusBar) { spec -> resizeIsland(spec) }
+            // Phones set to very big (or tiny) text: keep the island's words in a size that
+            // fits its shape, so nothing spills out or gets cut off.
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale.coerceIn(0.85f, 1.15f))) {
+                IslandUi(hide, camera, statusBar) { spec -> resizeIsland(spec) }
+            }
         }
         // The island's window: notes where the finger is on the screen (for the pull), closes
         // the open island when you touch anywhere else, and Back closes it too.
@@ -230,6 +255,8 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         }
         // Full-screen apps hide the status bar: hide the island with it.
         v.setOnApplyWindowInsetsListener { view, insets ->
+            // Android 9 can't be asked for the camera directly: read it off the window.
+            if (Build.VERSION.SDK_INT == 28 && camera == null) cameraFromInsets(view, insets)?.let { camera = it }
             if (Build.VERSION.SDK_INT >= 30) {
                 val visible = insets.isVisible(android.view.WindowInsets.Type.statusBars())
                 if (visible) insetsWork = true
