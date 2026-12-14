@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,6 +71,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -289,7 +291,8 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         }
     }
 
-    val mediaOn = np != null && np!!.title.isNotBlank() && (np!!.playing || showPaused)
+    val dismissed by IslandEvents.dismissed.collectAsState()
+    val mediaOn = np != null && np!!.title.isNotBlank() && (np!!.playing || showPaused) && np!!.key != dismissed
     val tabNow = if (tab == "music" && np == null) "apps" else tab
     val view = when {
         !i.enabled || hidden -> View.NONE
@@ -322,18 +325,25 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val sbDp = with(density) { statusBar.toDp() }
     val camW = camera?.let { with(density) { it.width.toDp() } } ?: if (notch) 26.dp else 0.dp
     val camH = camera?.let { with(density) { it.height.toDp() } } ?: if (notch) sbDp * 0.8f else 0.dp
-    val ear = if (notch) 9.dp else 0.dp
     val w0 = if (notch) maxOf(camW + 34.dp, 72.dp) else maxOf(i.width.dp, camW + 56.dp)
     val h0 = if (notch) maxOf(sbDp, camH + 6.dp, 24.dp) else maxOf(i.height.dp, camH + 10.dp)
     val panelW = (screenW - 16.dp).coerceAtMost(440.dp)
     // Tall views keep their content below the camera row.
     val top = if (notch) camH + 6.dp else h0 - 2.dp
     val statusRoom = (screenW - 150.dp).coerceAtLeast(w0)
-    val (tw0, th) = when (view) {
+    val timerOn = timer != null && i.timers
+    // The tab a pull-down opens.
+    val pullTab = if (np != null) "music" else tabNow
+
+    /** The notch's side curves into the top edge: gentle on small views, fuller on big ones. */
+    fun earOf(h: Dp) = if (!notch) 0.dp else if (h <= 60.dp) 9.dp else 15.dp
+
+    /** Each view's content size (the notch's curves are added around it). */
+    fun contentSize(v: View, t: String = tabNow): Pair<Dp, Dp> = when (v) {
         View.NONE -> 0.dp to 0.dp
         View.IDLE -> w0 to h0
         View.MEDIA -> {
-            val extra = if (timer != null && i.timers) 40.dp else 0.dp
+            val extra = if (timerOn) 40.dp else 0.dp
             if (lyricOn) (w0 + 150.dp + extra).coerceAtMost(statusRoom + 60.dp) to (h0 + 26.dp) else (w0 + 86.dp + extra).coerceAtMost(screenW - 16.dp) to h0
         }
         View.DOWNLOAD -> (w0 + 76.dp) to h0
@@ -344,23 +354,32 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         View.DONE -> (w0 + 170.dp).coerceAtMost(screenW - 24.dp) to (top + 40.dp)
         View.ALERT -> panelW to (top + 66.dp)
         View.SHOT -> 290.dp.coerceAtMost(screenW - 24.dp) to (top + 150.dp)
-        View.OPEN -> panelW to (top - 12.dp) + when (tabNow) {
+        View.OPEN -> panelW to (top - 12.dp) + when (t) {
             "clips" -> 330.dp
             "apps" -> 252.dp
             "shelf" -> 214.dp
             else -> 212.dp
         }
     }
-    // The notch's "ears" (curves into the top edge) sit outside the content.
-    val tw = if (tw0 > 0.dp && notch) (tw0 + ear * 2).coerceAtMost(screenW) else tw0
-    // Where it appears from and shrinks back into: a dot at the camera.
-    val dotW = if (notch) camW.coerceAtLeast(18.dp) + ear * 2 else camW.coerceAtLeast(14.dp) * 0.9f
-    val dotH = if (notch) camH.coerceAtLeast(14.dp) else dotW - ear * 2
-    val radius = when {
-        notch -> if (th <= 60.dp) minOf(th * 0.45f, 16.dp) else 26.dp
-        th <= 60.dp -> th / 2
+
+    fun fullSize(v: View, t: String = tabNow): Pair<Dp, Dp> {
+        val (w, h) = contentSize(v, t)
+        return if (w > 0.dp && notch) (w + earOf(h) * 2).coerceAtMost(screenW) to h else w to h
+    }
+
+    fun radiusOf(h: Dp) = when {
+        notch -> if (h <= 60.dp) minOf(h * 0.45f, 16.dp) else 28.dp
+        h <= 60.dp -> h / 2
         else -> 42.dp
     }
+
+    val (tw, th) = fullSize(view)
+    val radius = radiusOf(th)
+    val earT = earOf(th)
+    // Where it appears from and shrinks back into: a dot at the camera.
+    val dotW = if (notch) camW.coerceAtLeast(18.dp) + 12.dp else camW.coerceAtLeast(14.dp) * 0.9f
+    val dotH = if (notch) camH.coerceAtLeast(14.dp) else dotW
+    val dotEar = if (notch) 6.dp else 0.dp
 
     // The morph: animated in px, read only in layout and draw. (Previews/screenshots
     // start at the final size.)
@@ -368,16 +387,20 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val aw = remember { Animatable(if (inspect) with(density) { tw.toPx() } else 0f) }
     val ah = remember { Animatable(if (inspect) with(density) { th.toPx() } else 0f) }
     val ar = remember { Animatable(if (inspect) with(density) { radius.toPx() } else 0f) }
+    val ae = remember { Animatable(if (inspect) with(density) { earT.toPx() } else 0f) }
     val vis = remember { Animatable(if (inspect) 1f else 0f) }
     val glow = with(density) { 14.dp.toPx() }
+    val stretchRoom = with(density) { 48.dp.toPx() }
     val win = remember { floatArrayOf(0f, 0f) }
-    // The size the island is heading to (px): content is laid out at this size once.
-    val target = remember { floatArrayOf(with(density) { tw.toPx() }, with(density) { th.toPx() }) }
-    // Touch feel: a little squish when pressed, a stretch when pulled, a nudge sideways.
+    // Touch feel: a little squish when pressed, a nudge sideways.
     val press = remember { Animatable(0f) }
     val pull = remember { Animatable(0f) }
     val side = remember { Animatable(0f) }
     val feelScope = androidx.compose.runtime.rememberCoroutineScope()
+    // Pulling the island open with a finger: the finger drives the size.
+    var pulling by remember { mutableStateOf(false) }
+    // A finger is down on the hidden island: the window is made ready before it moves.
+    var armed by remember { mutableStateOf(false) }
     val camX = camera?.let { it.centerX - it.screenWidth / 2 }
     val x = if (i.autoPosition && camX != null) camX else with(density) { i.offsetX.dp.roundToPx() }
     val y = when {
@@ -387,20 +410,32 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         else -> with(density) { i.offsetY.dp.roundToPx() }
     }
     val grab by IslandEvents.grab.collectAsState()
-    // Hidden: an invisible spot at the camera still opens the island (tap / swipe down).
+    // Hidden: an invisible spot at the camera still opens the island (tap / pull down).
     val zone = view == View.NONE && i.enabled && !hidden && i.tapZone
     val touchable = view != View.NONE || zone
     val focusable = (view == View.OPEN && tabNow == "clips") || grab
-    LaunchedEffect(tw, th, radius, x, y, touchable, focusable) {
-        val (twp, thp, rp) = with(density) { Triple(tw.toPx(), th.toPx(), radius.toPx()) }
-        val (dw, dh) = with(density) { dotW.toPx() to dotH.toPx() }
-        val dr = if (notch) dh * 0.5f else dh / 2
-        target[0] = maxOf(twp, if (twp > 0f) 0f else 0f)
-        target[1] = thp
+    val openPx = with(density) { fullSize(View.OPEN, pullTab).let { (w, h) -> floatArrayOf(w.toPx(), h.toPx(), radiusOf(h).toPx(), earOf(h).toPx()) } }
+    val dotPx = with(density) { floatArrayOf(dotW.toPx(), dotH.toPx(), if (notch) dotH.toPx() * 0.5f else dotH.toPx() / 2, dotEar.toPx()) }
+
+    LaunchedEffect(tw, th, radius, earT, x, y, touchable, focusable, pulling, armed) {
+        val (twp, thp) = with(density) { tw.toPx() to th.toPx() }
+        val (rp, ep) = with(density) { radius.toPx() to earT.toPx() }
+        // A finger is on it: keep the window big enough for the whole pull, nothing else.
+        if (pulling || (armed && twp == 0f)) {
+            win[0] = maxOf(win[0], openPx[0] + glow * 2, aw.value + glow * 2)
+            win[1] = maxOf(win[1], openPx[1] + glow + stretchRoom, ah.value + glow)
+            onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, true, false, fast = true))
+            // Safety: a touch that never finished must not leave an invisible window behind.
+            if (armed && !pulling) {
+                delay(2500)
+                armed = false
+            }
+            return@LaunchedEffect
+        }
         val hiding = twp == 0f
         // Appearing from nothing: start as a dot at the camera.
         if (!hiding && aw.value == 0f && !inspect) {
-            aw.snapTo(dw); ah.snapTo(dh); ar.snapTo(dr); vis.snapTo(0f)
+            aw.snapTo(dotPx[0]); ah.snapTo(dotPx[1]); ar.snapTo(dotPx[2]); ae.snapTo(dotPx[3]); vis.snapTo(0f)
         }
         // Grow the window first (so nothing is cut off), then animate, then fit it.
         val gw = maxOf(twp, aw.value) + glow * 2
@@ -420,23 +455,26 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
             // Back into the camera: shrink to the dot, then fade away.
             if (aw.value > 0f) {
                 coroutineScope {
-                    launch { aw.animateTo(dw, Morph) }
-                    launch { ah.animateTo(dh, Morph) }
-                    launch { ar.animateTo(dr, Morph) }
+                    launch { aw.animateTo(dotPx[0], Morph) }
+                    launch { ah.animateTo(dotPx[1], Morph) }
+                    launch { ar.animateTo(dotPx[2], Morph) }
+                    launch { ae.animateTo(dotPx[3], Morph) }
+                    launch { side.animateTo(0f, Morph) }
                 }
-                vis.animateTo(0f, tween(130))
+                vis.animateTo(0f, tween(120))
             }
-            aw.snapTo(0f); ah.snapTo(0f)
+            aw.snapTo(0f); ah.snapTo(0f); vis.snapTo(0f)
         } else coroutineScope {
             launch { vis.animateTo(1f, tween(110)) }
             launch { aw.animateTo(twp, Morph) }
             launch { ah.animateTo(thp, Morph) }
             launch { ar.animateTo(rp, Morph) }
+            launch { ae.animateTo(ep, Morph) }
         }
         if (hiding) {
-            // Fully hidden: a small invisible window at the camera (tap to open), or none.
-            val zw = if (zone) (dw + with(density) { 36.dp.toPx() }) else 1f
-            val zh = if (zone) maxOf(dh, with(density) { 26.dp.toPx() }) else 1f
+            // Fully hidden: a small invisible window at the camera (touch to open), or none.
+            val zw = if (zone) (dotPx[0] + with(density) { 40.dp.toPx() }) else 1f
+            val zh = if (zone) maxOf(dotPx[1], with(density) { 28.dp.toPx() }) else 1f
             win[0] = zw; win[1] = zh
             onWindow(WindowSpec(zw.toInt(), zh.toInt(), x, y, zone, false, fast = false))
         } else {
@@ -446,7 +484,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         }
     }
 
-    // Beat glow (drawn in the layer, no recomposition).
+    // Beat glow (drawn, no recomposition).
     val glowOn = i.beatGlow && np?.playing == true && (view == View.MEDIA || view == View.OPEN)
     DisposableEffect(glowOn) {
         if (glowOn) Beat.acquire(ctx)
@@ -454,9 +492,52 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     }
     val level = Beat.level.collectAsState()
     val tint = np?.color?.let { Color(it) } ?: Color.White
+    val view0 = androidx.compose.ui.platform.LocalView.current
+
+    // What a finger does, wired to the island's state (one handler, never restarted mid-touch).
+    val ctl = remember { PullCtl() }
+    ctl.view = view
+    ctl.open = open
+    ctl.swipeTracks = i.swipeTracks
+    ctl.onArm = { on -> armed = on }
+    ctl.onPullStart = {
+        val sw = if (aw.value > 0f) aw.value else dotPx[0]
+        val sh = if (aw.value > 0f) ah.value else dotPx[1]
+        val sr = if (aw.value > 0f) ar.value else dotPx[2]
+        val se = if (aw.value > 0f) ae.value else dotPx[3]
+        ctl.start = floatArrayOf(sw, sh, sr, se)
+        ctl.passed = false
+        pulling = true
+        armed = false
+        IslandEvents.open(pullTab)
+        feelScope.launch { vis.snapTo(1f); aw.snapTo(sw); ah.snapTo(sh); ar.snapTo(sr); ae.snapTo(se) }
+    }
+    ctl.onPull = { dy ->
+        val range = with(density) { 150.dp.toPx() }
+        val f = (dy / range).coerceIn(0f, 1f)
+        val e = 1f - (1f - f) * (1f - f)
+        val extra = (dy - range).coerceAtLeast(0f) * 0.12f
+        val st = ctl.start
+        if (!ctl.passed && f > 0.3f) {
+            ctl.passed = true
+            Haptics.tick(view0)
+        }
+        feelScope.launch {
+            aw.snapTo(mix(st[0], openPx[0], e))
+            ah.snapTo(mix(st[1], openPx[1], e) + extra.coerceAtMost(stretchRoom))
+            ar.snapTo(mix(st[2], openPx[2], e))
+            ae.snapTo(mix(st[3], openPx[3], e))
+        }
+    }
+    ctl.onPullEnd = { dy, velocity ->
+        val range = with(density) { 150.dp.toPx() }
+        val opened = dy > range * 0.3f || velocity > with(density) { 900.dp.toPx() }
+        if (!opened) IslandEvents.close(dismiss = false)
+        pulling = false
+    }
 
     Box(
-        Modifier.fillMaxSize().then(if (view == View.NONE && zone) Modifier.islandGestures(view, open, press, pull, side, feelScope, with(density) { 12.dp.toPx() }) else Modifier),
+        Modifier.fillMaxSize().islandGestures(ctl, press, side, feelScope, with(density) { 12.dp.toPx() }),
         contentAlignment = Alignment.TopCenter,
     ) {
         Box(
@@ -464,12 +545,8 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                 .layout { m, _ ->
                     val wpx = aw.value.toInt().coerceAtLeast(0)
                     val hpx = (ah.value + pull.value).toInt().coerceAtLeast(0)
-                    // Content is laid out at the size it's heading to (once), and revealed
-                    // as the island grows — not re-laid-out every frame.
-                    val cw = maxOf(wpx, target[0].toInt())
-                    val ch = maxOf(hpx, target[1].toInt())
-                    val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(cw, ch))
-                    layout(wpx, hpx) { p.place((wpx - cw) / 2, 0) }
+                    val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(wpx, hpx))
+                    layout(wpx, hpx) { p.place(0, 0) }
                 }
                 .graphicsLayer {
                     alpha = vis.value
@@ -482,14 +559,14 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                     scaleY = sq
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                     translationX = side.value
-                    val l = if (glowOn) level.value else 0f
+                    val l = if (glowOn && !notch) level.value else 0f
                     shadowElevation = if (l > 0.05f) (6f + 26f * l) * density.density else 0f
                     ambientShadowColor = tint
                     spotShadowColor = tint
                 }
                 .then(
                     if (notch) Modifier.drawBehind {
-                        val path = notchPath(size.width, size.height, ar.value, ear.toPx())
+                        val path = notchPath(size.width, size.height, ar.value, ae.value)
                         drawPath(path, Color.Black)
                         val l = if (glowOn) level.value else 0f
                         if (l > 0.05f) drawPath(path, tint.copy(alpha = 0.25f + 0.6f * l), style = Stroke((1.5f + 2.5f * l).dp.toPx()))
@@ -499,42 +576,48 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                         val r = ar.value
                         drawRoundRect(Color.White.copy(alpha = 0.22f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(r), style = Stroke(1.2.dp.toPx()))
                     } else Modifier)
-                )
-                .islandGestures(view, open, press, pull, side, feelScope, with(density) { 12.dp.toPx() }),
-            contentAlignment = Alignment.Center,
+                ),
+            contentAlignment = Alignment.TopCenter,
         ) {
           androidx.compose.runtime.CompositionLocalProvider(LocalCamGap provides if (camera != null || notch) camW + 10.dp else 0.dp) {
           Box(
-              if (notch) Modifier.fillMaxSize().padding(horizontal = ear).graphicsLayer {
-                  shape = RoundedCornerShape(topStart = 0f, topEnd = 0f, bottomEnd = ar.value, bottomStart = ar.value)
+              if (notch) Modifier.fillMaxSize().graphicsLayer {
+                  // Content stays inside the notch's walls (the curves are only drawn).
+                  shape = InnerNotch(ae.value, ar.value)
                   clip = true
               } else Modifier.fillMaxSize(),
-              contentAlignment = Alignment.Center,
+              contentAlignment = Alignment.TopCenter,
           ) {
             AnimatedContent(
                 view,
+                modifier = Modifier.fillMaxSize(),
                 transitionSpec = {
-                    (fadeIn(tween(240, delayMillis = 70)) + scaleIn(initialScale = 0.9f, animationSpec = tween(320, delayMillis = 40))) togetherWith fadeOut(tween(90))
+                    (fadeIn(tween(220, delayMillis = 60)) + scaleIn(initialScale = 0.94f, animationSpec = tween(300, delayMillis = 30), transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f))) togetherWith fadeOut(tween(80)) using null
                 },
-                contentAlignment = Alignment.Center,
+                contentAlignment = Alignment.TopCenter,
                 label = "island",
             ) { v ->
-                when (v) {
-                    View.MEDIA -> np?.let { MediaCompact(it, lyric, track, h0) }
-                    View.OPEN -> IslandPanel(np, tabNow, top, track, lyric)
-                    View.HUD -> (moment as? Moment.Hud)?.let { HudView(it) }
-                    View.CHARGING -> (moment as? Moment.Charging)?.let { ChargingView(it.level) }
-                    View.SHOT -> (moment as? Moment.Shot)?.let { Box(Modifier.padding(top = top - 8.dp)) { ShotView(it) } }
-                    View.SAVED -> (moment as? Moment.Saved)?.let { SmallMoment(Icons.Rounded.Inventory2, if (it.count > 0) "Saved" else "Not saved", if (it.count > 0) "Shelf" else "") }
-                    View.COPIED -> (moment as? Moment.Copied)?.let { m -> CopiedView(m) }
-                    View.ALERT -> alert?.let { Box(Modifier.padding(top = top - 6.dp)) { AlertView(it) } }
-                    View.HELLO -> SmallMoment(Icons.Rounded.CheckCircle, "Nortch", "is on", Color(0xFF30D158))
-                    View.CALL_IN -> call?.let { Box(Modifier.padding(top = top - 6.dp)) { IncomingCall(it) } }
-                    View.CALL -> call?.let { OngoingCall(it) }
-                    View.TIMER -> timer?.let { TimerCompact(it) }
-                    View.DOWNLOAD -> progress?.let { DownloadCompact(it) }
-                    View.DONE -> progress?.let { Box(Modifier.padding(top = top - 6.dp)) { DoneView(it) } }
-                    else -> Box(Modifier.fillMaxSize())
+                // Every view is laid out once at its own final size and revealed by the
+                // morph — nothing reflows while the island grows or shrinks.
+                val (cw, ch) = contentSize(v)
+                Box(Modifier.wrapContentSize(Alignment.TopCenter, unbounded = true).size(cw, ch)) {
+                    when (v) {
+                        View.MEDIA -> np?.let { MediaCompact(it, lyric, track, h0) }
+                        View.OPEN -> IslandPanel(np, tabNow, top, track, lyric)
+                        View.HUD -> (moment as? Moment.Hud)?.let { HudView(it) }
+                        View.CHARGING -> (moment as? Moment.Charging)?.let { ChargingView(it.level) }
+                        View.SHOT -> (moment as? Moment.Shot)?.let { Box(Modifier.padding(top = top - 8.dp)) { ShotView(it) } }
+                        View.SAVED -> (moment as? Moment.Saved)?.let { SmallMoment(Icons.Rounded.Inventory2, if (it.count > 0) "Saved" else "Not saved", if (it.count > 0) "Shelf" else "") }
+                        View.COPIED -> (moment as? Moment.Copied)?.let { m -> CopiedView(m) }
+                        View.ALERT -> alert?.let { Box(Modifier.padding(top = top - 6.dp)) { AlertView(it) } }
+                        View.HELLO -> SmallMoment(Icons.Rounded.CheckCircle, "Nortch", "is on", Color(0xFF30D158))
+                        View.CALL_IN -> call?.let { Box(Modifier.padding(top = top - 6.dp)) { IncomingCall(it) } }
+                        View.CALL -> call?.let { OngoingCall(it) }
+                        View.TIMER -> timer?.let { TimerCompact(it) }
+                        View.DOWNLOAD -> progress?.let { DownloadCompact(it) }
+                        View.DONE -> progress?.let { Box(Modifier.padding(top = top - 6.dp)) { DoneView(it) } }
+                        else -> Box(Modifier.fillMaxSize())
+                    }
                 }
             }
           }
@@ -544,98 +627,167 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     @Suppress("UNUSED_EXPRESSION") abs(0)
 }
 
-/** A notch hanging from the top edge: curved "ears" into the edge, rounded bottom corners. */
+private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
+
+/** The notch's inside: between its walls, with the same rounded bottom corners. */
+private class InnerNotch(private val ear: Float, private val r: Float) : Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: androidx.compose.ui.unit.Density): androidx.compose.ui.graphics.Outline {
+        val e = ear.coerceAtMost(size.width / 4)
+        val rr = r.coerceAtMost(minOf((size.width - 2 * e) / 2, size.height)).coerceAtLeast(0f)
+        val zero = androidx.compose.ui.geometry.CornerRadius.Zero
+        val c = androidx.compose.ui.geometry.CornerRadius(rr)
+        return androidx.compose.ui.graphics.Outline.Rounded(androidx.compose.ui.geometry.RoundRect(e, 0f, size.width - e, size.height, zero, zero, c, c))
+    }
+}
+
+/**
+ * A notch hanging from the top edge, iPhone-smooth: the sides flow into the top edge
+ * with S-curves, and the bottom corners are continuous (squircle-like) curves.
+ */
 private fun notchPath(w: Float, h: Float, r: Float, ear: Float): androidx.compose.ui.graphics.Path {
-    val e = ear.coerceAtMost(w / 4).coerceAtMost(h)
-    val rr = r.coerceAtMost(minOf((w - 2 * e) / 2, h))
+    val e = ear.coerceAtMost(w / 4).coerceAtMost(h * 0.7f)
+    // A continuous corner starts its curve earlier than a circle would and eases in.
+    val rr = (r * 1.25f).coerceAtMost(minOf((w - 2 * e) / 2, h - e * 0.5f)).coerceAtLeast(0f)
+    val k = 0.64f
     return androidx.compose.ui.graphics.Path().apply {
         moveTo(0f, 0f)
-        quadraticTo(e, 0f, e, e)
+        cubicTo(e * 0.62f, 0f, e, e * 0.38f, e, e)
         lineTo(e, h - rr)
-        quadraticTo(e, h, e + rr, h)
+        cubicTo(e, h - rr * (1 - k), e + rr * (1 - k), h, e + rr, h)
         lineTo(w - e - rr, h)
-        quadraticTo(w - e, h, w - e, h - rr)
+        cubicTo(w - e - rr * (1 - k), h, w - e, h - rr * (1 - k), w - e, h - rr)
         lineTo(w - e, e)
-        quadraticTo(w - e, 0f, w, 0f)
+        cubicTo(w - e, e * 0.38f, w - e * 0.62f, 0f, w, 0f)
         close()
     }
 }
 
-/** Tap, hold and swipes on the island. */
-@Composable
+/** What the island's gesture handler needs (updated every composition, read at touch time). */
+private class PullCtl {
+    var view: View = View.NONE
+    var open = false
+    var swipeTracks = true
+    var onArm: (Boolean) -> Unit = {}
+    var onPullStart: () -> Unit = {}
+    var onPull: (Float) -> Unit = {}
+    var onPullEnd: (Float, Float) -> Unit = { _, _ -> }
+    var start = floatArrayOf(0f, 0f, 0f, 0f)
+    var passed = false
+}
+
+/** Tap, hold, pull and swipes on the island. */
 private fun Modifier.islandGestures(
-    view: View,
-    open: Boolean,
+    ctl: PullCtl,
     press: Animatable<Float, *>,
-    pull: Animatable<Float, *>,
     side: Animatable<Float, *>,
     scope: kotlinx.coroutines.CoroutineScope,
-    maxStretch: Float,
-): Modifier {
+    maxNudge: Float,
+): Modifier = composed {
     val ctx = LocalContext.current
     val view0 = androidx.compose.ui.platform.LocalView.current
-    val s by Prefs.settings.collectAsState()
-    return this.pointerInput(view, open, s.island.swipeTracks) {
+    pointerInput(Unit) {
         val slop = viewConfiguration.touchSlop
         val soft = spring<Float>(dampingRatio = 0.55f, stiffness = 500f)
-        fun release() {
-            scope.launch { press.animateTo(0f, soft) }
-            scope.launch { pull.animateTo(0f, soft) }
-            scope.launch { side.animateTo(0f, soft) }
-        }
+        val compact = setOf(View.NONE, View.IDLE, View.MEDIA, View.TIMER, View.CALL, View.DOWNLOAD)
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            scope.launch { press.animateTo(1f, tween(90)) }
+            val view = ctl.view
+            val open = ctl.open
+            // Hidden: get the window ready now, before the finger moves (no lag).
+            if (view == View.NONE) ctl.onArm(true)
+            else scope.launch { press.animateTo(1f, tween(90)) }
+            val vt = androidx.compose.ui.input.pointer.util.VelocityTracker()
+            vt.addPosition(down.uptimeMillis, down.position)
             var dx = 0f
             var dy = 0f
-            var long = false
-            val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            // 0 = lifted, 1 = moved past the slop, 2 = taken by something else, null = held (long press).
+            val first = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                var res = 2
                 while (true) {
                     val ev = awaitPointerEvent()
-                    val c = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull null
+                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    vt.addPosition(c.uptimeMillis, c.position)
                     dx = c.position.x - down.position.x
                     dy = c.position.y - down.position.y
-                    // Follow the finger a little (rubber band).
-                    if (view == View.MEDIA || view == View.IDLE || view == View.OPEN) {
-                        val stretch = (dy.coerceAtLeast(0f) * 0.25f).coerceAtMost(maxStretch)
-                        val nudge = (dx * 0.12f).coerceIn(-maxStretch * 0.8f, maxStretch * 0.8f)
-                        scope.launch { pull.snapTo(stretch); side.snapTo(nudge) }
+                    if (c.changedToUp()) {
+                        res = 0
+                        break
                     }
-                    if (c.changedToUp()) return@withTimeoutOrNull c
-                    if (c.isConsumed) return@withTimeoutOrNull null
+                    if (c.isConsumed) break
+                    if (abs(dx) > slop || abs(dy) > slop) {
+                        res = 1
+                        break
+                    }
+                    if (view in compact && view != View.NONE) {
+                        val nudge = (dx * 0.12f).coerceIn(-maxNudge, maxNudge)
+                        scope.launch { side.snapTo(nudge) }
+                    }
                 }
-                @Suppress("UNREACHABLE_CODE") null
+                res
             }
-            release()
-            if (up == null && abs(dx) < slop && abs(dy) < slop) {
-                long = true
+            scope.launch { press.animateTo(0f, soft) }
+            // Pull down: the island follows the finger open.
+            if (first == 1 && dy > 0 && abs(dy) > abs(dx) && !open && view in compact) {
+                ctl.onPullStart()
+                var last = dy
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    vt.addPosition(c.uptimeMillis, c.position)
+                    c.consume()
+                    last = c.position.y - down.position.y
+                    ctl.onPull((last - slop).coerceAtLeast(0f))
+                    if (c.changedToUp()) break
+                }
+                ctl.onPullEnd((last - slop).coerceAtLeast(0f), vt.calculateVelocity().y)
+                return@awaitEachGesture
+            }
+            // Other moves: follow the finger until it lifts.
+            if (first == 1) {
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    vt.addPosition(c.uptimeMillis, c.position)
+                    dx = c.position.x - down.position.x
+                    dy = c.position.y - down.position.y
+                    if (view in compact && view != View.NONE) {
+                        val nudge = (dx * 0.12f).coerceIn(-maxNudge, maxNudge)
+                        scope.launch { side.snapTo(nudge) }
+                    }
+                    if (c.changedToUp() || c.isConsumed) break
+                }
+            }
+            scope.launch { side.animateTo(0f, soft) }
+            if (view == View.NONE && first != 0) ctl.onArm(false)
+            // Held still: long press.
+            if (first == null) {
                 Haptics.press(view0)
                 when (view) {
                     View.MEDIA -> MediaHub.openApp(ctx)
-                    View.IDLE -> IslandEvents.open("apps")
+                    View.IDLE, View.NONE -> IslandEvents.open("apps")
                     else -> {}
                 }
-                // Wait for the finger to lift.
                 while (true) {
                     val ev = awaitPointerEvent()
                     if (ev.changes.all { it.changedToUp() }) break
                 }
-            }
-            if (long || up == null && abs(dx) < slop && abs(dy) < slop) return@awaitEachGesture
-            // Swipes.
-            if (abs(dx) > abs(dy) && abs(dx) > slop * 3) {
-                if (view == View.MEDIA && s.island.swipeTracks) {
-                    Haptics.tick(view0)
-                    if (dx < 0) MediaHub.next() else MediaHub.previous()
-                }
+                ctl.onArm(false)
                 return@awaitEachGesture
             }
-            if (abs(dy) > slop * 2) {
-                if (dy > 0 && !open && (view == View.MEDIA || view == View.IDLE || view == View.NONE)) {
-                    Haptics.tick(view0)
-                    IslandEvents.open(if (view == View.MEDIA) "music" else null)
-                } else if (dy < 0) when (view) {
+            if (first == 2) return@awaitEachGesture
+            if (first == 1) {
+                // Sideways swipe on the music: next / previous song.
+                if (abs(dx) > abs(dy) && abs(dx) > slop * 3) {
+                    if (view == View.MEDIA && ctl.swipeTracks) {
+                        Haptics.tick(view0)
+                        if (dx < 0) MediaHub.next() else MediaHub.previous()
+                    }
+                    return@awaitEachGesture
+                }
+                // Swipe up: put it away (it stays away until something new happens).
+                if (dy < -slop * 2) when (view) {
                     View.OPEN -> IslandEvents.close()
+                    View.MEDIA -> IslandEvents.dismissMusic()
                     View.ALERT -> Notifs.alert.value = null
                     View.DONE -> Notifs.progress.value = null
                     else -> IslandEvents.moment.value = null
@@ -644,13 +796,10 @@ private fun Modifier.islandGestures(
             }
             // A tap.
             when (view) {
-                View.NONE -> {
+                View.NONE, View.IDLE -> {
                     Haptics.tick(view0)
                     IslandEvents.open(if (MediaHub.now.value != null) "music" else null)
-                }
-                View.IDLE -> {
-                    Haptics.tick(view0)
-                    IslandEvents.open(if (MediaHub.now.value != null) "music" else null)
+                    ctl.onArm(false)
                 }
                 View.MEDIA -> {
                     Haptics.tick(view0)

@@ -61,6 +61,7 @@ class ScreenshotTest {
 
     @Before
     fun setUp() {
+        IslandEvents.dismissed.value = ""
         Prefs.init(paparazzi.context)
         val apps = names.mapIndexed { i, n -> AppInfo("pkg$i/Main", n, "pkg$i", "Main") }
         Apps.preview(apps) { a, size ->
@@ -158,7 +159,7 @@ class ScreenshotTest {
     private fun islandShot(tab: String?) {
         if (tab != null) IslandEvents.open(tab)
         paparazzi.snapshot { Host { Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B5876), Color(0xFF4E4376))))) { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { IslandUi(false, waterdrop, 80) { } } } } }
-        IslandEvents.close()
+        IslandEvents.close(dismiss = false)
     }
 
     @Test

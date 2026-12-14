@@ -40,7 +40,16 @@ object IslandEvents {
         expanded.value = true
     }
 
-    fun close() {
+    /** A song you put away (swiped up or closed): its pill stays hidden until the next song. */
+    val dismissed = MutableStateFlow("")
+
+    /** Closes the island; [dismiss] also keeps the music pill away until the next song. */
+    fun close(dismiss: Boolean = true) {
         expanded.value = false
+        if (dismiss) com.nortch.app.media.MediaHub.now.value?.let { dismissed.value = it.key }
+    }
+
+    fun dismissMusic() {
+        com.nortch.app.media.MediaHub.now.value?.let { dismissed.value = it.key }
     }
 }
