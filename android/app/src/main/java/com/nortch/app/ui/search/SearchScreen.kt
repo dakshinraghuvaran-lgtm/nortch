@@ -77,7 +77,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** Android screens you can jump to by name (with words people use for them). */
-private val SETTINGS = listOf(
+internal val SearchSettings = listOf(
     Triple("Wi-Fi", Settings.ACTION_WIFI_SETTINGS, "wifi internet network"),
     Triple("Bluetooth", Settings.ACTION_BLUETOOTH_SETTINGS, "bluetooth headphones earbuds"),
     Triple("Mobile data", Settings.ACTION_DATA_ROAMING_SETTINGS, "data sim network mobile"),
@@ -99,7 +99,28 @@ private val SETTINGS = listOf(
     Triple("Wallpaper", Intent.ACTION_SET_WALLPAPER, "wallpaper background"),
 )
 
-private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() || it == ' ' }
+internal fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() || it == ' ' }
+
+/** Apps whose name matches [nq] (already [norm]ed), best first. */
+internal fun matchApps(all: List<AppInfo>, hidden: Collection<String>, nq: String, max: Int = 8): List<AppInfo> {
+    if (nq.isEmpty()) return emptyList()
+    val tight = nq.replace(" ", "")
+    return all.filter { it.key !in hidden }.mapNotNull { a ->
+        val l = norm(a.label)
+        val score = when {
+            l.startsWith(nq) -> 0
+            l.split(' ').any { it.startsWith(nq) } -> 1
+            l.contains(nq) -> 2
+            l.replace(" ", "").contains(tight) -> 3
+            else -> -1
+        }
+        if (score < 0) null else score to a
+    }.sortedWith(compareBy({ it.first }, { it.second.label.length })).map { it.second }.take(max)
+}
+
+/** Android settings screens matching [nq]. */
+internal fun matchSettings(nq: String, max: Int = 4) =
+    if (nq.length < 2) emptyList() else SearchSettings.filter { (name, _, words) -> norm(name).contains(nq) || words.split(' ').any { it.startsWith(nq) } }.take(max)
 
 /**
  * Nortch Search: apps, your songs, sums, units and currencies, Android settings,
@@ -122,19 +143,7 @@ fun SearchScreen(onClose: () -> Unit) {
         }
     }
     val nq = norm(q).trim()
-    val apps: List<AppInfo> = remember(nq, all) {
-        if (nq.isEmpty()) emptyList() else all.filter { it.key !in settings.hidden }.mapNotNull { a ->
-            val l = norm(a.label)
-            val score = when {
-                l.startsWith(nq) -> 0
-                l.split(' ').any { it.startsWith(nq) } -> 1
-                l.contains(nq) -> 2
-                l.replace(" ", "").contains(nq.replace(" ", "")) -> 3
-                else -> -1
-            }
-            if (score < 0) null else score to a
-        }.sortedWith(compareBy({ it.first }, { it.second.label.length })).map { it.second }.take(8)
-    }
+    val apps: List<AppInfo> = remember(nq, all) { matchApps(all, settings.hidden, nq) }
     val calc = remember(q) { SearchMath.calculate(q) }
     val conv = remember(q) { SearchMath.convert(q) }
     var rate by remember { mutableStateOf<Pair<String, Double>?>(null) }
@@ -154,9 +163,7 @@ fun SearchScreen(onClose: () -> Unit) {
         }
         if (r != null) rate = key to r
     }
-    val matchedSettings = remember(nq) {
-        if (nq.length < 2) emptyList() else SETTINGS.filter { (name, _, words) -> norm(name).contains(nq) || words.split(' ').any { it.startsWith(nq) } }.take(4)
-    }
+    val matchedSettings = remember(nq) { matchSettings(nq) }
     val matchedSongs: List<Song> = remember(nq, songs) {
         if (nq.length < 2) emptyList() else songs.filter { norm(it.title).contains(nq) || norm(it.artist).contains(nq) }.take(5)
     }

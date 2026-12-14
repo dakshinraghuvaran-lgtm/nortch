@@ -258,7 +258,7 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                     }
                     Choice("Look", listOf("notch" to "Notch (waterdrop phones)", "island" to "Floating island"), i.style) { v -> island { it.copy(style = v) } }
                     ToggleRow("Stay visible when nothing's happening", i.idlePill, "Off: hidden until there's music, a message, a copy, a call…") { v -> island { it.copy(idlePill = v) } }
-                    ToggleRow("Tap the camera to open", i.tapZone, "While it's hidden, tap or swipe down at the camera") { v -> island { it.copy(tapZone = v) } }
+                    ToggleRow("Open from the camera", i.tapZone, "While it's hidden: a short swipe down (or a tap) at the camera opens it") { v -> island { it.copy(tapZone = v) } }
                     ToggleRow("Show when you copy something", i.copyMoments, "Needs the Accessibility extra powers") { v -> island { it.copy(copyMoments = v) } }
                     ToggleRow("Light edge", i.outline, "A thin outline, so you can see the island on dark screens") { v -> island { it.copy(outline = v) } }
                     ToggleRow("Show it lower", i.lower, "Just below the status bar, if your phone hides it at the very top") { v -> island { it.copy(lower = v) } }
@@ -278,6 +278,9 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                     ToggleRow("Charging", i.charging) { v -> island { it.copy(charging = v) } }
                     ToggleRow("Screenshot preview", i.screenshots) { v -> island { it.copy(screenshots = v) } }
                     ToggleRow("Messages & notifications", i.notifications) { v -> island { it.copy(notifications = v) } }
+                    val kept by com.nortch.app.media.NotifHistory.items.collectAsState()
+                    ToggleRow("Notification history", i.history, "Your last 100 notifications in the island's Alerts tab · kept only on this phone") { v -> island { it.copy(history = v) } }
+                    if (kept.isNotEmpty()) RowItem("Clear notification history", "${kept.size} kept", onClick = { com.nortch.app.media.NotifHistory.clear() })
                     ToggleRow("Downloads & progress", i.downloads) { v -> island { it.copy(downloads = v) } }
                     ToggleRow("Glow to the beat", i.beatGlow, "Needs the microphone permission") { v -> island { it.copy(beatGlow = v) } }
                     ToggleRow("Hide when an app is full screen", i.hideFullscreen, "Videos and games") { v -> island { it.copy(hideFullscreen = v) } }
@@ -522,7 +525,7 @@ private fun IslandHero(tick: Int) {
         }
         if (enabled && showing) {
             Spacer(Modifier.height(12.dp))
-            Text("Tap the island to open Music · Shelf · Clipboard · Apps. Swipe down on it to open, up to close; swipe sideways for the next song.", color = Ui.InkDim, fontSize = 12.5.sp)
+            Text("Swipe down a little at the camera (or tap the island) to open Music · Search · Alerts · Shelf · Clips · Apps. Swipe up to close; swipe sideways on the music for the next song. Hold a message to see your last 100 notifications.", color = Ui.InkDim, fontSize = 12.5.sp)
             Spacer(Modifier.height(10.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { Chip("Show me", false) { IslandEvents.show(Moment.Hello()) } }

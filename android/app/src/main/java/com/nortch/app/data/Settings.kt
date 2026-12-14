@@ -94,6 +94,8 @@ data class IslandSettings(
     val downloads: Boolean = true,
     val hideLandscape: Boolean = true,
     val beatGlow: Boolean = true,
+    /** Keep your last 100 notifications in the island (on this phone only). */
+    val history: Boolean = true,
 )
 
 data class MusicSettings(
@@ -206,7 +208,7 @@ data class Settings(
             put("offsetY", i.offsetY); put("offsetX", i.offsetX); put("liveLyrics", i.liveLyrics); put("hud", i.hud)
             put("replaceVolume", i.replaceVolume); put("charging", i.charging); put("screenshots", i.screenshots)
             put("notifications", i.notifications); put("downloads", i.downloads); put("hideLandscape", i.hideLandscape)
-            put("beatGlow", i.beatGlow)
+            put("beatGlow", i.beatGlow); put("history", i.history)
         })
         put("music", JSONObject().apply {
             val m = music
@@ -330,6 +332,7 @@ data class Settings(
                         downloads = i.optBoolean("downloads", di.downloads),
                         hideLandscape = i.optBoolean("hideLandscape", di.hideLandscape),
                         beatGlow = i.optBoolean("beatGlow", di.beatGlow),
+                        history = i.optBoolean("history", di.history),
                     ),
                     music = MusicSettings(
                         source = m.optString("source", dm.source),

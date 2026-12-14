@@ -80,7 +80,7 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
     private val am = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var island: ComposeView? = null
+    private var island: View? = null
     private var islandParams: WindowManager.LayoutParams? = null
     private var lyrics: ComposeView? = null
     private var lyricsParams: WindowManager.LayoutParams? = null
@@ -169,6 +169,7 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
         if (!touchable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         return WindowManager.LayoutParams(w, h, windowType, flags, PixelFormat.TRANSLUCENT).apply {
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED
             if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             if (Build.VERSION.SDK_INT >= 30) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
@@ -187,23 +188,38 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = 0
         }
-        val v = compose {
+        val content = compose {
             val s by Prefs.settings.collectAsState()
             val hide = (landscape && s.island.hideLandscape) || (fullscreen && s.island.hideFullscreen)
             IslandUi(hide, camera, statusBar) { spec -> resizeIsland(spec) }
         }
-        v.setOnTouchListener { _, e ->
-            if (e.action == MotionEvent.ACTION_OUTSIDE) IslandEvents.close()
-            false
+        // The island's window: notes where the finger is on the screen (for the pull), closes
+        // the open island when you touch anywhere else, and Back closes it too.
+        val v = object : android.widget.FrameLayout(ctx) {
+            override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+                if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                    // Only the open island closes; music, timers and the rest stay.
+                    if (IslandEvents.expanded.value) IslandEvents.close()
+                    return false
+                }
+                RawTouch.x = e.rawX
+                RawTouch.y = e.rawY
+                RawTouch.valid = true
+                return super.dispatchTouchEvent(e)
+            }
+
+            override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+                if (e.keyCode == KeyEvent.KEYCODE_BACK && IslandEvents.expanded.value) {
+                    if (e.action == KeyEvent.ACTION_UP) IslandEvents.close()
+                    return true
+                }
+                return super.dispatchKeyEvent(e)
+            }
         }
-        // While the island is open (focusable), Back closes it.
-        v.isFocusableInTouchMode = true
-        v.setOnKeyListener { _, code, e ->
-            if (code == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_UP) {
-                IslandEvents.close()
-                true
-            } else false
-        }
+        v.setViewTreeLifecycleOwner(this)
+        v.setViewTreeSavedStateRegistryOwner(this)
+        v.addView(content, android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+        content.isFocusableInTouchMode = true
         // The island has focus: Android lets it read the clipboard now.
         v.viewTreeObserver.addOnWindowFocusChangeListener { has ->
             if (has) {

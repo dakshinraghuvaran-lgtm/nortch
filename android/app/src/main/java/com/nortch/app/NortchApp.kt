@@ -11,6 +11,8 @@ import com.nortch.app.lyrics.Lyrics
 import com.nortch.app.media.LocalPlayer
 import com.nortch.app.media.MediaHub
 import com.nortch.app.media.MusicLibrary
+import com.nortch.app.media.NotifHistory
+import com.nortch.app.media.Notifs
 
 /** Starts the shared pieces once: settings, the app list, music, lyrics. */
 class NortchApp : Application() {
@@ -26,6 +28,8 @@ class NortchApp : Application() {
         Shelf.init(this)
         Clips.init()
         Recents.init(this)
+        Notifs.app = this
+        NotifHistory.init(this)
         // "Enable Nortch" is on: put the island back on screen.
         IslandOverlayService.startIfEnabled(this)
     }

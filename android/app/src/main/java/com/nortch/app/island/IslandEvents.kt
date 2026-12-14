@@ -20,9 +20,9 @@ sealed class Moment(val at: Long = System.currentTimeMillis()) {
 
 object IslandEvents {
     val moment = MutableStateFlow<Moment?>(null)
-    /** The island is open (the big panel with Music, Shelf, Clipboard and Apps). */
+    /** The island is open (the big panel: Music, Search, Alerts, Shelf, Clips, Apps). */
     val expanded = MutableStateFlow(false)
-    /** Which part of the open island: "music" | "shelf" | "clips" | "apps". */
+    /** Which part of the open island: "music" | "search" | "alerts" | "shelf" | "clips" | "apps". */
     val tab = MutableStateFlow("music")
     /** Briefly take focus to read what was just copied (Android only lets a focused app read it). */
     val grab = MutableStateFlow(false)
@@ -40,16 +40,8 @@ object IslandEvents {
         expanded.value = true
     }
 
-    /** A song you put away (swiped up or closed): its pill stays hidden until the next song. */
-    val dismissed = MutableStateFlow("")
-
-    /** Closes the island; [dismiss] also keeps the music pill away until the next song. */
-    fun close(dismiss: Boolean = true) {
+    /** Closes the island back to what's happening (the music stays while it plays). */
+    fun close() {
         expanded.value = false
-        if (dismiss) com.nortch.app.media.MediaHub.now.value?.let { dismissed.value = it.key }
-    }
-
-    fun dismissMusic() {
-        com.nortch.app.media.MediaHub.now.value?.let { dismissed.value = it.key }
     }
 }

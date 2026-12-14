@@ -70,6 +70,12 @@ object MediaHub {
     private val state = MutableStateFlow<NowPlaying?>(null)
     val now: StateFlow<NowPlaying?> = state
 
+    /**
+     * When the music last stopped playing (or changed song while stopped), on the
+     * elapsed-time clock — the island keeps the song up for a moment after.
+     */
+    val stoppedAt = MutableStateFlow(0L)
+
     /** Apps seen playing music (package names), for the "music from" setting. */
     val sources = MutableStateFlow<List<String>>(emptyList())
 
@@ -214,6 +220,7 @@ object MediaHub {
             }
         } ?: next
         val before = state.value
+        if (shown != null && !shown.playing && before != null && (before.playing || before.key != shown.key)) stoppedAt.value = SystemClock.elapsedRealtime()
         state.value = shown
         if (shown?.key != before?.key) {
             if (shown != null && shown.title.isNotBlank()) Lyrics.trackChanged(shown.title, shown.artist, shown.album, shown.durationMs)

@@ -61,7 +61,8 @@ class ScreenshotTest {
 
     @Before
     fun setUp() {
-        IslandEvents.dismissed.value = ""
+        // The song just paused: the island keeps it up for a moment.
+        MediaHub.stoppedAt.value = SystemClock.elapsedRealtime().coerceAtLeast(1L)
         Prefs.init(paparazzi.context)
         val apps = names.mapIndexed { i, n -> AppInfo("pkg$i/Main", n, "pkg$i", "Main") }
         Apps.preview(apps) { a, size ->
@@ -159,7 +160,7 @@ class ScreenshotTest {
     private fun islandShot(tab: String?) {
         if (tab != null) IslandEvents.open(tab)
         paparazzi.snapshot { Host { Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B5876), Color(0xFF4E4376))))) { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { IslandUi(false, waterdrop, 80) { } } } } }
-        IslandEvents.close(dismiss = false)
+        IslandEvents.close()
     }
 
     @Test
@@ -211,6 +212,45 @@ class ScreenshotTest {
         com.nortch.app.island.Clips.clear()
         listOf("OTP is 482913", "Chennai Central → Bengaluru, 7:10 am", "https://maps.app.goo.gl/xyz", "Happy birthday da! 🎉").forEach { com.nortch.app.island.Clips.add(it) }
         islandShot("clips")
+    }
+
+    @Test
+    fun islandAlertsTab() {
+        val now = System.currentTimeMillis()
+        com.nortch.app.media.NotifHistory.preview(
+            listOf(
+                com.nortch.app.media.NotifEntry(6, "a", "pkg2", "Priya", "Bro, are you coming tonight? 🎉", now - 30_000),
+                com.nortch.app.media.NotifEntry(5, "b", "pkg7", "Amma", "Saapittiya? Call me when you're free", now - 12 * 60_000),
+                com.nortch.app.media.NotifEntry(4, "c", "pkg13", "Your order is out for delivery", "Arriving by 7:30 pm · track it in the app", now - 2 * 3600_000),
+                com.nortch.app.media.NotifEntry(3, "d", "pkg0", "Team", "Meeting moved to 4 pm tomorrow", now - 26 * 3600_000),
+                com.nortch.app.media.NotifEntry(2, "e", "pkg5", "Reminder", "Pay the electricity bill", now - 3 * 86400_000L),
+            )
+        )
+        islandShot("alerts")
+    }
+
+    @Test
+    fun islandSearchTab() {
+        com.nortch.app.media.NotifHistory.preview(listOf(com.nortch.app.media.NotifEntry(6, "a", "pkg2", "Priya", "Bro, are you coming to Marina tonight?", System.currentTimeMillis() - 30_000)))
+        com.nortch.app.island.searchPreview = "ma"
+        islandShot("search")
+        com.nortch.app.island.searchPreview = ""
+    }
+
+    @Test
+    fun islandFloatingStyle() {
+        Prefs.update { it.copy(island = it.island.copy(style = "island")) }
+        com.nortch.app.media.Notifs.alert.value = com.nortch.app.media.Alert("a", "pkg2", "Priya", "Bro, are you coming tonight? 🎉", null, System.currentTimeMillis(), "a")
+        islandShot(null)
+        com.nortch.app.media.Notifs.alert.value = null
+        Prefs.update { it.copy(island = it.island.copy(style = "notch")) }
+    }
+
+    @Test
+    fun islandFloatingMusic() {
+        Prefs.update { it.copy(island = it.island.copy(style = "island")) }
+        islandShot(null)
+        Prefs.update { it.copy(island = it.island.copy(style = "notch")) }
     }
 
     @Test

@@ -10,10 +10,11 @@ import android.service.notification.StatusBarNotification
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.nortch.app.data.Badges
+import com.nortch.app.data.Prefs
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** A notification worth showing in the island for a moment. */
-data class Alert(val id: String, val pkg: String, val title: String, val text: String, val icon: ImageBitmap?, val at: Long, val key: String)
+data class Alert(val id: String, val pkg: String, val title: String, val text: String, val icon: ImageBitmap?, val at: Long, val key: String, val tap: android.app.PendingIntent? = null)
 
 /** Something in progress (a download, an upload, an export…) from a notification's progress bar. */
 data class Progress(val key: String, val pkg: String, val title: String, val progress: Int, val max: Int, val indeterminate: Boolean, val done: Boolean = false)
@@ -43,19 +44,41 @@ object Notifs {
     val call = MutableStateFlow<CallInfo?>(null)
     val timer = MutableStateFlow<TimerInfo?>(null)
 
-    fun send(pi: android.app.PendingIntent?) {
-        try {
-            pi?.send()
+    /** The app, for sending tap actions when the listener isn't connected. */
+    var app: android.content.Context? = null
+
+    /**
+     * Runs a notification's action (open the chat, answer the call…). On Android 14+ the
+     * island says it may open the app from the background, so taps always work.
+     */
+    fun send(pi: android.app.PendingIntent?): Boolean {
+        pi ?: return false
+        return try {
+            val c = service ?: app
+            if (Build.VERSION.SDK_INT >= 34 && c != null) {
+                val o = android.app.ActivityOptions.makeBasic()
+                @Suppress("DEPRECATION")
+                o.setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                pi.send(c, 0, null, null, null, null, o.toBundle())
+            } else pi.send()
+            true
         } catch (_: Exception) {
+            false
         }
     }
     var service: NotifListener? = null
 
-    /** Opens the app behind an alert (its own tap action). */
+    /** Opens the app behind an alert (its own tap action), else the app itself. */
     fun open(alert: Alert) {
-        val s = service ?: return
+        val pi = alert.tap ?: try {
+            service?.getActiveNotifications(arrayOf(alert.key))?.firstOrNull()?.notification?.contentIntent
+        } catch (_: Exception) {
+            null
+        }
+        if (send(pi)) return
+        val c = service ?: app ?: return
         try {
-            s.getActiveNotifications(arrayOf(alert.key)).firstOrNull()?.notification?.contentIntent?.send()
+            c.packageManager.getLaunchIntentForPackage(alert.pkg)?.let { c.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
         } catch (_: Exception) {
         }
     }
@@ -122,28 +145,39 @@ class NotifListener : NotificationListenerService() {
             // Same notification, no bar any more: it finished.
             Notifs.progress.value = prev.copy(done = true, progress = prev.max)
         }
-        // New, real messages → a short alert in the island.
+        // New, real messages → a short alert in the island, and the history.
         val fresh = seen.add(sbn.key) || (n.flags and Notification.FLAG_ONLY_ALERT_ONCE == 0 && n.`when` > System.currentTimeMillis() - 3000)
         val quiet = sbn.isOngoing || n.flags and Notification.FLAG_GROUP_SUMMARY != 0 ||
             n.category == Notification.CATEGORY_TRANSPORT || n.category == Notification.CATEGORY_SERVICE ||
             n.category == Notification.CATEGORY_PROGRESS || n.category == Notification.CATEGORY_SYSTEM
-        if (!fresh || quiet) return
-        val ranking = Ranking()
-        val important = try {
-            // Every app's messages (quiet ones too), but not silent ones, and not during Do Not Disturb.
-            currentRanking.getRanking(sbn.key, ranking) && ranking.importance >= android.app.NotificationManager.IMPORTANCE_LOW && !ranking.isAmbient && ranking.matchesInterruptionFilter()
-        } catch (_: Exception) {
-            true
-        }
-        if (!important) return
+        if (quiet) return
         val t = title(n)
         val text = bodyOf(n)
         if (t.isBlank() && text.isBlank()) return
-        val a = Alert(sbn.key + n.`when`, sbn.packageName, t, text, null, System.currentTimeMillis(), sbn.key)
-        Notifs.alert.value = a
+        // History: every app's notifications (quiet ones too), the last 100.
+        val kept = if (Prefs.now.island.history) NotifHistory.add(sbn.key, sbn.packageName, t, text, n.contentIntent) else null
+        var a: Alert? = null
+        if (fresh) {
+            val ranking = Ranking()
+            val important = try {
+                // Every app's messages (quiet ones too), but not silent ones, and not during Do Not Disturb.
+                currentRanking.getRanking(sbn.key, ranking) && ranking.importance >= android.app.NotificationManager.IMPORTANCE_LOW && !ranking.isAmbient && ranking.matchesInterruptionFilter()
+            } catch (_: Exception) {
+                true
+            }
+            if (important) {
+                a = Alert(sbn.key + n.`when`, sbn.packageName, t, text, null, System.currentTimeMillis(), sbn.key, n.contentIntent)
+                Notifs.alert.value = a
+            }
+        }
+        if (a == null && kept == null) return
+        // The picture (a contact photo…) is decoded off the main thread, then filled in.
         bg.execute {
             val icon = iconOf(n) ?: return@execute
-            main.post { if (Notifs.alert.value?.id == a.id) Notifs.alert.value = a.copy(icon = icon) }
+            main.post {
+                if (a != null && Notifs.alert.value?.id == a.id) Notifs.alert.value = Notifs.alert.value?.copy(icon = icon)
+                if (kept != null) NotifHistory.setIcon(kept, icon)
+            }
         }
     }
 
@@ -154,6 +188,9 @@ class NotifListener : NotificationListenerService() {
         if (Notifs.call.value?.key == sbn.key) Notifs.call.value = null
         if (Notifs.timer.value?.key == sbn.key) Notifs.timer.value = null
         lastLook.remove(sbn.key)
+        textSeen.remove(sbn.key)
+        latest.remove(sbn.key)
+        recheck.remove(sbn.key)?.let { main.removeCallbacks(it) }
         val prev = Notifs.progress.value
         if (prev != null && prev.key == sbn.key && !prev.done) {
             // A bar that went away near the end usually means it finished.
@@ -165,7 +202,42 @@ class NotifListener : NotificationListenerService() {
     /* ---------------- timers ---------------- */
 
     private val timeRe = Regex("""(?<![\d:])(\d{1,2}:)?\d{1,2}:\d{2}(?![\d:])""")
+    private val clockWords = Regex("""(?i)\b(am|pm)\b|a\.m\.|p\.m\.""")
     private val lastLook = HashMap<String, Pair<Long, TimerInfo?>>()
+    /** Timers that only show text: the last reading (seconds, when, counting down?). */
+    private val textSeen = HashMap<String, Triple<Int, Long, Boolean?>>()
+    /** A look skipped by the throttle is done a moment later, so no change is ever missed. */
+    private val latest = HashMap<String, StatusBarNotification>()
+    private val recheck = HashMap<String, Runnable>()
+
+    private fun later(sbn: StatusBarNotification, wait: Long) {
+        latest[sbn.key] = sbn
+        if (recheck.containsKey(sbn.key)) return
+        val key = sbn.key
+        val r = Runnable {
+            recheck.remove(key)
+            val s = latest.remove(key) ?: return@Runnable
+            lastLook.remove(key)
+            val info = try {
+                timerOf(s, s.notification ?: return@Runnable)
+            } catch (_: Throwable) {
+                null
+            } ?: return@Runnable
+            val cur = Notifs.timer.value
+            if (cur == null || cur.key == key) Notifs.timer.value = info
+        }
+        recheck[key] = r
+        main.postDelayed(r, wait.coerceIn(50, 1600))
+    }
+
+    private fun seconds(t: String): Int {
+        val p = t.split(':').map { it.toIntOrNull() ?: 0 }
+        return when (p.size) {
+            3 -> p[0] * 3600 + p[1] * 60 + p[2]
+            2 -> p[0] * 60 + p[1]
+            else -> 0
+        }
+    }
 
     private fun timerOf(sbn: StatusBarNotification, n: Notification): TimerInfo? {
         val e = n.extras
@@ -179,16 +251,24 @@ class NotifListener : NotificationListenerService() {
         val label = title(n).ifBlank { "Timer" }
         val texts = listOfNotNull(e.getCharSequence(Notification.EXTRA_TITLE), e.getCharSequence(Notification.EXTRA_TEXT), e.getCharSequence(Notification.EXTRA_SUB_TEXT)).joinToString(" ")
         if (chrono) {
+            // Android draws these with a Chronometer from `when` (wall clock): exact.
             val down = e.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false)
             return TimerInfo(sbn.key, pkg, label, if (down) n.`when` else 0L, n.`when`, down, n.contentIntent, if (paused) timeRe.find(texts)?.value else null)
         }
         // Custom layouts (Google, Samsung, Xiaomi Clock…): look inside for the ticking clock.
-        // Throttled: at most every 1.5 s per notification, unless pause/resume changed.
+        // Throttled to every 1.5 s per notification (unless pause/resume changed); a skipped
+        // look is done right after, so the time is never left stale.
         val now = System.currentTimeMillis()
-        lastLook[sbn.key]?.let { (at, info) -> if (now - at < 1500 && info != null && (info.fixed != null) == paused) return info }
+        lastLook[sbn.key]?.let { (at, info) ->
+            if (now - at < 1500 && info != null && (info.fixed != null) == paused) {
+                later(sbn, 1500 - (now - at) + 20)
+                return info
+            }
+        }
         var base = 0L
         var down = false
         var shown: String? = null
+        var shownLine = ""
         val rv = n.bigContentView ?: n.contentView ?: n.headsUpContentView
         if (rv != null) try {
             val root = android.widget.FrameLayout(this)
@@ -199,27 +279,61 @@ class NotifListener : NotificationListenerService() {
                     if (Build.VERSION.SDK_INT >= 24) down = x.isCountDown
                     shown = x.text?.toString()
                 } else if (x is android.widget.TextView && shown == null) {
-                    timeRe.find(x.text ?: "")?.let { shown = it.value }
+                    val line = x.text?.toString().orEmpty()
+                    timeRe.find(line)?.let {
+                        shown = it.value
+                        shownLine = line
+                    }
                 }
                 if (x is android.view.ViewGroup) for (k in 0 until x.childCount) walk(x.getChildAt(k))
             }
             walk(v)
         } catch (_: Throwable) {
         }
-        if (shown == null) shown = timeRe.find(texts)?.value
+        if (shown == null) timeRe.find(texts)?.let {
+            shown = it.value
+            shownLine = texts
+        }
         val info = when {
             base != 0L && !paused -> {
                 // The chronometer counts on the elapsed-time clock: convert to wall-clock time.
                 val wall = now + (base - android.os.SystemClock.elapsedRealtime())
                 TimerInfo(sbn.key, pkg, label, if (down) wall else 0L, wall, down, n.contentIntent)
             }
-            shown != null -> TimerInfo(sbn.key, pkg, label, 0L, 0L, false, n.contentIntent, shown)
+            shown != null -> textTimer(sbn, n, label, shown!!, shownLine, paused, now)
             clocky -> TimerInfo(sbn.key, pkg, label, 0L, 0L, false, n.contentIntent, if (paused) "Paused" else "")
             else -> null
         }
         lastLook[sbn.key] = now to info
         if (lastLook.size > 20) lastLook.keys.firstOrNull()?.let { lastLook.remove(it) }
         return info
+    }
+
+    /**
+     * A timer that only shows its time as text: once two readings show it moving, the
+     * island ticks it by itself (in step with the app), else it shows the text as is.
+     */
+    private fun textTimer(sbn: StatusBarNotification, n: Notification, label: String, shown: String, line: String, paused: Boolean, now: Long): TimerInfo {
+        val fixed = TimerInfo(sbn.key, sbn.packageName, label, 0L, 0L, false, n.contentIntent, shown)
+        // "7:30 AM" is a time of day, not a timer.
+        if (paused || clockWords.containsMatchIn(line)) {
+            textSeen.remove(sbn.key)
+            return fixed
+        }
+        val secs = seconds(shown)
+        val at = android.os.SystemClock.elapsedRealtime()
+        val prev = textSeen[sbn.key]
+        var dir = prev?.third
+        if (prev != null && secs != prev.first && at - prev.second in 300..8000) dir = secs < prev.first
+        textSeen[sbn.key] = Triple(secs, at, dir)
+        if (textSeen.size > 20) textSeen.keys.firstOrNull { it != sbn.key }?.let { textSeen.remove(it) }
+        // When this reading became true: the moment the app posted it.
+        val t0 = sbn.postTime.takeIf { it in (now - 4000)..now } ?: now
+        return when (dir) {
+            true -> TimerInfo(sbn.key, sbn.packageName, label, t0 + secs * 1000L + 999, 0L, true, n.contentIntent)
+            false -> TimerInfo(sbn.key, sbn.packageName, label, 0L, t0 - secs * 1000L, false, n.contentIntent)
+            null -> fixed
+        }
     }
 
     /** The message text, whichever way the app wrote it (plain, big text, inbox, chat). */

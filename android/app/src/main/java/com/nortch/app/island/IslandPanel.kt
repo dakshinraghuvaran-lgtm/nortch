@@ -14,6 +14,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.draganddrop.dragAndDropSource
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +46,8 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPicture
@@ -97,7 +101,7 @@ import kotlinx.coroutines.withContext
 private val Dim = Color.White.copy(alpha = 0.55f)
 private val Chip = Color(0x1FFFFFFF)
 
-/** The open island: Music · Shelf · Clipboard · Apps. */
+/** The open island: Music · Search · Alerts · Shelf · Clips · Apps. */
 @Composable
 fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp = 12.dp, track: LyricTrack? = null, lyric: androidx.compose.runtime.State<com.nortch.app.lyrics.LineState?>? = null) {
     // The panel's body arrives a frame after the island starts opening, so the
@@ -110,12 +114,15 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
     }
     Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = top, bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (np != null) TabChip(Icons.Rounded.MusicNote, "Music", tab == "music") { IslandEvents.tab.value = "music" }
+                TabChip(Icons.Rounded.Search, "Search", tab == "search") { IslandEvents.tab.value = "search" }
+                TabChip(Icons.Rounded.Notifications, "Alerts", tab == "alerts") { IslandEvents.tab.value = "alerts" }
                 TabChip(Icons.Rounded.Inventory2, "Shelf", tab == "shelf") { IslandEvents.tab.value = "shelf" }
-                TabChip(Icons.Rounded.ContentPaste, "Clipboard", tab == "clips") { IslandEvents.tab.value = "clips" }
+                TabChip(Icons.Rounded.ContentPaste, "Clips", tab == "clips") { IslandEvents.tab.value = "clips" }
                 TabChip(Icons.Rounded.Apps, "Apps", tab == "apps") { IslandEvents.tab.value = "apps" }
             }
+            Spacer(Modifier.width(6.dp))
             Box(Modifier.size(30.dp).clip(CircleShape).background(Chip).clickable { IslandEvents.close() }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.KeyboardArrowUp, "Close", tint = Color.White, modifier = Modifier.size(20.dp))
             }
@@ -128,6 +135,8 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
         AnimatedContent(tab, transitionSpec = { (fadeIn(tween(220, 60)) + slideInHorizontally(tween(260)) { it / 12 }) togetherWith fadeOut(tween(100)) }, label = "tab", modifier = Modifier.weight(1f)) { t ->
             when (t) {
                 "music" -> np?.let { MusicTab(it, track, lyric) } ?: AppsTab()
+                "search" -> SearchTab()
+                "alerts" -> AlertsTab()
                 "shelf" -> ShelfTab()
                 "clips" -> ClipsTab()
                 else -> AppsTab()
@@ -139,7 +148,7 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
 @Composable
 private fun TabChip(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (on) Color.White else Chip).clickable(onClick = onClick).padding(horizontal = if (on) 11.dp else 9.dp),
+        Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (on) Color.White else Chip).clickable(onClick = onClick).padding(horizontal = if (on) 11.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, label, tint = if (on) Color.Black else Color.White, modifier = Modifier.size(16.dp))
