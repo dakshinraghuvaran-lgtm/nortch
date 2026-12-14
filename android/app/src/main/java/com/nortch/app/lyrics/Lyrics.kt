@@ -329,6 +329,26 @@ object Lyrics {
         return shown
     }
 
+    @Volatile private var paceOf: Pair<List<LLine>, Double>? = null
+
+    /**
+     * How fast this song is sung (ms per letter): from lines sung back to back (the quicker
+     * ones — slower ones include a pause), so fast and slow songs each get their own speed.
+     */
+    fun pace(lines: List<LLine>): Double {
+        paceOf?.let { (l, v) -> if (l === lines) return v }
+        val rates = ArrayList<Double>()
+        for (i in 0 until lines.size - 1) {
+            val letters = lines[i].text.count { !it.isWhitespace() }
+            val span = lines[i + 1].t - lines[i].t
+            if (letters >= 6 && span in 700..8000) rates += span.toDouble() / letters
+        }
+        rates.sort()
+        val v = if (rates.size < 3) 85.0 else rates[(rates.size * 0.3).toInt()].coerceIn(40.0, 150.0)
+        paceOf = lines to v
+        return v
+    }
+
     /** The line being sung at [positionMs] (with the song's timing adjustment [offset]). */
     fun at(shown: Shown, positionMs: Long, offset: Long): LineState {
         val lines = if (shown.synced) shown.lines else emptyList()
@@ -348,7 +368,11 @@ object Lyrics {
         val nxt = lines.getOrNull(index + 1)
         if (cur != null) {
             val span = if (nxt != null) nxt.t - cur.t else 5000L
-            val fill = (span * 0.9).coerceAtMost(900.0 + 95 * cur.text.length).coerceAtLeast(800.0)
+            // How long the line takes to sing, at this song's own pace — so the fill keeps up
+            // with fast songs, doesn't rush slow ones, and is full before a long pause.
+            val letters = cur.text.count { !it.isWhitespace() }
+            val sung = letters * pace(lines) * 1.08 + 300
+            val fill = sung.coerceAtMost(span * 0.94).coerceAtLeast(minOf(600.0, span * 0.9)).coerceAtLeast(1.0)
             progress = ((pos - cur.t) / fill).toFloat().coerceIn(0f, 1f)
             val words = if (cur.ws.isNotEmpty()) cur.text.split(Regex("\\s+")).filter { it.isNotEmpty() } else null
             if (words != null && words.size == cur.ws.size) {

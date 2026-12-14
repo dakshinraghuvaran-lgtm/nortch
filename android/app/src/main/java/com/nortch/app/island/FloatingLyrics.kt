@@ -43,9 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nortch.app.data.Prefs
 import com.nortch.app.media.MediaHub
-import com.nortch.app.ui.widgets.KaraokeText
-import com.nortch.app.ui.widgets.rememberLine
-import com.nortch.app.ui.widgets.rememberPosition
 
 /**
  * Lyrics floating over any app: drag to move, the corner to resize, the lock to
@@ -55,10 +52,11 @@ import com.nortch.app.ui.widgets.rememberPosition
 fun FloatingLyrics(onMove: (Float, Float) -> Unit, onResize: (Float, Float) -> Unit, onDone: () -> Unit, onVisible: (Boolean) -> Unit) {
     val s by Prefs.settings.collectAsState()
     val np by MediaHub.now.collectAsState()
-    val pos = rememberPosition(np)
-    val line = rememberLine(np, pos)?.first
+    // The song's clock drives the fill every frame; the layout only changes once per line.
+    val track = rememberLyricTrack(np, true)
+    val line = rememberLyricLine(track).value
     val m = s.music
-    val visible = np != null && line != null
+    val visible = np != null && track != null && line != null
     androidx.compose.runtime.LaunchedEffect(visible) { onVisible(visible) }
     val tint = np?.color?.let { Color(it) } ?: Color(0xFF0A84FF)
     val bg = when (m.floatingLook) {
@@ -82,12 +80,25 @@ fun FloatingLyrics(onMove: (Float, Float) -> Unit, onResize: (Float, Float) -> U
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         if (line != null) {
+            val playing = np?.playing == true
+            val glow = androidx.compose.ui.graphics.lerp(tint, Color.White, 0.35f).copy(alpha = 0.72f)
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                if (line.gap != null) Text("● ● ●", color = Color.White.copy(alpha = 0.3f + 0.7f * line.gap), fontSize = 20.sp)
-                else AnimatedContent(line.index, transitionSpec = { (slideInVertically { it / 2 } + fadeIn(tween(220))) togetherWith (slideOutVertically { -it / 2 } + fadeOut(tween(160))) }, label = "fl") { _ ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        KaraokeText(line.line, line.progress, 21.sp, color = if (m.floatingLook == "clear") Color.White else Color.White, maxLines = 2, modifier = Modifier.fillMaxWidth())
-                        if (line.sub.isNotEmpty()) Text(line.sub, color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp, maxLines = 1, textAlign = TextAlign.Center)
+                AnimatedContent(
+                    line.index,
+                    transitionSpec = {
+                        (slideInVertically(androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 380f)) { it / 2 } + fadeIn(tween(220, 40))) togetherWith
+                            (slideOutVertically(tween(200)) { -it / 2 } + fadeOut(tween(150)))
+                    },
+                    contentAlignment = Alignment.Center,
+                    label = "fl",
+                ) { idx ->
+                    val l = track?.shown?.lines?.getOrNull(idx)
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (l == null || l.text.isEmpty()) GapDots({ gapProgress(track) }, playing, Color.White, dot = 8.dp)
+                        else {
+                            KaraokeLine(l.text, { lineProgress(track, idx) }, 21.sp, Modifier.fillMaxWidth(), playing = playing, maxLines = 2, glow = glow, weight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            if (l.sub.isNotEmpty()) Text(l.sub, color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                        }
                     }
                 }
                 if (m.floatingNext && line.next.isNotEmpty()) Text(line.next, color = Color.White.copy(alpha = 0.45f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))

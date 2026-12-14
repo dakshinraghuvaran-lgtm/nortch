@@ -43,6 +43,39 @@ class IslandLogicTest {
         assertEquals(heads.size, heads.map { it.first }.toSet().size)
     }
 
+    private fun song(gapMs: Long, letters: Int, count: Int = 12): com.nortch.app.lyrics.Shown {
+        val word = "a".repeat(letters)
+        val lines = (0 until count).map { com.nortch.app.lyrics.LLine(10_000L + it * gapMs, word) }
+        return com.nortch.app.lyrics.Shown("latin", true, lines, "", false, emptyList())
+    }
+
+    @Test
+    fun lyricFillFollowsTheSongsPace() {
+        // Fast song: 20 letters every 1.4 s → about 70 ms a letter.
+        val fast = song(1400, 20)
+        assertEquals(70.0, com.nortch.app.lyrics.Lyrics.pace(fast.lines), 0.5)
+        // Half way through the line's time, the fill is about half way (the 250 ms lead included).
+        val mid = com.nortch.app.lyrics.Lyrics.at(fast, 10_000L + 1400 * 3 + 400, 0)
+        assertEquals(3, mid.index)
+        org.junit.Assert.assertTrue("fast mid ${mid.progress}", mid.progress in 0.4f..0.6f)
+        // Slow song: lines 4 s apart, 20 letters → about 200 ms a letter, capped at 150.
+        val slow = song(4000, 20)
+        assertEquals(150.0, com.nortch.app.lyrics.Lyrics.pace(slow.lines), 0.5)
+    }
+
+    @Test
+    fun lyricFillIsFullBeforeALongPause() {
+        val lines = (0 until 10).map { com.nortch.app.lyrics.LLine(10_000L + it * 1600, "b".repeat(20)) } +
+            com.nortch.app.lyrics.LLine(26_000, "c".repeat(20)) + com.nortch.app.lyrics.LLine(46_000, "d".repeat(20))
+        val shown = com.nortch.app.lyrics.Shown("latin", true, lines, "", false, emptyList())
+        // The line before a 20 s break is fully lit after ~2 s, not dragged across the break.
+        val st = com.nortch.app.lyrics.Lyrics.at(shown, 26_000L + 2_400, 0)
+        assertEquals(10, st.index)
+        assertEquals(1f, st.progress, 0.001f)
+        // The timing adjustment moves it: 2 s "earlier" means the next line already shows.
+        assertEquals(11, com.nortch.app.lyrics.Lyrics.at(shown, 44_000L, 2_000).index)
+    }
+
     @Test
     fun searchTextIsLowercaseWords() {
         val e = com.nortch.app.media.NotifEntry(1, "k", "p", "Priya", "Coming to Marina, 6 PM?", 0)

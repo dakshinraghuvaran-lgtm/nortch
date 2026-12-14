@@ -334,7 +334,9 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     // Lyrics: the island only re-lays itself out when a line starts or ends.
     val track = rememberLyricTrack(np, i.liveLyrics && (mediaOn || open))
     val lyric = rememberLyricLine(track)
-    val lyricOn by remember { derivedStateOf { !lyric.value?.line.isNullOrEmpty() } }
+    // The lyric row stays through intros and instrumental breaks ("● ● ●"), so the island
+    // doesn't shrink and grow between lines.
+    val lyricOn by remember { derivedStateOf { lyric.value?.let { it.line.isNotEmpty() || it.gap != null } == true } }
 
     // Geometry: a notch hanging from the top edge (around a waterdrop camera), or a
     // floating pill (around a hole-punch camera).
@@ -348,6 +350,10 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     // Tall views keep their content below the camera row.
     val top = if (notch) camH + 6.dp else h0 - 2.dp
     val statusRoom = (screenW - 150.dp).coerceAtLeast(w0)
+    // Music with lyrics: the cover and bars sit right beside the camera, and the lyric line
+    // comes straight under it (not a whole status bar lower).
+    val mediaRow = (if (notch) maxOf(camH + 4.dp, 22.dp) else maxOf(camH + 8.dp, 28.dp)).coerceAtMost(h0)
+    val lyricRow = 25.dp
     val timerOn = timer != null && i.timers
     // The tab a pull-down (or a tap) opens: the music, else where you were — but never
     // straight into Search, so the keyboard doesn't jump up by surprise.
@@ -362,7 +368,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         View.IDLE -> w0 to h0
         View.MEDIA -> {
             val extra = if (timerOn) 40.dp else 0.dp
-            if (lyricOn) (w0 + 150.dp + extra).coerceAtMost(statusRoom + 60.dp) to (h0 + 26.dp) else (w0 + 86.dp + extra).coerceAtMost(screenW - 16.dp) to h0
+            if (lyricOn) (w0 + 170.dp + extra).coerceAtMost(statusRoom + 70.dp).coerceAtMost(screenW - 16.dp) to (mediaRow + lyricRow) else (w0 + 86.dp + extra).coerceAtMost(screenW - 16.dp) to h0
         }
         View.DOWNLOAD -> (w0 + 76.dp) to h0
         View.HUD -> (w0 + 140.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
@@ -370,14 +376,14 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         View.CALL, View.TIMER -> (w0 + 96.dp).coerceAtMost(screenW - 24.dp) to h0
         View.CALL_IN -> panelW to (top + 84.dp)
         View.DONE -> (w0 + 170.dp).coerceAtMost(screenW - 24.dp) to (top + 40.dp)
-        View.ALERT -> panelW to (top + 66.dp)
+        View.ALERT -> panelW to (top + 62.dp)
         View.SHOT -> 290.dp.coerceAtMost(screenW - 24.dp) to (top + 150.dp)
         View.OPEN -> panelW to (top - 12.dp) + when (t) {
             "alerts" -> 372.dp
             "clips", "search" -> 330.dp
             "apps" -> 252.dp
             "shelf" -> 214.dp
-            else -> 212.dp
+            else -> 252.dp
         }
     }
 
@@ -636,14 +642,14 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                 val (cw, ch) = contentSize(v)
                 Box(Modifier.wrapContentSize(Alignment.TopCenter, unbounded = true).size(cw, ch)) {
                     when (v) {
-                        View.MEDIA -> np?.let { MediaCompact(it, lyric, track, h0, if (notch) 7.dp else 13.dp) }
+                        View.MEDIA -> np?.let { MediaCompact(it, lyric, track, if (lyricOn) mediaRow else h0, if (notch) 7.dp else 13.dp) }
                         View.OPEN -> IslandPanel(np, tabNow, top, track, lyric)
                         View.HUD -> (moment as? Moment.Hud)?.let { HudView(it) }
                         View.CHARGING -> (moment as? Moment.Charging)?.let { ChargingView(it.level) }
                         View.SHOT -> (moment as? Moment.Shot)?.let { Box(Modifier.padding(top = top - 8.dp)) { ShotView(it) } }
                         View.SAVED -> (moment as? Moment.Saved)?.let { SmallMoment(Icons.Rounded.Inventory2, if (it.count > 0) "Saved" else "Not saved", if (it.count > 0) "Shelf" else "") }
                         View.COPIED -> (moment as? Moment.Copied)?.let { m -> CopiedView(m) }
-                        View.ALERT -> alert?.let { Box(Modifier.padding(top = top - 6.dp)) { AlertView(it) } }
+                        View.ALERT -> alert?.let { AlertView(it, top) }
                         View.HELLO -> SmallMoment(Icons.Rounded.CheckCircle, "Nortch", "is on", Color(0xFF30D158))
                         View.CALL_IN -> call?.let { Box(Modifier.padding(top = top - 6.dp)) { IncomingCall(it) } }
                         View.CALL -> call?.let { OngoingCall(it) }
@@ -967,10 +973,25 @@ private fun MediaCompact(n: NowPlaying, lyric: State<LineState?>, track: LyricTr
                 TimerText(t)
             } else Bars(n.playing, Color(n.color))
         }
-        if (line != null && line.line.isNotEmpty()) {
-            AnimatedContent(line.index, transitionSpec = { (fadeIn(tween(220)) + androidx.compose.animation.slideInVertically(tween(260)) { it / 3 }) togetherWith fadeOut(tween(120)) }, label = "ly", modifier = Modifier.fillMaxWidth().weight(1f).padding(start = 14.dp, end = 14.dp, bottom = 6.dp)) { idx ->
-                val t = track?.shown?.lines?.getOrNull(idx)?.text ?: line.line
-                LiveKaraoke(t, track, idx, 12.5.sp, Modifier.fillMaxSize())
+        if (line != null && (line.line.isNotEmpty() || line.gap != null)) {
+            val playing = n.playing
+            val glow = androidx.compose.ui.graphics.lerp(Color(n.color), Color.White, 0.35f).copy(alpha = 0.72f)
+            // A new line rises in from below as the old one floats up and away.
+            AnimatedContent(
+                line.index,
+                transitionSpec = {
+                    (androidx.compose.animation.slideInVertically(spring(dampingRatio = 0.86f, stiffness = 420f)) { it } + fadeIn(tween(200, delayMillis = 40))) togetherWith
+                        (androidx.compose.animation.slideOutVertically(tween(220)) { -it } + fadeOut(tween(150))) using null
+                },
+                contentAlignment = Alignment.Center,
+                label = "ly",
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(start = 12.dp, end = 12.dp, bottom = 3.dp),
+            ) { idx ->
+                val text = track?.shown?.lines?.getOrNull(idx)?.text.orEmpty()
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (text.isEmpty()) GapDots({ gapProgress(track) }, playing, Color.White, dot = 5.dp)
+                    else KaraokeLine(text, { lineProgress(track, idx) }, 13.sp, playing = playing, glow = glow)
+                }
             }
         }
     }
@@ -1115,20 +1136,40 @@ private fun ShotButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
+/**
+ * A message: the app sits beside the camera (name on the left, "now" on the right), and the
+ * person's picture, name and words are centred in the space below — balanced, nothing
+ * pushed into a corner.
+ */
 @Composable
-private fun AlertView(a: Alert) {
+private fun AlertView(a: Alert, top: Dp) {
     val s by Prefs.settings.collectAsState()
     val app = remember(a.pkg) { Apps.list.value.firstOrNull { it.pkg == a.pkg } }
-    Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (a.icon != null) Image(a.icon, null, Modifier.size(44.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-        else if (app != null) com.nortch.app.ui.common.AppIconImage(app, 44.dp, s.iconShape)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(a.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (app != null) Text(app.label, color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, maxLines = 1)
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxWidth().height(top - 2.dp)) {
+            Split({
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (app != null) com.nortch.app.ui.common.AppIconImage(app, 15.dp, "circle")
+                    Spacer(Modifier.width(6.dp))
+                    Text(app?.label ?: "Message", color = Color.White.copy(alpha = 0.6f), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }, {
+                Text(since(a.at), color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, maxLines = 1)
+            }, Modifier.padding(horizontal = 6.dp))
+        }
+        Row(
+            Modifier.fillMaxWidth().weight(1f).padding(start = 16.dp, end = 18.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            when {
+                a.icon != null -> Image(a.icon, null, Modifier.size(40.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                app != null -> com.nortch.app.ui.common.AppIconImage(app, 40.dp, s.iconShape)
             }
-            Text(a.text, color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                if (a.title.isNotBlank()) Text(a.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (a.text.isNotBlank()) Text(a.text, color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

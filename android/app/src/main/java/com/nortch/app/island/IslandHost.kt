@@ -353,7 +353,8 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         val p = overlayParams(w, h, false).apply {
             gravity = Gravity.TOP or Gravity.START
             x = Prefs.long("flx", ((d.widthPixels - w) / 2).toLong()).toInt()
-            y = Prefs.long("fly", (d.heightPixels * 0.62f).toLong()).toInt()
+            // Starts in the upper part of the screen, under the island (drag it anywhere).
+            y = Prefs.long("fly", (d.heightPixels * 0.2f).toLong()).toInt()
             flags = flags and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
         }
         val v = compose {

@@ -183,10 +183,43 @@ private fun MusicTab(n: NowPlaying, track0: LyricTrack?, lyric0: androidx.compos
             }
             Bars(n.playing, Color(n.color))
         }
-        Box(Modifier.fillMaxWidth().height(26.dp).padding(top = 6.dp), contentAlignment = Alignment.CenterStart) {
+        // The line being sung (glowing as it fills) with the next one under it. Tap the
+        // lyrics to fix their timing for this song, if they're early or late.
+        var adjust by remember { mutableStateOf(false) }
+        val offsets by com.nortch.app.lyrics.Lyrics.offsets.collectAsState()
+        val offset = offsets[n.key] ?: 0L
+        LaunchedEffect(adjust, offset) {
+            if (adjust) {
+                delay(5000)
+                adjust = false
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth().height(60.dp).padding(top = 4.dp)
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { if (track != null) adjust = !adjust },
+            contentAlignment = Alignment.CenterStart,
+        ) {
             val l = lyric.value
-            if (l != null && l.line.isNotEmpty()) AnimatedContent(l.index, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "pl") { idx ->
-                LiveKaraoke(track?.shown?.lines?.getOrNull(idx)?.text ?: l.line, track, idx, 14.5.sp, Modifier.fillMaxWidth(), color = Color.White)
+            if (adjust) TimingRow(n.key, offset)
+            else if (l != null && (l.line.isNotEmpty() || l.gap != null)) AnimatedContent(
+                l.index,
+                transitionSpec = {
+                    (androidx.compose.animation.slideInVertically(androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 400f)) { it / 2 } + fadeIn(tween(220, 40))) togetherWith
+                        (androidx.compose.animation.slideOutVertically(tween(200)) { -it / 2 } + fadeOut(tween(140)))
+                },
+                label = "pl",
+            ) { idx ->
+                val lines = track?.shown?.lines
+                val text = lines?.getOrNull(idx)?.text.orEmpty()
+                val next = lines?.getOrNull(idx + 1)?.text.orEmpty()
+                Column(Modifier.fillMaxWidth()) {
+                    if (text.isEmpty()) GapDots({ gapProgress(track) }, n.playing, Color.White, Modifier.padding(vertical = 5.dp))
+                    else KaraokeLine(
+                        text, { lineProgress(track, idx) }, 15.5.sp, Modifier.fillMaxWidth(), playing = n.playing, center = false,
+                        glow = androidx.compose.ui.graphics.lerp(Color(n.color), Color.White, 0.4f).copy(alpha = 0.6f), weight = FontWeight.Bold,
+                    )
+                    if (next.isNotEmpty()) Text(next, color = Color.White.copy(alpha = 0.4f), fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
+                }
             }
         }
         Spacer(Modifier.weight(1f))
@@ -220,6 +253,39 @@ private fun MusicTab(n: NowPlaying, track0: LyricTrack?, lyric0: androidx.compos
                 ctx.startActivity(Intent(ctx, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
+    }
+}
+
+/** Lyrics early or late? Nudge them for this song (remembered). */
+@Composable
+private fun TimingRow(key: String, offset: Long) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Lyrics timing", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            val secs = "%.1f".format(kotlin.math.abs(offset) / 1000f)
+            Text(
+                when {
+                    offset > 0 -> "Showing $secs s earlier"
+                    offset < 0 -> "Showing $secs s later"
+                    else -> "On the song's own timing"
+                },
+                color = Dim, fontSize = 11.sp,
+            )
+        }
+        TimingChip("Later") { com.nortch.app.lyrics.Lyrics.nudge(key, -300) }
+        Spacer(Modifier.width(6.dp))
+        TimingChip("Earlier") { com.nortch.app.lyrics.Lyrics.nudge(key, 300) }
+        if (offset != 0L) {
+            Spacer(Modifier.width(6.dp))
+            TimingChip("Reset") { com.nortch.app.lyrics.Lyrics.setOffset(key, 0) }
+        }
+    }
+}
+
+@Composable
+private fun TimingChip(label: String, onClick: () -> Unit) {
+    Box(Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(Chip).clickable(onClick = onClick).padding(horizontal = 11.dp), contentAlignment = Alignment.Center) {
+        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
