@@ -76,6 +76,22 @@ class IslandLogicTest {
         assertEquals(11, com.nortch.app.lyrics.Lyrics.at(shown, 44_000L, 2_000).index)
     }
 
+    private fun playing(pos: Long, at: Long, title: String = "Song", on: Boolean = true) =
+        com.nortch.app.media.NowPlaying(title, "Artist", "", 200_000, pos, at, 1f, on, "pkg", false, null, 0)
+
+    @Test
+    fun repeatedPlayerReportsAreNotNews() {
+        val a = playing(10_000, 1_000)
+        // Same song, still playing, position exactly where it should be 0.5 s later: nothing changed.
+        org.junit.Assert.assertTrue(com.nortch.app.media.practicallySame(a, playing(10_500, 1_500)))
+        // A seek, a pause and a new song are all news.
+        org.junit.Assert.assertFalse(com.nortch.app.media.practicallySame(a, playing(60_000, 1_500)))
+        org.junit.Assert.assertFalse(com.nortch.app.media.practicallySame(a, playing(10_500, 1_500, on = false)))
+        org.junit.Assert.assertFalse(com.nortch.app.media.practicallySame(a, playing(10_500, 1_500, title = "Other")))
+        org.junit.Assert.assertFalse(com.nortch.app.media.practicallySame(null, a))
+        org.junit.Assert.assertTrue(com.nortch.app.media.practicallySame(null, null))
+    }
+
     @Test
     fun searchTextIsLowercaseWords() {
         val e = com.nortch.app.media.NotifEntry(1, "k", "p", "Priya", "Coming to Marina, 6 PM?", 0)

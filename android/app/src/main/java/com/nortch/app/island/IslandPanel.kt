@@ -293,7 +293,13 @@ private fun TimingChip(label: String, onClick: () -> Unit) {
 @Composable
 private fun SmoothBar(n: NowPlaying, modifier: Modifier) {
     val frame = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
-    LaunchedEffect(n) { if (n.playing) while (true) androidx.compose.runtime.withFrameMillis { frame.longValue = it } }
+    // The bar moves under a pixel a second: ten redraws a second look just as smooth as sixty.
+    LaunchedEffect(n) {
+        if (n.playing) while (true) {
+            frame.longValue = android.os.SystemClock.uptimeMillis()
+            delay(100)
+        }
+    }
     androidx.compose.foundation.Canvas(modifier.clip(RoundedCornerShape(2.dp))) {
         @Suppress("UNUSED_EXPRESSION") frame.longValue
         val f = (n.position() / n.durationMs.toFloat()).coerceIn(0f, 1f)

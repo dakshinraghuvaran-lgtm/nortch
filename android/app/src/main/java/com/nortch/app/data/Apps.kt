@@ -77,7 +77,7 @@ object Apps {
         ctx.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
                 i.data?.schemeSpecificPart?.let { pkg -> clearIcons(pkg) }
-                reload()
+                reloadSoon()
             }
         }, filter)
     }
@@ -99,8 +99,20 @@ object Apps {
         state.value = apps
     }
 
+    private val reloadHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val reloadRun = Runnable { reload() }
+
+    /** An app update sends several "package changed" broadcasts in a row: reload the list once, after they settle. */
+    private fun reloadSoon() {
+        reloadHandler.removeCallbacks(reloadRun)
+        reloadHandler.postDelayed(reloadRun, 800)
+    }
+
+    private var reloadJob: kotlinx.coroutines.Job? = null
+
     fun reload() {
-        io.launch {
+        reloadJob?.cancel()
+        reloadJob = io.launch {
             val pm = ctx.packageManager
             val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             val found = try {

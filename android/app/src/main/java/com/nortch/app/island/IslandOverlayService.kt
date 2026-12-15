@@ -73,6 +73,16 @@ class IslandOverlayService : Service() {
     private fun pollRecents() {
         main.postDelayed({
             if (host == null) return@postDelayed
+            // Screen off: nothing is being opened, so don't wake the phone to look.
+            val awake = try {
+                (getSystemService(POWER_SERVICE) as android.os.PowerManager).isInteractive
+            } catch (_: Exception) {
+                true
+            }
+            if (!awake) {
+                pollRecents()
+                return@postDelayed
+            }
             try {
                 val um = getSystemService(USAGE_STATS_SERVICE) as UsageStatsManager
                 val now = System.currentTimeMillis()

@@ -63,11 +63,23 @@ fun KaraokeLine(
     minScale: Float = 0.78f,
 ) {
     val frame = remember { mutableLongStateOf(0L) }
+    // The fill only needs 60 redraws a second even on a 90/120 Hz screen, and 30 on a phone
+    // with little memory — the eye can't tell on a slow glide, the battery can.
+    val step = if (Device.low) 30L else 15L
     LaunchedEffect(playing, text) {
-        if (playing) while (true) withFrameMillis { frame.longValue = it }
+        if (playing) {
+            var last = 0L
+            while (true) withFrameMillis { t ->
+                if (t - last >= step) {
+                    last = t
+                    frame.longValue = t
+                }
+            }
+        }
     }
     val measurer = rememberTextMeasurer(cacheSize = 6)
     val density = LocalDensity.current
+    // The soft blur around the sung words is the costly part: lighter phones get a crisp fill.
     val soft = !Device.low
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val maxW = if (constraints.hasBoundedWidth) constraints.maxWidth else with(density) { 360.dp.roundToPx() }
@@ -76,7 +88,9 @@ fun KaraokeLine(
         }
         val pad = with(density) { 6.dp.roundToPx() }
         val hDp = with(density) { (layout.size.height + pad * 2).toDp() }
-        Canvas(Modifier.fillMaxWidth().requiredHeight(hDp).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+        // The extra off-screen layer is only for a line that slides (its ends fade out).
+        val slides = maxLines == 1 && layout.size.width > maxW
+        Canvas(Modifier.fillMaxWidth().requiredHeight(hDp).graphicsLayer { compositingStrategy = if (slides) CompositingStrategy.Offscreen else CompositingStrategy.Auto }) {
             @Suppress("UNUSED_EXPRESSION") frame.longValue
             val w = layout.size.width.toFloat()
             val h = layout.size.height.toFloat()
@@ -106,7 +120,7 @@ fun KaraokeLine(
                 if (p > 0f) {
                     val c = drawContext.canvas
                     c.saveLayer(Rect(-m, -m, w + m, h + m), Paint())
-                    drawText(layout, color, shadow = glow?.let { Shadow(it, Offset.Zero, if (soft) 13f else 0f) })
+                    drawText(layout, color, shadow = if (soft) glow?.let { Shadow(it, Offset.Zero, 13f) } else null)
                     if (p < 1f) {
                         val edge = layout.layoutInput.style.fontSize.toPx() * 1.2f
                         val top = if (line == 0) -m else layout.getLineTop(line)

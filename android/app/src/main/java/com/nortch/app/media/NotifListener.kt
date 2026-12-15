@@ -108,11 +108,13 @@ class NotifListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         if (Notifs.service == this) Notifs.service = null
+        main.removeCallbacks(recountRun)
+        counting = false
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
-        recount()
+        recountSoon()
         val n = sbn.notification ?: return
         if (sbn.packageName == packageName) return
         val extras = n.extras
@@ -189,7 +191,7 @@ class NotifListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn ?: return
         seen.remove(sbn.key)
-        recount()
+        recountSoon()
         if (Notifs.call.value?.key == sbn.key) Notifs.call.value = null
         if (Notifs.timer.value?.key == sbn.key) Notifs.timer.value = null
         lastLook.remove(sbn.key)
@@ -403,8 +405,23 @@ class NotifListener : NotificationListenerService() {
         null
     }
 
+    private val recountRun = Runnable { recount() }
+
+    /**
+     * Downloads and timers update their notification several times a second, and counting
+     * means asking Android for every active notification: do it once after a burst settles.
+     */
+    private fun recountSoon() {
+        if (counting) return
+        counting = true
+        main.postDelayed(recountRun, 350)
+    }
+
+    private var counting = false
+
     /** Unread notifications per app, for the icon badges. */
     private fun recount() {
+        counting = false
         val list = try {
             activeNotifications ?: return
         } catch (_: Exception) {

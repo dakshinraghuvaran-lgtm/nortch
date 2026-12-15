@@ -26,6 +26,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.max
@@ -108,10 +109,14 @@ object MediaHub {
         manager = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
         scope.launch { LocalPlayer.state.collect { recompute() } }
         scope.launch { Prefs.settings.collect { recompute() } }
+        // The once-a-second check only runs while there's a sleep timer to watch — not forever.
         scope.launch {
-            while (true) {
-                delay(1000)
-                checkSleep()
+            sleepAt.collectLatest { at ->
+                // (-1 = "end of this song": that's handled when the song changes.)
+                while (at > 0L) {
+                    delay(1000)
+                    checkSleep()
+                }
             }
         }
         listenerReady()
@@ -221,7 +226,7 @@ object MediaHub {
         } ?: next
         val before = state.value
         if (shown != null && !shown.playing && before != null && (before.playing || before.key != shown.key)) stoppedAt.value = SystemClock.elapsedRealtime()
-        state.value = shown
+        if (!practicallySame(before, shown)) state.value = shown
         if (shown?.key != before?.key) {
             if (shown != null && shown.title.isNotBlank()) Lyrics.trackChanged(shown.title, shown.artist, shown.album, shown.durationMs)
             else Lyrics.trackChanged("", "", "", 0)
@@ -367,9 +372,19 @@ object MediaHub {
             sleepAt.value = 0
             pauseEverything()
         }
-        // Keep the optimistic state honest, and the clock of apps that don't report it fresh.
         if (optimistic != null) recompute()
     }
+}
+
+/**
+ * Some players report their state every half second with the same song, the same pause/play
+ * and a position that's just where it would be anyway. That's not news: not telling the
+ * island saves it from redoing its layout over and over.
+ */
+internal fun practicallySame(a: NowPlaying?, b: NowPlaying?): Boolean {
+    if (a == null || b == null) return a == null && b == null
+    if (a.copy(positionMs = 0, positionAt = 0) != b.copy(positionMs = 0, positionAt = 0)) return false
+    return kotlin.math.abs(a.position() - b.position()) < 400
 }
 
 /** A lively colour from an album cover (no library: a small vibrant-colour vote). */

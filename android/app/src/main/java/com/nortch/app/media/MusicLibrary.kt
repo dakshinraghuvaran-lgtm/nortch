@@ -52,10 +52,12 @@ object MusicLibrary {
         if (!watching) {
             watching = true
             c.contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, object : ContentObserver(Handler(Looper.getMainLooper())) {
-                override fun onChange(selfChange: Boolean) = load(c)
+                // A media scan reports every file it touches: wait for it to settle, then load once.
+                override fun onChange(selfChange: Boolean) = loadSoon(c)
             })
         }
-        io.launch {
+        loadJob?.cancel()
+        loadJob = io.launch {
             val list = ArrayList<Song>()
             val proj = arrayOf(
                 MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM,
@@ -85,10 +87,27 @@ object MusicLibrary {
                 }
             } catch (_: Exception) {
             }
-            byId = list.associateBy { it.id }
-            state.value = list
+            // Nothing new (a scan that changed nothing we show): don't wake everything that watches the list.
+            if (list != state.value) {
+                byId = list.associateBy { it.id }
+                state.value = list
+            }
             loaded.value = true
         }
+    }
+
+    private var loadJob: kotlinx.coroutines.Job? = null
+    private val later = Handler(Looper.getMainLooper())
+    private var laterRun: Runnable? = null
+
+    private fun loadSoon(c: Context) {
+        laterRun?.let { later.removeCallbacks(it) }
+        val r = Runnable {
+            laterRun = null
+            load(c)
+        }
+        laterRun = r
+        later.postDelayed(r, 2000)
     }
 
     /** The album cover (full size up to [size] px), or null. Call off the main thread. */

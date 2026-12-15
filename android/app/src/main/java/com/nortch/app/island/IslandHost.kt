@@ -483,9 +483,16 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
     private val shots = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean, uri: Uri?) {
             if (!Prefs.now.island.screenshots || !Perms.images(ctx)) return
-            scope.launch { checkScreenshot() }
+            // Any photo or download changes the gallery: look once, shortly after the last change.
+            shotJob?.cancel()
+            shotJob = scope.launch {
+                delay(350)
+                checkScreenshot()
+            }
         }
     }
+
+    private var shotJob: kotlinx.coroutines.Job? = null
 
     private suspend fun checkScreenshot() {
         val found = withContext(Dispatchers.IO) {

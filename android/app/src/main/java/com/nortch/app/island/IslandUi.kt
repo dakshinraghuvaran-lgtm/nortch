@@ -178,7 +178,7 @@ fun rememberLyricTrack(np: NowPlaying?, on: Boolean): LyricTrack? {
 /**
  * The line being sung. Changes only when a new line starts (timed to the line, not
  * polled), so the island re-lays itself out once per line; the karaoke fill moves
- * every frame in [LiveKaraoke] without recomposing anything.
+ * every frame in [KaraokeLine] without recomposing anything.
  */
 @Composable
 fun rememberLyricLine(track: LyricTrack?): State<LineState?> = produceState(track?.at(), track) {
@@ -201,38 +201,6 @@ fun rememberLyricLine(track: LyricTrack?): State<LineState?> = produceState(trac
 @Deprecated("Use rememberLyricTrack + rememberLyricLine")
 @Composable
 fun rememberLyricState(np: NowPlaying?, on: Boolean): State<LineState?> = rememberLyricLine(rememberLyricTrack(np, on))
-
-/**
- * A lyric line with the sung part bright and the rest dim, the fill gliding every
- * frame while the song plays — drawn, not recomposed (light on the phone).
- */
-@Composable
-fun LiveKaraoke(
-    text: String,
-    track: LyricTrack?,
-    index: Int,
-    textSize: androidx.compose.ui.unit.TextUnit,
-    modifier: Modifier = Modifier,
-    weight: FontWeight = FontWeight.SemiBold,
-    color: Color = Color.White,
-) {
-    val frame = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
-    val playing = track?.np?.playing == true
-    LaunchedEffect(track, index, playing) {
-        if (playing) while (true) androidx.compose.runtime.withFrameMillis { frame.longValue = it }
-    }
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Text(text, color = color.copy(alpha = 0.42f), fontSize = textSize, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(
-            text, color = color, fontSize = textSize, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.drawWithContent {
-                @Suppress("UNUSED_EXPRESSION") frame.longValue
-                val p = track?.at()?.let { st -> if (st.index == index) st.progress else if (st.index > index) 1f else 0f } ?: 1f
-                clipRect(right = size.width * p) { this@drawWithContent.drawContent() }
-            },
-        )
-    }
-}
 
 /** The song's position, for seek bars (ticks only while playing). */
 @Composable
