@@ -96,6 +96,8 @@ data class IslandSettings(
     val beatGlow: Boolean = true,
     /** Keep your last 100 notifications in the island (on this phone only). */
     val history: Boolean = true,
+    /** Real liquid glass (beta): the cards blur and bend moving light behind them. */
+    val realGlass: Boolean = false,
 )
 
 data class MusicSettings(
@@ -208,7 +210,7 @@ data class Settings(
             put("offsetY", i.offsetY); put("offsetX", i.offsetX); put("liveLyrics", i.liveLyrics); put("hud", i.hud)
             put("replaceVolume", i.replaceVolume); put("charging", i.charging); put("screenshots", i.screenshots)
             put("notifications", i.notifications); put("downloads", i.downloads); put("hideLandscape", i.hideLandscape)
-            put("beatGlow", i.beatGlow); put("history", i.history)
+            put("beatGlow", i.beatGlow); put("history", i.history); put("realGlass", i.realGlass)
         })
         put("music", JSONObject().apply {
             val m = music
@@ -333,6 +335,7 @@ data class Settings(
                         hideLandscape = i.optBoolean("hideLandscape", di.hideLandscape),
                         beatGlow = i.optBoolean("beatGlow", di.beatGlow),
                         history = i.optBoolean("history", di.history),
+                        realGlass = i.optBoolean("realGlass", di.realGlass),
                     ),
                     music = MusicSettings(
                         source = m.optString("source", dm.source),

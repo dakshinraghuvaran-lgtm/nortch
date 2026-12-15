@@ -155,7 +155,13 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
     LaunchedEffect(pager.currentPage) {
         chips.animateScrollTo(with(density) { (37.dp * pager.currentPage - 70.dp).toPx().toInt().coerceAtLeast(0) })
     }
-    Column(Modifier.fillMaxSize().aurora(np?.color?.let { Color(it) }).padding(start = 14.dp, end = 14.dp, top = top, bottom = 12.dp)) {
+    // Real liquid glass (beta, in Settings): moving light behind, and every glass card blurs
+    // and bends it. Otherwise the light, drawn glass over a still glow.
+    val s by Prefs.settings.collectAsState()
+    val lead = np?.color?.let { Color(it) }
+    val scene = rememberGlassScene(s.island.realGlass, lead ?: Color(0xFF3A7BFF))
+    androidx.compose.runtime.CompositionLocalProvider(LocalGlassScene provides scene) {
+    Column(Modifier.fillMaxSize().then(if (scene != null) Modifier.glassStage(scene) else Modifier.aurora(lead)).padding(start = 14.dp, end = 14.dp, top = top, bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).horizontalScroll(chips), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 tabs.forEachIndexed { k, t ->
@@ -199,6 +205,7 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
                 }
             }
         }
+    }
     }
 }
 

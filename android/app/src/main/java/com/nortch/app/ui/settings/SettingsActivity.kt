@@ -268,6 +268,7 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                     ToggleRow("Stay visible when nothing's happening", i.idlePill, "Off: hidden until there's music, a message, a copy, a call…") { v -> island { it.copy(idlePill = v) } }
                     ToggleRow("Open from the camera", i.tapZone, "While it's hidden: touch the camera and pull down a little to open it (a tap alone does nothing)") { v -> island { it.copy(tapZone = v) } }
                     ToggleRow("Show when you copy something", i.copyMoments, "Needs the Accessibility extra powers") { v -> island { it.copy(copyMoments = v) } }
+                    ToggleRow("Real liquid glass (beta)", i.realGlass, com.nortch.app.island.GlassPower.describe()) { v -> island { it.copy(realGlass = v) } }
                     ToggleRow("Light edge", i.outline, "A thin outline, so you can see the island on dark screens") { v -> island { it.copy(outline = v) } }
                     ToggleRow("Show it lower", i.lower, "Just below the status bar, if your phone hides it at the very top") { v -> island { it.copy(lower = v) } }
                     ToggleRow("Fit around the camera", i.autoPosition, "Lines the island up with your camera hole") { v -> island { it.copy(autoPosition = v) } }

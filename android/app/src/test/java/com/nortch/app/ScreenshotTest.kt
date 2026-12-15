@@ -263,6 +263,30 @@ class ScreenshotTest {
     }
 
     @Test
+    fun islandRealGlassClips() {
+        Prefs.update { it.copy(island = it.island.copy(realGlass = true)) }
+        com.nortch.app.island.Clips.clear()
+        listOf("OTP is 482913", "Chennai Central → Bengaluru, 7:10 am", "https://maps.app.goo.gl/xyz", "Happy birthday da! 🎉").forEach { com.nortch.app.island.Clips.add(it) }
+        islandShot("clips")
+        Prefs.update { it.copy(island = it.island.copy(realGlass = false)) }
+    }
+
+    @Test
+    fun islandRealGlassAlerts() {
+        Prefs.update { it.copy(island = it.island.copy(realGlass = true)) }
+        val now = System.currentTimeMillis()
+        com.nortch.app.media.NotifHistory.preview(
+            listOf(
+                com.nortch.app.media.NotifEntry(6, "a", "pkg2", "Priya", "Bro, are you coming tonight? 🎉", now - 30_000),
+                com.nortch.app.media.NotifEntry(5, "b", "pkg7", "Amma", "Saapittiya? Call me when you're free", now - 12 * 60_000),
+                com.nortch.app.media.NotifEntry(4, "c", "pkg13", "Your order is out for delivery", "Arriving by 7:30 pm · track it in the app", now - 2 * 3600_000),
+            )
+        )
+        islandShot("alerts")
+        Prefs.update { it.copy(island = it.island.copy(realGlass = false)) }
+    }
+
+    @Test
     fun islandAppsTab() {
         com.nortch.app.island.Recents.pkgs.value = listOf("pkg13", "pkg2", "pkg5", "pkg7", "pkg0")
         islandShot("apps")
