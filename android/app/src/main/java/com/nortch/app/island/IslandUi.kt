@@ -350,7 +350,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
             "alerts" -> 372.dp
             "controls" -> 350.dp
             "clips", "search" -> 330.dp
-            "apps" -> 252.dp
+            "apps" -> 336.dp
             "shelf" -> 214.dp
             else -> 252.dp
         }
@@ -395,7 +395,6 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val side = remember { Animatable(0f) }
     val feelScope = androidx.compose.runtime.rememberCoroutineScope()
     // Pulling the island open with a finger: the finger drives the size.
-    var pulling by remember { mutableStateOf(false) }
     // A finger is down on the hidden island: the window is made ready before it moves.
     var armed by remember { mutableStateOf(false) }
     val camX = camera?.let { it.centerX - it.screenWidth / 2 }
@@ -415,16 +414,16 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val openPx = with(density) { fullSize(View.OPEN, pullTab).let { (w, h) -> floatArrayOf(w.toPx(), h.toPx(), radiusOf(h).toPx(), earOf(h).toPx()) } }
     val dotPx = with(density) { floatArrayOf(dotW.toPx(), dotH.toPx(), if (notch) dotH.toPx() * 0.5f else dotH.toPx() / 2, dotEar.toPx()) }
 
-    LaunchedEffect(tw, th, radius, earT, x, y, touchable, focusable, pulling, armed) {
+    LaunchedEffect(tw, th, radius, earT, x, y, touchable, focusable, armed) {
         val (twp, thp) = with(density) { tw.toPx() to th.toPx() }
         val (rp, ep) = with(density) { radius.toPx() to earT.toPx() }
         // A finger is on it: keep the window big enough for the whole pull, nothing else.
-        if (pulling || (armed && twp == 0f)) {
+        if (armed && twp == 0f) {
             win[0] = maxOf(win[0], openPx[0] + glow * 2, aw.value + glow * 2)
             win[1] = maxOf(win[1], openPx[1] + glow + stretchRoom, ah.value + glow)
             onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, true, false, fast = true))
             // Safety: a touch that never finished must not leave an invisible window behind.
-            if (armed && !pulling) {
+            if (armed) {
                 delay(2500)
                 armed = false
             }
@@ -502,44 +501,12 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     ctl.swipeTracks = i.swipeTracks
     ctl.homeTab = pullTab
     ctl.onArm = { on -> armed = on }
-    ctl.onPullStart = {
-        val sw = if (aw.value > 0f) aw.value else dotPx[0]
-        val sh = if (aw.value > 0f) ah.value else dotPx[1]
-        val sr = if (aw.value > 0f) ar.value else dotPx[2]
-        val se = if (aw.value > 0f) ae.value else dotPx[3]
-        ctl.start = floatArrayOf(sw, sh, sr, se)
-        ctl.passed = false
-        pulling = true
+    // One simple swipe down opens the whole island: it springs straight from the camera (or
+    // the pill) to full size — nothing half-open trailing under the finger.
+    ctl.onSwipeOpen = {
+        Haptics.tick(view0)
         armed = false
         IslandEvents.open(pullTab)
-        feelScope.launch { vis.snapTo(1f); aw.snapTo(sw); ah.snapTo(sh); ar.snapTo(sr); ae.snapTo(se) }
-    }
-    // Pull it open: the island follows the finger down, opening as you pull. A short pull
-    // (past [openAt]) or a quick flick opens it when you let go; less, and it slips back.
-    val pullRange = with(density) { 130.dp.toPx() }
-    val openAt = with(density) { 22.dp.toPx() }
-    ctl.onPull = { dy ->
-        val f = (dy / pullRange).coerceIn(0f, 1f)
-        val e = 1f - (1f - f) * (1f - f)
-        val extra = (dy - pullRange).coerceAtLeast(0f) * 0.12f
-        val st = ctl.start
-        if (!ctl.passed && dy > openAt) {
-            ctl.passed = true
-            Haptics.tick(view0)
-        } else if (ctl.passed && dy < openAt * 0.5f) ctl.passed = false
-        feelScope.launch {
-            aw.snapTo(mix(st[0], openPx[0], e))
-            ah.snapTo(mix(st[1], openPx[1], e) + extra.coerceAtMost(stretchRoom))
-            ar.snapTo(mix(st[2], openPx[2], e))
-            ae.snapTo(mix(st[3], openPx[3], e))
-        }
-    }
-    ctl.onPullEnd = { dy, velocity ->
-        val flick = with(density) { 380.dp.toPx() }
-        val back = with(density) { -260.dp.toPx() }
-        val opened = velocity > flick || (dy > openAt && velocity > back)
-        if (!opened) IslandEvents.close()
-        pulling = false
     }
     // Volume or brightness showing: slide a finger along the island to change it right there.
     ctl.onHudStart = {
@@ -697,11 +664,7 @@ private class PullCtl {
     var open = false
     var swipeTracks = true
     var onArm: (Boolean) -> Unit = {}
-    var onPullStart: () -> Unit = {}
-    var onPull: (Float) -> Unit = {}
-    var onPullEnd: (Float, Float) -> Unit = { _, _ -> }
-    var start = floatArrayOf(0f, 0f, 0f, 0f)
-    var passed = false
+    var onSwipeOpen: () -> Unit = {}
     var homeTab = "apps"
     var onHudStart: () -> Unit = {}
     var onHudDrag: (Float) -> Unit = {}
@@ -769,23 +732,18 @@ private fun Modifier.islandGestures(
                 res
             }
             scope.launch { press.animateTo(0f, soft) }
-            // Pull down: the island follows the finger open.
-            // (From the hidden camera spot a slanted pull counts too: sideways does nothing there.)
+            // A swipe down (just past the touch slop) opens the whole island at once.
+            // (From the hidden camera spot a slanted swipe counts too: sideways does nothing there.)
             val downward = dy > 0 && (if (view == View.NONE) dy * 2f > abs(dx) else dy > abs(dx))
             if (first == 1 && downward && !open && view in compact) {
-                ctl.onPullStart()
-                var last = dy
+                ctl.onSwipeOpen()
+                // The rest of this touch belongs to the opening: let it run out.
                 while (true) {
                     val ev = awaitPointerEvent()
                     val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                    val p = at(c)
-                    vt.addPosition(c.uptimeMillis, p)
                     c.consume()
-                    last = p.y - y0
-                    ctl.onPull((last - slop).coerceAtLeast(0f))
-                    if (c.changedToUp()) break
+                    if (c.changedToUp() || !c.pressed) break
                 }
-                ctl.onPullEnd((last - slop).coerceAtLeast(0f), vt.calculateVelocity().y)
                 return@awaitEachGesture
             }
             // Volume / brightness showing: slide along it to change the level.

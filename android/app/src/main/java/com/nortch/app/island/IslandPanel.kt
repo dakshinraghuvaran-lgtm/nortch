@@ -10,6 +10,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.draganddrop.dragAndDropSource
@@ -70,6 +72,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draganddrop.DragAndDropTransferData
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -102,7 +105,14 @@ import kotlinx.coroutines.withContext
 private val Dim = Color.White.copy(alpha = 0.55f)
 private val Chip = Color(0x1FFFFFFF)
 
-/** The open island: Music · Controls · Search · Alerts · Shelf · Clips · Apps. */
+private class TabDef(val key: String, val icon: ImageVector, val label: String)
+
+/**
+ * The open island: Music · Controls · Search · Alerts · Shelf · Clips · Apps. Swipe left or
+ * right anywhere in it to move between them (the next one slides in with the finger), or
+ * tap a chip. A faint glow behind it all shows through the glass.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp = 12.dp, track: LyricTrack? = null, lyric: androidx.compose.runtime.State<com.nortch.app.lyrics.LineState?>? = null) {
     // The panel's body arrives a frame after the island starts opening, so the
@@ -113,19 +123,47 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
         androidx.compose.runtime.withFrameNanos { }
         ready = true
     }
-    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = top, bottom = 12.dp)) {
+    val hasMusic = np != null
+    val tabs = remember(hasMusic) {
+        buildList {
+            if (hasMusic) add(TabDef("music", Icons.Rounded.MusicNote, "Music"))
+            add(TabDef("controls", Icons.Rounded.Tune, "Controls"))
+            add(TabDef("search", Icons.Rounded.Search, "Search"))
+            add(TabDef("alerts", Icons.Rounded.Notifications, "Alerts"))
+            add(TabDef("shelf", Icons.Rounded.Inventory2, "Shelf"))
+            add(TabDef("clips", Icons.Rounded.ContentPaste, "Clips"))
+            add(TabDef("apps", Icons.Rounded.Apps, "Apps"))
+        }
+    }
+    val index = tabs.indexOfFirst { it.key == tab }.coerceAtLeast(0)
+    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = index) { tabs.size }
+    // A chip tapped (or a tab chosen elsewhere): glide to it.
+    LaunchedEffect(index, tabs) {
+        if (pager.isScrollInProgress) return@LaunchedEffect
+        if (pager.pageCount != tabs.size || kotlin.math.abs(pager.currentPage - index) > 2) pager.scrollToPage(index)
+        else if (pager.currentPage != index) pager.animateScrollToPage(index)
+    }
+    // A swipe: the section it's heading to becomes the island's section (and its size).
+    LaunchedEffect(pager, tabs) {
+        androidx.compose.runtime.snapshotFlow { pager.targetPage to pager.isScrollInProgress }.collect { (p, moving) ->
+            if (moving) tabs.getOrNull(p)?.let { if (IslandEvents.tab.value != it.key) IslandEvents.tab.value = it.key }
+        }
+    }
+    // Keep the lit chip in view.
+    val chips = rememberScrollState()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    LaunchedEffect(pager.currentPage) {
+        chips.animateScrollTo(with(density) { (37.dp * pager.currentPage - 70.dp).toPx().toInt().coerceAtLeast(0) })
+    }
+    Column(Modifier.fillMaxSize().aurora(np?.color?.let { Color(it) }).padding(start = 14.dp, end = 14.dp, top = top, bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (np != null) TabChip(Icons.Rounded.MusicNote, "Music", tab == "music") { IslandEvents.tab.value = "music" }
-                TabChip(Icons.Rounded.Tune, "Controls", tab == "controls") { IslandEvents.tab.value = "controls" }
-                TabChip(Icons.Rounded.Search, "Search", tab == "search") { IslandEvents.tab.value = "search" }
-                TabChip(Icons.Rounded.Notifications, "Alerts", tab == "alerts") { IslandEvents.tab.value = "alerts" }
-                TabChip(Icons.Rounded.Inventory2, "Shelf", tab == "shelf") { IslandEvents.tab.value = "shelf" }
-                TabChip(Icons.Rounded.ContentPaste, "Clips", tab == "clips") { IslandEvents.tab.value = "clips" }
-                TabChip(Icons.Rounded.Apps, "Apps", tab == "apps") { IslandEvents.tab.value = "apps" }
+            Row(Modifier.weight(1f).horizontalScroll(chips), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                tabs.forEachIndexed { k, t ->
+                    TabChip(t.icon, t.label, pager.currentPage == k) { IslandEvents.tab.value = t.key }
+                }
             }
             Spacer(Modifier.width(6.dp))
-            Box(Modifier.size(30.dp).clip(CircleShape).background(Chip).clickable { IslandEvents.close() }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(30.dp).clip(CircleShape).liquidGlass(15.dp).clickable { IslandEvents.close() }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.KeyboardArrowUp, "Close", tint = Color.White, modifier = Modifier.size(20.dp))
             }
         }
@@ -134,15 +172,31 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
             Spacer(Modifier.weight(1f))
             return@Column
         }
-        AnimatedContent(tab, transitionSpec = { (fadeIn(tween(220, 60)) + slideInHorizontally(tween(260)) { it / 12 }) togetherWith fadeOut(tween(100)) }, label = "tab", modifier = Modifier.weight(1f)) { t ->
-            when (t) {
-                "music" -> np?.let { MusicTab(it, track, lyric) } ?: AppsTab()
-                "controls" -> ControlsTab()
-                "search" -> SearchTab()
-                "alerts" -> AlertsTab()
-                "shelf" -> ShelfTab()
-                "clips" -> ClipsTab()
-                else -> AppsTab()
+        androidx.compose.foundation.pager.HorizontalPager(
+            pager,
+            Modifier.weight(1f).fillMaxWidth(),
+            beyondViewportPageCount = 0,
+            pageSpacing = 18.dp,
+            verticalAlignment = Alignment.Top,
+            key = { tabs[it].key },
+        ) { page ->
+            // The page leaving dims and steps back a touch; the one arriving comes forward.
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                val off = kotlin.math.abs((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                alpha = 1f - 0.5f * off
+                val sc = 1f - 0.05f * off
+                scaleX = sc
+                scaleY = sc
+            }) {
+                when (tabs[page].key) {
+                    "music" -> np?.let { MusicTab(it, track, lyric) } ?: AppsTab()
+                    "controls" -> ControlsTab()
+                    "search" -> SearchTab()
+                    "alerts" -> AlertsTab()
+                    "shelf" -> ShelfTab()
+                    "clips" -> ClipsTab()
+                    else -> AppsTab()
+                }
             }
         }
     }
@@ -150,14 +204,17 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
 
 @Composable
 private fun TabChip(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+    val bg by androidx.compose.animation.animateColorAsState(if (on) Color.White else Color(0x1FFFFFFF), tween(220), label = "chip")
+    val fg by androidx.compose.animation.animateColorAsState(if (on) Color.Black else Color.White, tween(220), label = "chipText")
     Row(
-        Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (on) Color.White else Chip).clickable(onClick = onClick).padding(horizontal = if (on) 11.dp else 8.dp),
+        Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(bg).clickable(onClick = onClick)
+            .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f)).padding(horizontal = if (on) 11.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, label, tint = if (on) Color.Black else Color.White, modifier = Modifier.size(16.dp))
+        Icon(icon, label, tint = fg, modifier = Modifier.size(16.dp))
         if (on) {
             Spacer(Modifier.width(5.dp))
-            Text(label, color = Color.Black, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(label, color = fg, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
@@ -328,7 +385,7 @@ private fun ShelfTab() {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(end = 4.dp), modifier = Modifier.weight(1f)) {
             item {
                 Column(
-                    Modifier.width(84.dp).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(Chip).clickable {
+                    Modifier.width(84.dp).fillMaxHeight().clip(RoundedCornerShape(16.dp)).liquidGlass(16.dp).clickable {
                         IslandEvents.close()
                         ctx.startActivity(Intent(ctx, PickActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     },
@@ -358,7 +415,7 @@ private fun ShelfTile(item: ShelfItem) {
     }
     Box(Modifier.width(96.dp).fillMaxHeight()) {
         Column(
-            Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C1E))
+            Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).liquidGlass(16.dp)
                 .dragAndDropSource {
                     detectTapGestures(
                         onTap = {
@@ -375,7 +432,7 @@ private fun ShelfTile(item: ShelfItem) {
                     )
                 },
         ) {
-            Box(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF2C2C2E)), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().weight(1f).background(Color(0x14FFFFFF)), contentAlignment = Alignment.Center) {
                 val t = thumb
                 when {
                     t != null -> Image(t, item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -429,15 +486,14 @@ private fun ClipsTab() {
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(clips.size, key = { clips[it].at.toString() + it }) { k ->
                 val c = clips[k]
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF1C1C1E)).clickable { IslandHost.current?.paste(c.text) }.padding(start = 12.dp, top = 9.dp, bottom = 9.dp, end = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(c.text, color = Color.White, fontSize = 13.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(ago(c.at), color = Dim, fontSize = 10.5.sp)
+                LiquidGlass(Modifier.fillMaxWidth(), radius = 16.dp, onClick = { IslandHost.current?.paste(c.text) }) {
+                    Row(Modifier.padding(start = 13.dp, top = 10.dp, bottom = 10.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(c.text, color = Color.White, fontSize = 13.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(ago(c.at), color = Dim, fontSize = 10.5.sp)
+                        }
+                        Icon(Icons.Rounded.Close, "Remove", tint = Dim, modifier = Modifier.size(28.dp).clip(CircleShape).clickable { Clips.remove(c) }.padding(6.dp))
                     }
-                    Icon(Icons.Rounded.Close, "Remove", tint = Dim, modifier = Modifier.size(28.dp).clip(CircleShape).clickable { Clips.remove(c) }.padding(6.dp))
                 }
             }
         }
@@ -470,7 +526,9 @@ private fun AppsTab() {
     val pinned = remember(s.island.apps, s.dock.apps, all) {
         (s.island.apps.ifEmpty { s.dock.apps }).mapNotNull { Apps.get(it) }.ifEmpty { all.take(8) }.take(8)
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+      LiquidGlass(Modifier.fillMaxWidth(), radius = 22.dp) {
+       Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Recent", color = Dim, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         }
@@ -479,7 +537,10 @@ private fun AppsTab() {
         else LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             items(recentApps.size, key = { recentApps[it].key }) { k -> AppCell(recentApps[k], s.iconShape) }
         }
-        Spacer(Modifier.height(10.dp))
+       }
+      }
+      LiquidGlass(Modifier.fillMaxWidth(), radius = 22.dp) {
+       Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Pinned", color = Dim, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Row(
@@ -498,14 +559,22 @@ private fun AppsTab() {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             items(pinned.size, key = { "p" + pinned[it].key }) { k -> AppCell(pinned[k], s.iconShape) }
         }
+       }
+      }
     }
 }
 
 @Composable
 private fun AppCell(a: AppInfo, shape: String) {
     val ctx = LocalContext.current
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val sc by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.88f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 600f), label = "app")
     Column(
-        Modifier.width(54.dp).clickable {
+        Modifier.width(54.dp).graphicsLayer {
+            scaleX = sc
+            scaleY = sc
+        }.clickable(interactionSource = source, indication = null) {
             IslandEvents.close()
             Apps.launch(ctx, a)
         },

@@ -270,8 +270,9 @@ private fun appName(all: List<AppInfo>, pkg: String) = all.firstOrNull { it.pkg 
 
 @Composable
 private fun AnswerRow(icon: ImageVector, text: String, onClick: () -> Unit) {
+    LiquidGlass(Modifier.fillMaxWidth(), radius = 16.dp, tint = Color(0xFFFFE9A8), onClick = onClick) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = Color(0xFFFFD60A), modifier = Modifier.size(20.dp))
@@ -280,6 +281,7 @@ private fun AnswerRow(icon: ImageVector, text: String, onClick: () -> Unit) {
             Text(text, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("Tap to copy", color = Dim, fontSize = 10.5.sp)
         }
+    }
     }
 }
 
@@ -338,7 +340,7 @@ internal fun AlertsTab() {
                         val app = byPkg[pkg]
                         val on = only == pkg
                         Box(
-                            Modifier.size(30.dp).clip(CircleShape).background(if (on) Color.White else Chip).clickable { only = if (on) null else pkg },
+                            Modifier.size(30.dp).clip(CircleShape).then(if (on) Modifier.background(Color.White) else Modifier.liquidGlass(15.dp)).clickable { only = if (on) null else pkg },
                             contentAlignment = Alignment.Center,
                         ) {
                             if (app != null) AppIconImage(app, 22.dp, "circle") else Text(pkg.substringAfterLast('.').take(1).uppercase(), color = if (on) Color.Black else Color.White, fontSize = 12.sp)
@@ -426,8 +428,9 @@ internal fun withDays(list: List<NotifEntry>, now: Long = System.currentTimeMill
 
 @Composable
 private fun NotifRow(e: NotifEntry, app: AppInfo?, picture: androidx.compose.ui.graphics.ImageBitmap?, shape: String, onOpen: (NotifEntry) -> Unit) {
+    LiquidGlass(Modifier.fillMaxWidth(), radius = 18.dp, onClick = { onOpen(e) }) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).clickable { onOpen(e) }.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+        Modifier.padding(start = 10.dp, top = 9.dp, bottom = 9.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(36.dp)) {
@@ -453,6 +456,7 @@ private fun NotifRow(e: NotifEntry, app: AppInfo?, picture: androidx.compose.ui.
             if (e.text.isNotBlank()) Text(e.text, color = Color.White.copy(alpha = 0.75f), fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.Rounded.Close, "Remove", tint = Dim, modifier = Modifier.size(30.dp).clip(CircleShape).clickable { NotifHistory.remove(e.id) }.padding(7.dp))
+    }
     }
 }
 
