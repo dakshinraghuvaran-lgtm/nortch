@@ -238,6 +238,7 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                         Icons.Rounded.BatteryChargingFull,
                         onClick = { com.nortch.app.util.Oem.openAutostart(ctx) },
                     )
+                    PermRow(Icons.Rounded.BatteryChargingFull, "Brightness from the island", com.nortch.app.island.SystemControls.canSetBrightness(ctx), "\"Modify system settings\": lets the island's slider change brightness") { com.nortch.app.island.SystemControls.openBrightnessPermission(ctx) }
                     PermRow(Icons.Rounded.History, "Recent apps", Perms.usage(ctx) || Perms.accessibility(ctx), "Usage access: which apps you opened, for the Apps tab") { Perms.openUsage(ctx) }
                     PermRow(Icons.Rounded.LibraryMusic, "Music & screenshots", Perms.audioFiles(ctx) && Perms.images(ctx), "Your songs, and screenshot previews") {
                         askMedia.launch(if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.POST_NOTIFICATIONS) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE))
@@ -265,7 +266,7 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                     }
                     Choice("Look", listOf("notch" to "Notch (waterdrop phones)", "island" to "Floating island"), i.style) { v -> island { it.copy(style = v) } }
                     ToggleRow("Stay visible when nothing's happening", i.idlePill, "Off: hidden until there's music, a message, a copy, a call…") { v -> island { it.copy(idlePill = v) } }
-                    ToggleRow("Open from the camera", i.tapZone, "While it's hidden: a short swipe down (or a tap) at the camera opens it") { v -> island { it.copy(tapZone = v) } }
+                    ToggleRow("Open from the camera", i.tapZone, "While it's hidden: touch the camera and pull down a little — it springs fully open (a tap alone does nothing)") { v -> island { it.copy(tapZone = v) } }
                     ToggleRow("Show when you copy something", i.copyMoments, "Needs the Accessibility extra powers") { v -> island { it.copy(copyMoments = v) } }
                     ToggleRow("Light edge", i.outline, "A thin outline, so you can see the island on dark screens") { v -> island { it.copy(outline = v) } }
                     ToggleRow("Show it lower", i.lower, "Just below the status bar, if your phone hides it at the very top") { v -> island { it.copy(lower = v) } }
@@ -532,7 +533,7 @@ private fun IslandHero(tick: Int) {
         }
         if (enabled && showing) {
             Spacer(Modifier.height(12.dp))
-            Text("Swipe down a little at the camera (or tap the island) to open Music · Search · Alerts · Shelf · Clips · Apps. Swipe up to close; swipe sideways on the music for the next song. Hold a message to see your last ${com.nortch.app.media.NotifHistory.MAX} notifications.", color = Ui.InkDim, fontSize = 12.5.sp)
+            Text("Pull down a little at the camera to open Music · Controls · Search · Alerts · Shelf · Clips · Apps. Slide along the volume pop-up to change it. Swipe up to close; swipe sideways on the music for the next song. Hold a message to see your last ${com.nortch.app.media.NotifHistory.MAX} notifications.", color = Ui.InkDim, fontSize = 12.5.sp)
             Spacer(Modifier.height(10.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { Chip("Show me", false) { IslandEvents.show(Moment.Hello()) } }

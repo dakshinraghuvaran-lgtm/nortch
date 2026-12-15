@@ -23,6 +23,10 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Recent apps in the island (only if you allow "Usage access"). -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+    <!-- The island's brightness slider ("Modify system settings", asked when you first use it). -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <!-- Ring / Vibrate / Silent from the island (Do Not Disturb). -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <!-- A launcher sees every app that has a launcher icon, and icon packs. -->
     <queries>

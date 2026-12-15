@@ -22,7 +22,7 @@ object IslandEvents {
     val moment = MutableStateFlow<Moment?>(null)
     /** The island is open (the big panel: Music, Search, Alerts, Shelf, Clips, Apps). */
     val expanded = MutableStateFlow(false)
-    /** Which part of the open island: "music" | "search" | "alerts" | "shelf" | "clips" | "apps". */
+    /** Which part of the open island: "music" | "controls" | "search" | "alerts" | "shelf" | "clips" | "apps". */
     val tab = MutableStateFlow("music")
     /** Briefly take focus to read what was just copied (Android only lets a focused app read it). */
     val grab = MutableStateFlow(false)

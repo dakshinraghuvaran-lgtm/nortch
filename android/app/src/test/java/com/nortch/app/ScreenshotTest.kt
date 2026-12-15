@@ -254,6 +254,15 @@ class ScreenshotTest {
     }
 
     @Test
+    fun islandControlsTab() {
+        com.nortch.app.island.SystemControls.preview = mapOf(-1 to 0.62f, 3 to 0.7f, 2 to 0.45f, 5 to 0.3f, 4 to 0.85f)
+        com.nortch.app.island.SystemControls.previewRinger = 2 // ring (normal)
+        islandShot("controls")
+        com.nortch.app.island.SystemControls.preview = null
+        com.nortch.app.island.SystemControls.previewRinger = null
+    }
+
+    @Test
     fun islandAppsTab() {
         com.nortch.app.island.Recents.pkgs.value = listOf("pkg13", "pkg2", "pkg5", "pkg7", "pkg0")
         islandShot("apps")

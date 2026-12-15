@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.TextSnippet
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -101,7 +102,7 @@ import kotlinx.coroutines.withContext
 private val Dim = Color.White.copy(alpha = 0.55f)
 private val Chip = Color(0x1FFFFFFF)
 
-/** The open island: Music · Search · Alerts · Shelf · Clips · Apps. */
+/** The open island: Music · Controls · Search · Alerts · Shelf · Clips · Apps. */
 @Composable
 fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp = 12.dp, track: LyricTrack? = null, lyric: androidx.compose.runtime.State<com.nortch.app.lyrics.LineState?>? = null) {
     // The panel's body arrives a frame after the island starts opening, so the
@@ -116,6 +117,7 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (np != null) TabChip(Icons.Rounded.MusicNote, "Music", tab == "music") { IslandEvents.tab.value = "music" }
+                TabChip(Icons.Rounded.Tune, "Controls", tab == "controls") { IslandEvents.tab.value = "controls" }
                 TabChip(Icons.Rounded.Search, "Search", tab == "search") { IslandEvents.tab.value = "search" }
                 TabChip(Icons.Rounded.Notifications, "Alerts", tab == "alerts") { IslandEvents.tab.value = "alerts" }
                 TabChip(Icons.Rounded.Inventory2, "Shelf", tab == "shelf") { IslandEvents.tab.value = "shelf" }
@@ -135,6 +137,7 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
         AnimatedContent(tab, transitionSpec = { (fadeIn(tween(220, 60)) + slideInHorizontally(tween(260)) { it / 12 }) togetherWith fadeOut(tween(100)) }, label = "tab", modifier = Modifier.weight(1f)) { t ->
             when (t) {
                 "music" -> np?.let { MusicTab(it, track, lyric) } ?: AppsTab()
+                "controls" -> ControlsTab()
                 "search" -> SearchTab()
                 "alerts" -> AlertsTab()
                 "shelf" -> ShelfTab()

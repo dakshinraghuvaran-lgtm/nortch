@@ -431,7 +431,8 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         val v = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         lastVolume = v
-        if (Prefs.now.island.hud) IslandEvents.show(Moment.Hud("volume", v / max.toFloat()))
+        // Open island: the Controls sliders already show it; no pop-up over them.
+        if (Prefs.now.island.hud && !IslandEvents.expanded.value) IslandEvents.show(Moment.Hud("volume", v / max.toFloat()))
     }
 
     private val receiver = object : BroadcastReceiver() {
@@ -441,7 +442,7 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
                     if (i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) != AudioManager.STREAM_MUSIC) return
                     if (am.getStreamVolume(AudioManager.STREAM_MUSIC) != lastVolume) showVolume()
                 }
-                AudioManager.RINGER_MODE_CHANGED_ACTION -> if (Prefs.now.island.hud) {
+                AudioManager.RINGER_MODE_CHANGED_ACTION -> if (Prefs.now.island.hud && !IslandEvents.expanded.value) {
                     val label = when (am.ringerMode) {
                         AudioManager.RINGER_MODE_SILENT -> "Silent"
                         AudioManager.RINGER_MODE_VIBRATE -> "Vibrate"
@@ -464,7 +465,7 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
 
     private val brightness = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) {
-            if (!Prefs.now.island.hud) return
+            if (!Prefs.now.island.hud || IslandEvents.expanded.value) return
             val b = Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 0)
             val f = (b / maxBrightness.toFloat()).coerceIn(0f, 1f)
             IslandEvents.show(Moment.Hud("brightness", kotlin.math.sqrt(f)))

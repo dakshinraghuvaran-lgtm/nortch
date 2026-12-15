@@ -348,6 +348,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         View.SHOT -> 290.dp.coerceAtMost(screenW - 24.dp) to (top + 150.dp)
         View.OPEN -> panelW to (top - 12.dp) + when (t) {
             "alerts" -> 372.dp
+            "controls" -> 350.dp
             "clips", "search" -> 330.dp
             "apps" -> 252.dp
             "shelf" -> 214.dp
@@ -513,32 +514,56 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         IslandEvents.open(pullTab)
         feelScope.launch { vis.snapTo(1f); aw.snapTo(sw); ah.snapTo(sh); ar.snapTo(sr); ae.snapTo(se) }
     }
-    // A short pull is enough: past [openAt] (or a quick flick) it opens; the island
-    // follows the finger the whole way, and springs back if you let go early.
-    val pullRange = with(density) { 130.dp.toPx() }
-    val openAt = with(density) { 22.dp.toPx() }
+    // A short pull is all it takes: the island stretches a touch under the finger, and once
+    // it's pulled past [openAt] it springs open to the full island by itself — no dragging
+    // it all the way, and no half-open shape hanging under the finger.
+    val openAt = with(density) { 16.dp.toPx() }
+    val stretchW = with(density) { 22.dp.toPx() }
+    val stretchH = with(density) { 12.dp.toPx() }
     ctl.onPull = { dy ->
-        val f = (dy / pullRange).coerceIn(0f, 1f)
-        val e = 1f - (1f - f) * (1f - f)
-        val extra = (dy - pullRange).coerceAtLeast(0f) * 0.12f
-        val st = ctl.start
-        if (!ctl.passed && dy > openAt) {
-            ctl.passed = true
-            Haptics.tick(view0)
-        } else if (ctl.passed && dy < openAt * 0.5f) ctl.passed = false
-        feelScope.launch {
-            aw.snapTo(mix(st[0], openPx[0], e))
-            ah.snapTo(mix(st[1], openPx[1], e) + extra.coerceAtMost(stretchRoom))
-            ar.snapTo(mix(st[2], openPx[2], e))
-            ae.snapTo(mix(st[3], openPx[3], e))
+        if (!ctl.passed) {
+            if (dy > openAt) {
+                ctl.passed = true
+                Haptics.tick(view0)
+                // Let go of the finger's hold: the morph takes it from here, all the way open.
+                pulling = false
+            } else {
+                val st = ctl.start
+                val k = (dy / openAt).coerceIn(0f, 1f)
+                val ease = 1f - (1f - k) * (1f - k)
+                feelScope.launch {
+                    aw.snapTo(st[0] + stretchW * ease)
+                    ah.snapTo(st[1] + stretchH * ease)
+                }
+            }
         }
     }
-    ctl.onPullEnd = { dy, velocity ->
-        val flick = with(density) { 380.dp.toPx() }
-        val back = with(density) { -260.dp.toPx() }
-        val opened = velocity > flick || (dy > openAt && velocity > back)
-        if (!opened) IslandEvents.close()
-        pulling = false
+    ctl.onPullEnd = { _, velocity ->
+        if (!ctl.passed) {
+            // Let go before it opened: a quick flick down still opens it, else it slips away.
+            if (velocity <= with(density) { 380.dp.toPx() }) IslandEvents.close()
+            pulling = false
+        }
+    }
+    // Volume or brightness showing: slide a finger along the island to change it right there.
+    ctl.onHudStart = {
+        val h = IslandEvents.moment.value as? Moment.Hud
+        ctl.hudKind = h?.kind ?: ""
+        ctl.hudStart = h?.level ?: 0f
+        ctl.hudWidth = with(density) { contentSize(View.HUD).first.toPx() * 0.85f }
+    }
+    ctl.onHudDrag = { dx ->
+        val lv = (ctl.hudStart + dx / ctl.hudWidth.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        when (ctl.hudKind) {
+            "volume" -> {
+                val shown = SystemControls.setVolume(ctx, android.media.AudioManager.STREAM_MUSIC, lv)
+                if (shown != null) IslandEvents.show(Moment.Hud("volume", shown))
+            }
+            "brightness" -> if (SystemControls.canSetBrightness(ctx)) {
+                SystemControls.setBrightness(ctx, lv)
+                IslandEvents.show(Moment.Hud("brightness", lv))
+            }
+        }
     }
 
     Box(
@@ -682,6 +707,11 @@ private class PullCtl {
     var start = floatArrayOf(0f, 0f, 0f, 0f)
     var passed = false
     var homeTab = "apps"
+    var onHudStart: () -> Unit = {}
+    var onHudDrag: (Float) -> Unit = {}
+    var hudKind = ""
+    var hudStart = 0f
+    var hudWidth = 1f
 }
 
 /** Tap, hold, pull and swipes on the island. */
@@ -762,6 +792,26 @@ private fun Modifier.islandGestures(
                 ctl.onPullEnd((last - slop).coerceAtLeast(0f), vt.calculateVelocity().y)
                 return@awaitEachGesture
             }
+            // Volume / brightness showing: slide along it to change the level.
+            if (first == 1 && view == View.HUD && abs(dx) >= abs(dy)) {
+                ctl.onHudStart()
+                var tick = 0
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    c.consume()
+                    val ddx = at(c).x - x0
+                    ctl.onHudDrag(ddx)
+                    // A soft tick every few steps, so the finger feels the level move.
+                    val step = (ddx / (slop * 2.5f)).toInt()
+                    if (step != tick) {
+                        tick = step
+                        Haptics.tick(view0)
+                    }
+                    if (c.changedToUp()) break
+                }
+                return@awaitEachGesture
+            }
             // Other moves: follow the finger until it lifts.
             if (first == 1) {
                 while (true) {
@@ -785,7 +835,7 @@ private fun Modifier.islandGestures(
                 Haptics.press(view0)
                 when (view) {
                     View.MEDIA -> MediaHub.openApp(ctx)
-                    View.IDLE, View.NONE -> IslandEvents.open("apps")
+                    View.IDLE -> IslandEvents.open("apps")
                     View.ALERT -> {
                         Notifs.alert.value = null
                         IslandEvents.open("alerts")
@@ -821,10 +871,17 @@ private fun Modifier.islandGestures(
             }
             // A tap.
             when (view) {
-                View.NONE, View.IDLE -> {
+                // Hidden: a touch alone never opens it (only a pull does), so stray taps near
+                // the camera don't pop it open.
+                View.NONE -> ctl.onArm(false)
+                View.IDLE -> {
                     Haptics.tick(view0)
                     IslandEvents.open(ctl.homeTab)
-                    ctl.onArm(false)
+                }
+                View.HUD -> {
+                    Haptics.tick(view0)
+                    IslandEvents.moment.value = null
+                    IslandEvents.open("controls")
                 }
                 View.MEDIA -> {
                     Haptics.tick(view0)
