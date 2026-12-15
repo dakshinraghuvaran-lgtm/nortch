@@ -22,7 +22,7 @@ data class NotifEntry(
     val at: Long,
 ) {
     /** Lower-case words only, for searching (worked out once, when first searched). */
-    val find: String by lazy(LazyThreadSafetyMode.NONE) { "$title $text".lowercase().filter { it.isLetterOrDigit() || it == ' ' } }
+    val find: String by lazy(LazyThreadSafetyMode.PUBLICATION) { "$title $text".lowercase().filter { it.isLetterOrDigit() || it == ' ' } }
 
     /** Who it's from (the same person in the same app shares one picture). */
     val sender get() = "$pkg|$title"

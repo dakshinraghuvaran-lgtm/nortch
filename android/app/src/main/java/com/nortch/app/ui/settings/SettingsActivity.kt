@@ -266,7 +266,7 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                     }
                     Choice("Look", listOf("notch" to "Notch (waterdrop phones)", "island" to "Floating island"), i.style) { v -> island { it.copy(style = v) } }
                     ToggleRow("Stay visible when nothing's happening", i.idlePill, "Off: hidden until there's music, a message, a copy, a call…") { v -> island { it.copy(idlePill = v) } }
-                    ToggleRow("Open from the camera", i.tapZone, "While it's hidden: touch the camera and pull down a little — it springs fully open (a tap alone does nothing)") { v -> island { it.copy(tapZone = v) } }
+                    ToggleRow("Open from the camera", i.tapZone, "While it's hidden: touch the camera and pull down a little to open it (a tap alone does nothing)") { v -> island { it.copy(tapZone = v) } }
                     ToggleRow("Show when you copy something", i.copyMoments, "Needs the Accessibility extra powers") { v -> island { it.copy(copyMoments = v) } }
                     ToggleRow("Light edge", i.outline, "A thin outline, so you can see the island on dark screens") { v -> island { it.copy(outline = v) } }
                     ToggleRow("Show it lower", i.lower, "Just below the status bar, if your phone hides it at the very top") { v -> island { it.copy(lower = v) } }

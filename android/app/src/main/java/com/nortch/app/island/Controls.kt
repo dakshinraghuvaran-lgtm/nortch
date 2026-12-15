@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -94,22 +95,94 @@ object SystemControls {
     /** A volume 0–1 for [stream] (media, ring, notification, alarm, call). */
     fun volume(ctx: Context, stream: Int): Float = preview?.get(stream) ?: try {
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        am.getStreamVolume(stream) / am.getStreamMaxVolume(stream).coerceAtLeast(1).toFloat()
+        am.getStreamVolume(stream) / limits(am, stream).first.toFloat()
     } catch (_: Throwable) {
         0f
     }
 
-    /** Sets [stream] to [level] (0–1); returns the level it really landed on (volumes go in steps), or null if refused. */
-    fun setVolume(ctx: Context, stream: Int, level: Float): Float? = try {
-        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val max = am.getStreamMaxVolume(stream).coerceAtLeast(1)
-        val min = if (Build.VERSION.SDK_INT >= 28) am.getStreamMinVolume(stream) else 0
-        val v = (level * max).roundToInt().coerceIn(min, max)
-        if (am.getStreamVolume(stream) != v) am.setStreamVolume(stream, v, 0)
-        am.getStreamVolume(stream) / max.toFloat()
-    } catch (_: Throwable) {
-        // Usually Do Not Disturb: turning the ringer all the way down needs that permission.
-        null
+    /** Each stream's (max, min) steps: asked once, they never change. */
+    private val limitCache = java.util.concurrent.ConcurrentHashMap<Int, Pair<Int, Int>>()
+
+    private fun limits(am: AudioManager, stream: Int): Pair<Int, Int> = limitCache.getOrPut(stream) {
+        am.getStreamMaxVolume(stream).coerceAtLeast(1) to (if (Build.VERSION.SDK_INT >= 28) am.getStreamMinVolume(stream) else 0)
+    }
+
+    /** Volume steps waiting to be set (stream → step); only the latest one for each is ever set. */
+    private val pendingVolume = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+    private val pendingBrightness = java.util.concurrent.atomic.AtomicInteger(-1)
+    private val lastStep = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+    private val writing = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /** Set to true when Android refuses a change (usually Do Not Disturb). */
+    val refused = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** Reads where [stream] really is now (once, when a finger lands), so the next step is right. */
+    fun sync(ctx: Context, stream: Int) {
+        try {
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            lastStep[stream] = am.getStreamVolume(stream)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * Sets [stream] to [level] (0–1) and returns the step it lands on (volumes go in steps),
+     * straight away — Android is told in the background, only the newest step, so a finger
+     * sliding fast never waits on it (that's what made the sliders stick on slower phones).
+     */
+    fun setVolume(ctx: Context, stream: Int, level: Float): Float {
+        val app = ctx.applicationContext
+        val am = try {
+            app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        } catch (_: Throwable) {
+            return level
+        }
+        val (max, min) = try {
+            limits(am, stream)
+        } catch (_: Throwable) {
+            return level
+        }
+        val step = (level * max).roundToInt().coerceIn(min, max)
+        if (lastStep[stream] != step) {
+            lastStep[stream] = step
+            pendingVolume[stream] = step
+            flush(app)
+        }
+        return step / max.toFloat()
+    }
+
+    private fun flush(app: Context) {
+        if (!writing.compareAndSet(false, true)) return
+        writer.execute {
+            writing.set(false)
+            val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            for ((stream, step) in pendingVolume.entries.toList()) {
+                pendingVolume.remove(stream, step)
+                try {
+                    if (am.getStreamVolume(stream) != step) am.setStreamVolume(stream, step, 0)
+                    if (am.getStreamVolume(stream) != step) {
+                        // Some phones ignore a jump: walk there a step at a time.
+                        var guard = 40
+                        while (am.getStreamVolume(stream) != step && guard-- > 0) {
+                            am.adjustStreamVolume(stream, if (am.getStreamVolume(stream) < step) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0)
+                        }
+                    }
+                } catch (_: SecurityException) {
+                    refused.value = true
+                } catch (_: Throwable) {
+                }
+            }
+            val b = pendingBrightness.getAndSet(-1)
+            if (b >= 0) try {
+                val cr = app.contentResolver
+                if (Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, 0) != Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL) {
+                    Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                }
+                Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, b)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     /** AudioManager.RINGER_MODE_NORMAL / VIBRATE / SILENT. */
@@ -151,16 +224,11 @@ object SystemControls {
         false
     }
 
+    /** Sets brightness (0–1, as you see it); written in the background like the volumes. */
     fun setBrightness(ctx: Context, level: Float) {
-        try {
-            val cr = ctx.contentResolver
-            if (Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, 0) != Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL) {
-                Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-            }
-            val l = level.coerceIn(0f, 1f)
-            Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, (l * l * maxBrightness).roundToInt().coerceIn(1, maxBrightness))
-        } catch (_: Throwable) {
-        }
+        val l = level.coerceIn(0f, 1f)
+        pendingBrightness.set((l * l * maxBrightness).roundToInt().coerceIn(1, maxBrightness))
+        flush(ctx.applicationContext)
     }
 
     fun autoBrightness(ctx: Context): Boolean = try {
@@ -206,15 +274,32 @@ private val Volumes = listOf(
     Ctl("alarm", "Alarm", AudioManager.STREAM_ALARM, Color(0xFFFF453A)),
 )
 
+/** Everything the Controls tab shows, read together in the background. */
+private class Levels(val bright: Float, val auto: Boolean, val canBright: Boolean, val ringer: Int, val vols: List<Float>)
+
+private fun readLevels(ctx: Context) = Levels(
+    SystemControls.brightness(ctx), SystemControls.autoBrightness(ctx), SystemControls.canSetBrightness(ctx), SystemControls.ringer(ctx),
+    Volumes.map { SystemControls.volume(ctx, it.stream) },
+)
+
 /**
  * Brightness and every volume — media, ringtone, notifications, alarm — as big sliders you
- * slide along, plus Ring / Vibrate / Silent. They follow the volume buttons live.
+ * slide along, plus Ring / Vibrate / Silent. They follow the volume buttons live. Levels
+ * are read off the main thread, once per burst of changes, so sliding stays smooth on a
+ * 3 GB phone.
  */
 @Composable
 internal fun ControlsTab() {
     val ctx = LocalContext.current
-    // Anything changing elsewhere (volume buttons, auto-brightness, another app) shows here at once.
+    val inspect = androidx.compose.ui.platform.LocalInspectionMode.current
     var tick by remember { mutableIntStateOf(0) }
+    var levels by remember { mutableStateOf(if (inspect || SystemControls.preview != null) readLevels(ctx) else null) }
+    // Anything changing elsewhere (volume buttons, auto-brightness) shows here: one read
+    // after a burst of changes settles, in the background.
+    LaunchedEffect(tick) {
+        if (tick > 0) delay(90)
+        levels = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { readLevels(ctx) }
+    }
     DisposableEffect(Unit) {
         val main = Handler(Looper.getMainLooper())
         val obs = object : ContentObserver(main) {
@@ -241,18 +326,18 @@ internal fun ControlsTab() {
             }
         }
     }
-    @Suppress("UNUSED_EXPRESSION") tick
-    val canBright = SystemControls.canSetBrightness(ctx)
-    val auto = SystemControls.autoBrightness(ctx)
-    val ringer = SystemControls.ringer(ctx)
-    var refused by remember { mutableStateOf(false) }
+    val l = levels
+    val canBright = l?.canBright ?: true
+    val auto = l?.auto ?: false
+    val ringer = l?.ringer ?: AudioManager.RINGER_MODE_NORMAL
+    val refused by SystemControls.refused.collectAsState()
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Appear(0) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LevelSlider(
                     label = if (canBright) "Brightness" else "Brightness · tap to allow",
-                    value = SystemControls.brightness(ctx),
+                    value = l?.bright ?: 0f,
                     tint = Color(0xFFFF9F0A),
                     icon = { v -> if (!canBright) Icons.Rounded.Lock else if (v < 0.5f) Icons.Rounded.BrightnessLow else Icons.Rounded.BrightnessHigh },
                     enabled = canBright,
@@ -261,7 +346,11 @@ internal fun ControlsTab() {
                         SystemControls.openBrightnessPermission(ctx)
                     },
                     modifier = Modifier.weight(1f),
-                ) { v -> SystemControls.setBrightness(ctx, v); v }
+                ) { v ->
+                    SystemControls.setBrightness(ctx, v)
+                    // Brightness is smooth (not in steps): a tick every 5%.
+                    (v * 20).roundToInt() / 20f
+                }
                 Spacer(Modifier.width(7.dp))
                 // Auto-brightness on/off.
                 val on by animateColorAsState(if (auto && canBright) Color.White else Color(0x26FFFFFF), tween(220), label = "auto")
@@ -283,28 +372,28 @@ internal fun ControlsTab() {
             Appear(k + 1) {
                 LevelSlider(
                     label = c.label,
-                    value = SystemControls.volume(ctx, c.stream),
+                    value = l?.vols?.getOrNull(k) ?: 0f,
                     tint = c.tint,
                     icon = { v -> volumeIcon(c, v, ringer) },
-                ) { v ->
-                    val got = SystemControls.setVolume(ctx, c.stream, v)
-                    if (got == null) refused = true
-                    got
-                }
+                    onStart = {
+                        SystemControls.sync(ctx, c.stream)
+                        SystemControls.volume(ctx, c.stream)
+                    },
+                ) { v -> SystemControls.setVolume(ctx, c.stream, v) }
             }
         }
         Appear(5) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                 RingerChip("Ring", Icons.Rounded.NotificationsActive, ringer == AudioManager.RINGER_MODE_NORMAL, Modifier.weight(1f)) {
-                    if (!SystemControls.setRinger(ctx, AudioManager.RINGER_MODE_NORMAL)) refused = true
+                    if (!SystemControls.setRinger(ctx, AudioManager.RINGER_MODE_NORMAL)) SystemControls.refused.value = true
                     tick++
                 }
                 RingerChip("Vibrate", Icons.Rounded.Vibration, ringer == AudioManager.RINGER_MODE_VIBRATE, Modifier.weight(1f)) {
-                    if (!SystemControls.setRinger(ctx, AudioManager.RINGER_MODE_VIBRATE)) refused = true
+                    if (!SystemControls.setRinger(ctx, AudioManager.RINGER_MODE_VIBRATE)) SystemControls.refused.value = true
                     tick++
                 }
                 RingerChip("Silent", Icons.Rounded.NotificationsOff, ringer == AudioManager.RINGER_MODE_SILENT, Modifier.weight(1f)) {
-                    if (!SystemControls.setRinger(ctx, AudioManager.RINGER_MODE_SILENT)) refused = true
+                    if (!SystemControls.setRinger(ctx, AudioManager.RINGER_MODE_SILENT)) SystemControls.refused.value = true
                     tick++
                 }
             }
@@ -313,6 +402,7 @@ internal fun ControlsTab() {
             "Android needs Do Not Disturb access for that — tap here",
             color = Color(0xFFFFD60A), fontSize = 11.sp,
             modifier = Modifier.clickable {
+                SystemControls.refused.value = false
                 IslandEvents.close()
                 SystemControls.openRingerPermission(ctx)
             },
@@ -348,9 +438,10 @@ private fun Appear(index: Int, content: @Composable () -> Unit) {
 }
 
 /**
- * A big slider: slide anywhere along it to change the level (it moves with the finger, it
- * doesn't jump to where you touched, so a stray tap never blasts the volume). The fill
- * glides to changes made elsewhere; each step of the level ticks under the finger.
+ * A big slider: slide anywhere along it to change the level. It moves with the finger (it
+ * doesn't jump to where you touched, so a stray tap never blasts the volume), the fill
+ * follows the finger smoothly even between volume steps, each real step ticks under the
+ * finger, and it glides to changes made with the buttons.
  */
 @Composable
 private fun LevelSlider(
@@ -361,16 +452,20 @@ private fun LevelSlider(
     modifier: Modifier = Modifier.fillMaxWidth(),
     enabled: Boolean = true,
     onLocked: () -> Unit = {},
-    onChange: (Float) -> Float?,
+    onStart: () -> Float? = { null },
+    onChange: (Float) -> Float,
 ) {
     val view = LocalView.current
     val now by androidx.compose.runtime.rememberUpdatedState(value)
     val change by androidx.compose.runtime.rememberUpdatedState(onChange)
     val locked by androidx.compose.runtime.rememberUpdatedState(onLocked)
+    val start0 by androidx.compose.runtime.rememberUpdatedState(onStart)
     var dragging by remember { mutableStateOf(false) }
     var live by remember { mutableFloatStateOf(value) }
+    var landed by remember { mutableFloatStateOf(value) }
     val shown = if (dragging) live else value
-    val fill by animateFloatAsState(shown, if (dragging) spring(stiffness = 2000f) else spring(dampingRatio = 0.85f, stiffness = 300f), label = "fill")
+    // While sliding the fill is the finger (no spring lag); after, it glides to the real level.
+    val fill by animateFloatAsState(shown, if (dragging) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.85f, stiffness = 300f), label = "fill")
     val pressed by animateFloatAsState(if (dragging) 1f else 0f, tween(140), label = "press")
     Box(
         modifier
@@ -403,9 +498,9 @@ private fun LevelSlider(
                         locked()
                         return@awaitEachGesture
                     }
-                    val start = now
-                    var lastStep = Int.MIN_VALUE
+                    val start = start0() ?: now
                     live = start
+                    landed = start
                     dragging = true
                     try {
                         while (true) {
@@ -413,12 +508,11 @@ private fun LevelSlider(
                             val c = e.changes.firstOrNull { it.id == down.id } ?: break
                             c.consume()
                             val v = (start + (c.position.x - down.position.x) / size.width).coerceIn(0f, 1f)
+                            live = v
                             val got = change(v)
-                            live = got ?: v
-                            val step = ((got ?: v) * 20).toInt()
-                            if (step != lastStep) {
-                                if (lastStep != Int.MIN_VALUE) Haptics.tick(view)
-                                lastStep = step
+                            if (got != landed) {
+                                landed = got
+                                Haptics.tick(view)
                             }
                             if (!c.pressed) break
                         }
@@ -429,10 +523,10 @@ private fun LevelSlider(
             },
     ) {
         Row(Modifier.fillMaxHeight().padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon(shown), null, tint = Color.White, modifier = Modifier.size(19.dp))
+            Icon(icon(if (dragging) landed else shown), null, tint = Color.White, modifier = Modifier.size(19.dp))
             Spacer(Modifier.width(9.dp))
             Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
-            Text("${(shown * 100).roundToInt()}%", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text("${((if (dragging) landed else shown) * 100).roundToInt()}%", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

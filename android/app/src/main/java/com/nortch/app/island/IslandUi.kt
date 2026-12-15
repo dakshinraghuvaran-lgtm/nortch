@@ -514,36 +514,32 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         IslandEvents.open(pullTab)
         feelScope.launch { vis.snapTo(1f); aw.snapTo(sw); ah.snapTo(sh); ar.snapTo(sr); ae.snapTo(se) }
     }
-    // A short pull is all it takes: the island stretches a touch under the finger, and once
-    // it's pulled past [openAt] it springs open to the full island by itself — no dragging
-    // it all the way, and no half-open shape hanging under the finger.
-    val openAt = with(density) { 16.dp.toPx() }
-    val stretchW = with(density) { 22.dp.toPx() }
-    val stretchH = with(density) { 12.dp.toPx() }
+    // Pull it open: the island follows the finger down, opening as you pull. A short pull
+    // (past [openAt]) or a quick flick opens it when you let go; less, and it slips back.
+    val pullRange = with(density) { 130.dp.toPx() }
+    val openAt = with(density) { 22.dp.toPx() }
     ctl.onPull = { dy ->
-        if (!ctl.passed) {
-            if (dy > openAt) {
-                ctl.passed = true
-                Haptics.tick(view0)
-                // Let go of the finger's hold: the morph takes it from here, all the way open.
-                pulling = false
-            } else {
-                val st = ctl.start
-                val k = (dy / openAt).coerceIn(0f, 1f)
-                val ease = 1f - (1f - k) * (1f - k)
-                feelScope.launch {
-                    aw.snapTo(st[0] + stretchW * ease)
-                    ah.snapTo(st[1] + stretchH * ease)
-                }
-            }
+        val f = (dy / pullRange).coerceIn(0f, 1f)
+        val e = 1f - (1f - f) * (1f - f)
+        val extra = (dy - pullRange).coerceAtLeast(0f) * 0.12f
+        val st = ctl.start
+        if (!ctl.passed && dy > openAt) {
+            ctl.passed = true
+            Haptics.tick(view0)
+        } else if (ctl.passed && dy < openAt * 0.5f) ctl.passed = false
+        feelScope.launch {
+            aw.snapTo(mix(st[0], openPx[0], e))
+            ah.snapTo(mix(st[1], openPx[1], e) + extra.coerceAtMost(stretchRoom))
+            ar.snapTo(mix(st[2], openPx[2], e))
+            ae.snapTo(mix(st[3], openPx[3], e))
         }
     }
-    ctl.onPullEnd = { _, velocity ->
-        if (!ctl.passed) {
-            // Let go before it opened: a quick flick down still opens it, else it slips away.
-            if (velocity <= with(density) { 380.dp.toPx() }) IslandEvents.close()
-            pulling = false
-        }
+    ctl.onPullEnd = { dy, velocity ->
+        val flick = with(density) { 380.dp.toPx() }
+        val back = with(density) { -260.dp.toPx() }
+        val opened = velocity > flick || (dy > openAt && velocity > back)
+        if (!opened) IslandEvents.close()
+        pulling = false
     }
     // Volume or brightness showing: slide a finger along the island to change it right there.
     ctl.onHudStart = {
@@ -551,13 +547,13 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         ctl.hudKind = h?.kind ?: ""
         ctl.hudStart = h?.level ?: 0f
         ctl.hudWidth = with(density) { contentSize(View.HUD).first.toPx() * 0.85f }
+        if (ctl.hudKind == "volume") SystemControls.sync(ctx, android.media.AudioManager.STREAM_MUSIC)
     }
     ctl.onHudDrag = { dx ->
         val lv = (ctl.hudStart + dx / ctl.hudWidth.coerceAtLeast(1f)).coerceIn(0f, 1f)
         when (ctl.hudKind) {
             "volume" -> {
-                val shown = SystemControls.setVolume(ctx, android.media.AudioManager.STREAM_MUSIC, lv)
-                if (shown != null) IslandEvents.show(Moment.Hud("volume", shown))
+                IslandEvents.show(Moment.Hud("volume", SystemControls.setVolume(ctx, android.media.AudioManager.STREAM_MUSIC, lv)))
             }
             "brightness" -> if (SystemControls.canSetBrightness(ctx)) {
                 SystemControls.setBrightness(ctx, lv)
@@ -1022,12 +1018,29 @@ private fun MediaCompact(n: NowPlaying, lyric: State<LineState?>, track: LyricTr
     }
 }
 
-/** Little music bars: the real levels when the visualizer is on, else a gentle dance. */
+/**
+ * Little music bars: the real levels when the visualizer is on, else a gentle dance. Drawn at
+ * 30 frames a second (20 on phones with little memory) — plenty for a dance this small, and
+ * it keeps the island from redrawing flat out for a whole song.
+ */
 @Composable
 fun Bars(playing: Boolean, color: Color, modifier: Modifier = Modifier) {
     val bands = Beat.bands.collectAsState()
-    val t = if (playing) rememberInfiniteTransition(label = "bars").animateFloat(0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "t") else remember { mutableStateOf(0f) }
+    val frame = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    val step = if (com.nortch.app.util.Device.low) 50L else 33L
+    LaunchedEffect(playing) {
+        if (playing) {
+            var last = 0L
+            while (true) androidx.compose.runtime.withFrameMillis { t ->
+                if (t - last >= step) {
+                    last = t
+                    frame.longValue = t
+                }
+            }
+        }
+    }
     Canvas(modifier.size(width = 22.dp, height = 16.dp)) {
+        val t = (frame.longValue % 1800L) / 900f
         val b = bands.value
         val real = b.any { it > 0.02f }
         val n = 4
@@ -1036,7 +1049,7 @@ fun Bars(playing: Boolean, color: Color, modifier: Modifier = Modifier) {
             val v = when {
                 !playing -> 0.18f
                 real -> b[(k * 5 + 1).coerceAtMost(b.size - 1)].coerceIn(0.12f, 1f)
-                else -> 0.25f + 0.75f * abs(kotlin.math.sin((t.value + k * 0.27f) * Math.PI)).toFloat()
+                else -> 0.25f + 0.75f * abs(kotlin.math.sin((t + k * 0.27f) * Math.PI)).toFloat()
             }
             val h = size.height * v
             val cx = bw * (k * 2) + bw / 2

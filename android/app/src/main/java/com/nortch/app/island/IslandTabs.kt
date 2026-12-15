@@ -71,6 +71,7 @@ import com.nortch.app.media.NotifEntry
 import com.nortch.app.media.NotifHistory
 import com.nortch.app.media.Notifs
 import com.nortch.app.ui.common.AppIconImage
+import com.nortch.app.ui.search.appIndex
 import com.nortch.app.ui.search.matchApps
 import com.nortch.app.ui.search.matchSettings
 import com.nortch.app.ui.search.norm
@@ -115,10 +116,19 @@ internal fun SearchTab() {
     }
     DisposableEffect(Unit) { onDispose { keyboard?.hide() } }
 
-    val nq = norm(q).trim()
-    val apps = remember(nq, all) { matchApps(all, s.hidden, nq, 10) }
-    val calc = remember(q) { SearchMath.calculate(q) }
-    val conv = remember(q) { SearchMath.convert(q) }
+    // Typing stays smooth on a 3 GB phone: the results are worked out off the main thread,
+    // a moment after the typing pauses, with the app names simplified only once.
+    val index = remember(all, s.hidden) { appIndex(all, s.hidden) }
+    val inspect = androidx.compose.ui.platform.LocalInspectionMode.current
+    var found by remember { mutableStateOf(if (inspect) findAll(q, index, history, clips) else Found.NONE) }
+    LaunchedEffect(q, index, history, clips) {
+        if (q.isNotBlank() && found.q.isNotBlank()) delay(70)
+        found = withContext(Dispatchers.Default) { findAll(q, index, history, clips) }
+    }
+    val nq = found.nq
+    val apps = found.apps
+    val calc = found.calc
+    val conv = found.conv
     var rate by remember { mutableStateOf<Pair<String, Double>?>(null) }
     LaunchedEffect(conv?.from, conv?.to) {
         rate = null
@@ -136,13 +146,10 @@ internal fun SearchTab() {
         }
         if (r != null) rate = "${c.from}${c.to}" to r
     }
-    val sets = remember(nq) { matchSettings(nq, 3) }
-    val notes = remember(nq, history) {
-        if (nq.length < 2) emptyList() else history.asSequence().filter { it.find.contains(nq) }.take(5).toList()
-    }
-    val clipHits = remember(nq, clips) {
-        if (nq.length < 2) emptyList() else clips.filter { norm(it.text).contains(nq) }.take(3)
-    }
+    val sets = found.sets
+    val notes = found.notes
+    val clipHits = found.clips
+    @Suppress("UNUSED_EXPRESSION") nq
 
     fun done() = IslandEvents.close()
 
@@ -218,6 +225,36 @@ internal fun SearchTab() {
             }
         }
     }
+}
+
+/** Everything the search found for [q]. */
+private class Found(
+    val q: String,
+    val nq: String,
+    val apps: List<AppInfo>,
+    val calc: SearchMath.Answer?,
+    val conv: SearchMath.Conversion?,
+    val sets: List<Triple<String, String, String>>,
+    val notes: List<NotifEntry>,
+    val clips: List<Clip>,
+) {
+    companion object {
+        val NONE = Found("", "", emptyList(), null, null, emptyList(), emptyList(), emptyList())
+    }
+}
+
+private fun findAll(q: String, index: com.nortch.app.ui.search.AppIndex, history: List<NotifEntry>, clips: List<Clip>): Found {
+    val nq = norm(q).trim()
+    if (q.isBlank()) return Found.NONE
+    return Found(
+        q, nq,
+        matchApps(index, nq, 10),
+        SearchMath.calculate(q),
+        SearchMath.convert(q),
+        matchSettings(nq, 3),
+        if (nq.length < 2) emptyList() else history.asSequence().filter { it.find.contains(nq) }.take(5).toList(),
+        if (nq.length < 2) emptyList() else clips.filter { norm(it.text).contains(nq) }.take(3),
+    )
 }
 
 private fun copy(ctx: Context, text: String) {

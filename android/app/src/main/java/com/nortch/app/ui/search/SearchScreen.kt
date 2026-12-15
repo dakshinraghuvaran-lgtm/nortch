@@ -101,12 +101,37 @@ internal val SearchSettings = listOf(
 
 internal fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() || it == ' ' }
 
+/** What Nortch Search found for [q]. */
+private class Results(
+    val q: String,
+    val apps: List<AppInfo>,
+    val calc: SearchMath.Answer?,
+    val conv: SearchMath.Conversion?,
+    val settings: List<Triple<String, String, String>>,
+    val songs: List<Song>,
+) {
+    companion object {
+        val NONE = Results("", emptyList(), null, null, emptyList(), emptyList())
+    }
+}
+
+/** Your apps with their names already simplified — made once, so matching while typing is quick. */
+internal class AppIndex(val apps: List<AppInfo>, val names: List<String>)
+
+internal fun appIndex(all: List<AppInfo>, hidden: Collection<String>): AppIndex {
+    val keep = all.filter { it.key !in hidden }
+    return AppIndex(keep, keep.map { norm(it.label) })
+}
+
 /** Apps whose name matches [nq] (already [norm]ed), best first. */
-internal fun matchApps(all: List<AppInfo>, hidden: Collection<String>, nq: String, max: Int = 8): List<AppInfo> {
+internal fun matchApps(all: List<AppInfo>, hidden: Collection<String>, nq: String, max: Int = 8): List<AppInfo> = matchApps(appIndex(all, hidden), nq, max)
+
+internal fun matchApps(index: AppIndex, nq: String, max: Int = 8): List<AppInfo> {
     if (nq.isEmpty()) return emptyList()
     val tight = nq.replace(" ", "")
-    return all.filter { it.key !in hidden }.mapNotNull { a ->
-        val l = norm(a.label)
+    return index.apps.indices.mapNotNull { i ->
+        val a = index.apps[i]
+        val l = index.names[i]
         val score = when {
             l.startsWith(nq) -> 0
             l.split(' ').any { it.startsWith(nq) } -> 1
@@ -142,10 +167,25 @@ fun SearchScreen(onClose: () -> Unit) {
         } catch (_: Exception) {
         }
     }
-    val nq = norm(q).trim()
-    val apps: List<AppInfo> = remember(nq, all) { matchApps(all, settings.hidden, nq) }
-    val calc = remember(q) { SearchMath.calculate(q) }
-    val conv = remember(q) { SearchMath.convert(q) }
+    // Worked out off the main thread a moment after typing pauses, so the keyboard never
+    // stutters (app names and song names are simplified only once).
+    val index = remember(all, settings.hidden) { appIndex(all, settings.hidden) }
+    val songNames = remember(songs) { songs.map { norm(it.title) + "\u0001" + norm(it.artist) } }
+    var res by remember { mutableStateOf(Results.NONE) }
+    LaunchedEffect(q, index, songNames) {
+        if (q.isNotBlank() && res.q.isNotBlank()) delay(70)
+        res = withContext(Dispatchers.Default) {
+            val n = norm(q).trim()
+            if (q.isBlank()) Results.NONE
+            else Results(
+                q, matchApps(index, n), SearchMath.calculate(q), SearchMath.convert(q), matchSettings(n),
+                if (n.length < 2) emptyList() else songs.indices.asSequence().filter { songNames.getOrNull(it)?.contains(n) == true }.take(5).map { songs[it] }.toList(),
+            )
+        }
+    }
+    val apps: List<AppInfo> = res.apps
+    val calc = res.calc
+    val conv = res.conv
     var rate by remember { mutableStateOf<Pair<String, Double>?>(null) }
     LaunchedEffect(conv?.from, conv?.to) {
         rate = null
@@ -163,10 +203,8 @@ fun SearchScreen(onClose: () -> Unit) {
         }
         if (r != null) rate = key to r
     }
-    val matchedSettings = remember(nq) { matchSettings(nq) }
-    val matchedSongs: List<Song> = remember(nq, songs) {
-        if (nq.length < 2) emptyList() else songs.filter { norm(it.title).contains(nq) || norm(it.artist).contains(nq) }.take(5)
-    }
+    val matchedSettings = res.settings
+    val matchedSongs: List<Song> = res.songs
 
     Glass(Modifier.fillMaxSize(), radius = 0.dp, alpha = 0.86f, tint = Color(0xFF0B0B0D), border = false) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
