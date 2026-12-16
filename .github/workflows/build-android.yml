@@ -77,12 +77,16 @@ jobs:
       - name: Name the APK
         run: cp app/build/outputs/apk/release/app-release.apk "Nortch-${{ steps.ver.outputs.v }}.apk"
 
+      # A copy on the run page, for a few days. Optional: the release below is the real home of
+      # the APK, so a full artifact store (GitHub's storage limit) must not stop it.
       - name: Upload APK
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: Nortch-android
           path: android/Nortch-*.apk
           if-no-files-found: error
+          retention-days: 3
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
