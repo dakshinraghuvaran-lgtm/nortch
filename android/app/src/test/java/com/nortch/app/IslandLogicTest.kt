@@ -23,10 +23,29 @@ class IslandLogicTest {
     }
 
     @Test
-    fun historyKeepsSevenHundred() {
-        val text = (1..900).joinToString(",", "[", "]") { """{"id": $it, "key": "k$it", "pkg": "p", "title": "t$it", "text": "x"}""" }
-        assertEquals(700, parseNotifHistory(text).size)
-        assertEquals(700, com.nortch.app.media.NotifHistory.MAX)
+    fun historyKeepsTenThousand() {
+        assertEquals(10_000, com.nortch.app.media.NotifHistory.MAX)
+        // The file: one line each, oldest first. Reading it back gives the newest 10,000, newest first.
+        val lines = (1..10_500).map { """{"id": $it, "key": "k$it", "pkg": "p", "title": "t$it", "text": "x", "at": $it}""" } + listOf("", "not json", """{"id": 0, "pkg": "bad"}""")
+        val list = com.nortch.app.media.parseNotifLines(lines)
+        assertEquals(10_000, list.size)
+        assertEquals(10_500L, list.first().id)
+        assertEquals(501L, list.last().id)
+        // The old (before 2.5) single-list file still reads.
+        val old = (1..30).joinToString(",", "[", "]") { """{"id": $it, "key": "k$it", "pkg": "p", "title": "t$it", "text": "x"}""" }
+        assertEquals(30, parseNotifHistory(old).size)
+    }
+
+    @Test
+    fun alertsListIsBuiltWithFilter() {
+        val now = System.currentTimeMillis()
+        val list = (1..50).map { com.nortch.app.media.NotifEntry(it.toLong(), "k$it", if (it % 3 == 0) "wa" else "gm", "t", "x", now - it * 60_000L) }
+        val all = com.nortch.app.island.alertsView(list, null)
+        assertEquals(listOf("gm", "wa"), all.top)
+        assertEquals(50, all.shown.size)
+        val wa = com.nortch.app.island.alertsView(list, "wa")
+        assertEquals(16, wa.shown.size)
+        org.junit.Assert.assertTrue(wa.rows.first() is com.nortch.app.island.DayHead)
     }
 
     @Test

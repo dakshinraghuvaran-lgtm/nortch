@@ -44,6 +44,24 @@ object Notifs {
     val call = MutableStateFlow<CallInfo?>(null)
     val timer = MutableStateFlow<TimerInfo?>(null)
 
+    /**
+     * Messages that came while something else was in the island (music, a timer, a call):
+     * shown, and then kept as a little bubble beside it until you look. [waiting] is the
+     * newest, [waitingCount] how many came.
+     */
+    val waiting = MutableStateFlow<Alert?>(null)
+    val waitingCount = MutableStateFlow(0)
+
+    fun unseen(a: Alert) {
+        waiting.value = a
+        waitingCount.value = waitingCount.value + 1
+    }
+
+    fun seen() {
+        waiting.value = null
+        waitingCount.value = 0
+    }
+
     /** The app, for sending tap actions when the listener isn't connected. */
     var app: android.content.Context? = null
 
@@ -90,7 +108,6 @@ object Notifs {
  * progress in the island. Nothing is stored or sent anywhere.
  */
 class NotifListener : NotificationListenerService() {
-    private val seen = HashSet<String>()
     /** Pictures are decoded off the main thread; the island shows first, the picture fills in. */
     private val bg = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -101,7 +118,10 @@ class NotifListener : NotificationListenerService() {
         recount()
         // What's already there isn't new.
         try {
-            activeNotifications?.forEach { seen += it.key }
+            activeNotifications?.forEach { sb ->
+                val nn = sb.notification ?: return@forEach
+                said[sb.key] = title(nn) + "\u0001" + bodyOf(nn)
+            }
         } catch (_: Exception) {
         }
     }
@@ -148,7 +168,6 @@ class NotifListener : NotificationListenerService() {
             Notifs.progress.value = prev.copy(done = true, progress = prev.max)
         }
         // New, real messages → a short alert in the island, and the history.
-        val fresh = seen.add(sbn.key) || (n.flags and Notification.FLAG_ONLY_ALERT_ONCE == 0 && n.`when` > System.currentTimeMillis() - 3000)
         val quiet = sbn.isOngoing || n.flags and Notification.FLAG_GROUP_SUMMARY != 0 ||
             n.category == Notification.CATEGORY_TRANSPORT || n.category == Notification.CATEGORY_SERVICE ||
             n.category == Notification.CATEGORY_PROGRESS || n.category == Notification.CATEGORY_SYSTEM
@@ -156,20 +175,31 @@ class NotifListener : NotificationListenerService() {
         val t = title(n)
         val text = bodyOf(n)
         if (t.isBlank() && text.isBlank()) return
+        // New when its words are new: a chat's next message updates the same notification,
+        // and a message that arrives late (or a phone clock that's off) still counts. The same
+        // words posted again (an app refreshing its notification) don't.
+        val sig = t + "\u0001" + text
+        val fresh = said.put(sbn.key, sig) != sig
+        if (said.size > 300) said.keys.firstOrNull()?.let { said.remove(it) }
         // History: every app's notifications (quiet ones too), the last 100.
         val kept = if (Prefs.now.island.history) NotifHistory.add(sbn.key, sbn.packageName, t, text, n.contentIntent) else null
         var a: Alert? = null
         if (fresh) {
             val ranking = Ranking()
+            val always = Prefs.now.island.alertsAlways
             val important = try {
-                // Every app's messages (quiet ones too), but not silent ones, and not during Do Not Disturb.
-                currentRanking.getRanking(sbn.key, ranking) && ranking.importance >= android.app.NotificationManager.IMPORTANCE_LOW && !ranking.isAmbient && ranking.matchesInterruptionFilter()
+                // Every app's messages — silenced and minimised ones too, and (unless turned off
+                // in Settings) during Do Not Disturb: the island may be the only place you see them.
+                // Only apps whose notifications are blocked are left out.
+                !currentRanking.getRanking(sbn.key, ranking) ||
+                    (ranking.importance != android.app.NotificationManager.IMPORTANCE_NONE && (always || ranking.matchesInterruptionFilter()))
             } catch (_: Exception) {
                 true
             }
             if (important) {
-                a = Alert(sbn.key + n.`when`, sbn.packageName, t, text, null, System.currentTimeMillis(), sbn.key, n.contentIntent)
+                a = Alert(sbn.key + System.currentTimeMillis(), sbn.packageName, t, text, null, System.currentTimeMillis(), sbn.key, n.contentIntent)
                 Notifs.alert.value = a
+                Notifs.unseen(a)
             }
         }
         // The picture (a contact photo…) is decoded off the main thread, then filled in —
@@ -188,9 +218,12 @@ class NotifListener : NotificationListenerService() {
         }
     }
 
+    /** The words each notification last showed (key → title + text), to tell new messages apart. */
+    private val said = LinkedHashMap<String, String>()
+
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn ?: return
-        seen.remove(sbn.key)
+        said.remove(sbn.key)
         recountSoon()
         if (Notifs.call.value?.key == sbn.key) Notifs.call.value = null
         if (Notifs.timer.value?.key == sbn.key) Notifs.timer.value = null

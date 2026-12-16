@@ -155,7 +155,7 @@ internal fun SearchTab() {
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(14.dp)).background(Chip).padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(14.dp)).liquidGlass(14.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.Search, null, tint = Dim, modifier = Modifier.size(19.dp))
@@ -202,7 +202,7 @@ internal fun SearchTab() {
                     items(apps.size, key = { apps[it].key }) { k ->
                         val a = apps[k]
                         Column(Modifier.width(56.dp).clickable { done(); Apps.launch(ctx, a) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                            AppIconImage(a, 44.dp, s.iconShape)
+                            GlassIcon(a, 48.dp, s.iconShape)
                             Text(a.label, color = Color.White, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 3.dp))
                         }
                     }
@@ -318,11 +318,16 @@ internal fun AlertsTab() {
     val byPkg = remember(all) { all.associateBy { it.pkg } }
     var only by remember { mutableStateOf<String?>(null) }
     // The apps with the most notifications, for the filter row.
-    val top = remember(list) { list.groupingBy { it.pkg }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key } }
-    if (only != null && only !in top) only = null
-    val shown = remember(list, only) { if (only == null) list else list.filter { it.pkg == only } }
-    // Rows with a day heading wherever the day changes.
-    val rows = remember(shown) { withDays(shown) }
+    // Up to 10,000 notifications: the app counts, the filter and the day headings are worked
+    // out in the background, so a new message never makes the list stutter.
+    val inspect = androidx.compose.ui.platform.LocalInspectionMode.current
+    val view by androidx.compose.runtime.produceState(if (inspect) alertsView(list, only) else AlertsView.EMPTY, list, only) {
+        value = withContext(Dispatchers.Default) { alertsView(list, only) }
+    }
+    val top = view.top
+    if (only != null && view.ready && only !in top) only = null
+    val shown = view.shown
+    val rows = view.rows
     when {
         !s.island.history -> Empty("Notification history is off.\nTurn it on in Nortch → Dynamic Island.")
         list.isEmpty() -> Empty(if (Notifs.service == null) "Give Nortch notification access (in the app)\nto keep your notifications here." else "Your notifications will be kept here —\nthe last ${NotifHistory.MAX}, from every app.")
@@ -393,6 +398,21 @@ internal fun AlertsTab() {
             }
         }
     }
+}
+
+/** The Alerts tab's list, worked out off the main thread. */
+internal class AlertsView(val top: List<String>, val shown: List<NotifEntry>, val rows: List<Any>, val ready: Boolean) {
+    companion object {
+        val EMPTY = AlertsView(emptyList(), emptyList(), emptyList(), false)
+    }
+}
+
+internal fun alertsView(list: List<NotifEntry>, only: String?): AlertsView {
+    val counts = HashMap<String, Int>()
+    for (e in list) counts[e.pkg] = (counts[e.pkg] ?: 0) + 1
+    val top = counts.entries.sortedByDescending { it.value }.take(12).map { it.key }
+    val shown = if (only == null || only !in counts) list else list.filter { it.pkg == only }
+    return AlertsView(top, shown, withDays(shown), true)
 }
 
 /** A day's heading in the list ([first]: the id of its first notification, so it's unique). */

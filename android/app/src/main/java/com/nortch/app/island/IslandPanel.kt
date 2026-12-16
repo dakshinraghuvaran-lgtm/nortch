@@ -72,6 +72,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draganddrop.DragAndDropTransferData
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -159,13 +162,42 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
     // and bends it. Otherwise the light, drawn glass over a still glow.
     val s by Prefs.settings.collectAsState()
     val lead = np?.color?.let { Color(it) }
-    val scene = rememberGlassScene(s.island.realGlass, lead ?: Color(0xFF3A7BFF))
+    val mirroring by GlassCapture.active.collectAsState()
+    val scene = rememberGlassScene(s.island.realGlass, lead ?: Color(0xFF3A7BFF), s.island.seeThrough && mirroring)
     androidx.compose.runtime.CompositionLocalProvider(LocalGlassScene provides scene) {
     Column(Modifier.fillMaxSize().then(if (scene != null) Modifier.glassStage(scene) else Modifier.aurora(lead)).padding(start = 14.dp, end = 14.dp, top = top, bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).horizontalScroll(chips), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            // The lit tab is a bubble of light that slides under the chips as you swipe, stretching
+            // toward the next one and settling into it — like a drop of liquid.
+            val bounds = remember(tabs) { androidx.compose.runtime.mutableStateListOf<androidx.compose.ui.geometry.Rect>().apply { repeat(tabs.size) { add(androidx.compose.ui.geometry.Rect.Zero) } } }
+            Row(
+                Modifier.weight(1f).horizontalScroll(chips).drawBehind {
+                    val pos = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, (tabs.size - 1).toFloat())
+                    val i0 = pos.toInt().coerceIn(0, tabs.size - 1)
+                    val i1 = (i0 + 1).coerceAtMost(tabs.size - 1)
+                    val f = pos - i0
+                    val a = bounds.getOrNull(i0) ?: return@drawBehind
+                    val b = bounds.getOrNull(i1) ?: a
+                    if (a.width <= 0f) return@drawBehind
+                    // The leading edge runs ahead, the trailing edge catches up: a stretch mid-way.
+                    val lead = 1f - (1f - f) * (1f - f)
+                    val trail = f * f
+                    val left = a.left + (b.left - a.left) * trail
+                    val right = a.right + (b.right - a.right) * lead
+                    val r = size.height / 2f
+                    drawRoundRect(Color.White, topLeft = androidx.compose.ui.geometry.Offset(left, 0f), size = androidx.compose.ui.geometry.Size(right - left, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(r))
+                },
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                val pos = pager.currentPage + pager.currentPageOffsetFraction
                 tabs.forEachIndexed { k, t ->
-                    TabChip(t.icon, t.label, pager.currentPage == k) { IslandEvents.tab.value = t.key }
+                    TabChip(
+                        t.icon, t.label, pager.currentPage == k, kotlin.math.abs(pos - k) < 0.5f,
+                        Modifier.onGloballyPositioned { c ->
+                            val p = c.positionInParent()
+                            if (k < bounds.size) bounds[k] = androidx.compose.ui.geometry.Rect(p.x, p.y, p.x + c.size.width, p.y + c.size.height)
+                        },
+                    ) { IslandEvents.tab.value = t.key }
                 }
             }
             Spacer(Modifier.width(6.dp))
@@ -186,13 +218,18 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
             verticalAlignment = Alignment.Top,
             key = { tabs[it].key },
         ) { page ->
-            // The page leaving dims and steps back a touch; the one arriving comes forward.
+            // Pages turn like cards on a wheel: the one leaving swings away, dims and steps
+            // back; the one arriving swings in and comes forward.
             Box(Modifier.fillMaxSize().graphicsLayer {
-                val off = kotlin.math.abs((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
-                alpha = 1f - 0.5f * off
-                val sc = 1f - 0.05f * off
+                val off = ((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
+                val a = kotlin.math.abs(off)
+                alpha = 1f - 0.55f * a
+                val sc = 1f - 0.08f * a
                 scaleX = sc
                 scaleY = sc
+                rotationY = off * 24f
+                cameraDistance = 14f * this.density
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (off > 0f) 1f else 0f, 0.5f)
             }) {
                 when (tabs[page].key) {
                     "music" -> np?.let { MusicTab(it, track, lyric) } ?: AppsTab()
@@ -210,16 +247,19 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
 }
 
 @Composable
-private fun TabChip(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
-    val bg by androidx.compose.animation.animateColorAsState(if (on) Color.White else Color(0x1FFFFFFF), tween(220), label = "chip")
-    val fg by androidx.compose.animation.animateColorAsState(if (on) Color.Black else Color.White, tween(220), label = "chipText")
+private fun TabChip(icon: ImageVector, label: String, current: Boolean, lit: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    // The light bubble sits behind the lit chip; the others are clear glass.
+    val fg by androidx.compose.animation.animateColorAsState(if (lit) Color.Black else Color.White, tween(160), label = "chipText")
+    val glass by androidx.compose.animation.core.animateFloatAsState(if (lit) 0f else 1f, tween(160), label = "chipGlass")
     Row(
-        Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(bg).clickable(onClick = onClick)
-            .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f)).padding(horizontal = if (on) 11.dp else 8.dp),
+        modifier.height(30.dp).clip(RoundedCornerShape(15.dp))
+            .then(if (glass > 0.01f) Modifier.graphicsLayer { alpha = 1f }.liquidGlass(15.dp, lit = 0f) else Modifier)
+            .clickable(onClick = onClick)
+            .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f)).padding(horizontal = if (current) 11.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, label, tint = fg, modifier = Modifier.size(16.dp))
-        if (on) {
+        if (current) {
             Spacer(Modifier.width(5.dp))
             Text(label, color = fg, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
@@ -351,7 +391,7 @@ private fun TimingRow(key: String, offset: Long) {
 
 @Composable
 private fun TimingChip(label: String, onClick: () -> Unit) {
-    Box(Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(Chip).clickable(onClick = onClick).padding(horizontal = 11.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).liquidGlass(15.dp).clickable(onClick = onClick).padding(horizontal = 11.dp), contentAlignment = Alignment.Center) {
         Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -377,7 +417,7 @@ private fun SmoothBar(n: NowPlaying, modifier: Modifier) {
 
 @Composable
 private fun SmallIcon(icon: ImageVector, tint: Color, onClick: () -> Unit) {
-    Box(Modifier.size(34.dp).clip(CircleShape).background(Chip).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(34.dp).clip(CircleShape).liquidGlass(17.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
     }
 }
@@ -578,7 +618,7 @@ private fun AppCell(a: AppInfo, shape: String) {
     val pressed by source.collectIsPressedAsState()
     val sc by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.88f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 600f), label = "app")
     Column(
-        Modifier.width(54.dp).graphicsLayer {
+        Modifier.width(56.dp).graphicsLayer {
             scaleX = sc
             scaleY = sc
         }.clickable(interactionSource = source, indication = null) {
@@ -587,7 +627,7 @@ private fun AppCell(a: AppInfo, shape: String) {
         },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        AppIconImage(a, 46.dp, shape)
-        Text(a.label, color = Color.White, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 3.dp))
+        GlassIcon(a, 50.dp, shape)
+        Text(a.label, color = Color.White, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
     }
 }

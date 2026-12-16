@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +37,11 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import android.os.Build
@@ -158,8 +164,92 @@ fun Modifier.aurora(lead: Color?): Modifier = drawWithCache {
 class GlassScene {
     var time by mutableFloatStateOf(0f)
     var origin by mutableStateOf(Offset.Zero)
+    /** Where the open island is on the screen (to line the real screen up behind the glass). */
+    var screen by mutableStateOf(Offset.Zero)
     var size by mutableStateOf(androidx.compose.ui.geometry.Size.Zero)
     var lead by mutableStateOf(Color(0xFF3A7BFF))
+    /** See-through: the screen behind, and how far it has faded in (0–1). */
+    var frame by mutableStateOf<GlassCapture.Frame?>(null)
+    var frameIn by mutableFloatStateOf(0f)
+}
+
+/** Apple's glass makes what's behind a little richer in colour. */
+private val Vivid = androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(1.45f) })
+private val VividNative = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(1.45f) })
+
+/** Draws a see-through picture so it lines up with the real screen ([at]: this spot's place on screen). */
+private fun DrawScope.drawScreen(img: ImageBitmap, scale: Float, at: Offset, alpha: Float) {
+    drawImage(
+        img,
+        srcOffset = androidx.compose.ui.unit.IntOffset.Zero,
+        srcSize = androidx.compose.ui.unit.IntSize(img.width, img.height),
+        dstOffset = androidx.compose.ui.unit.IntOffset(-at.x.toInt(), -at.y.toInt()),
+        dstSize = androidx.compose.ui.unit.IntSize((img.width * scale).toInt(), (img.height * scale).toInt()),
+        alpha = alpha,
+        colorFilter = Vivid,
+        filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+    )
+}
+
+/** The bent picture for a card on phones without the bending shader: a warped grid (any Android). */
+private class Mesh {
+    var key = ""
+    var part: android.graphics.Bitmap? = null
+    val verts = FloatArray((MW + 1) * (MH + 1) * 2)
+    val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG).apply { colorFilter = VividNative }
+
+    companion object {
+        const val MW = 14
+        const val MH = 8
+    }
+}
+
+private fun sdRound(x: Float, y: Float, w: Float, h: Float, r: Float): Float {
+    val qx = kotlin.math.abs(x - w / 2f) - (w / 2f - r)
+    val qy = kotlin.math.abs(y - h / 2f) - (h / 2f - r)
+    val ox = max(qx, 0f)
+    val oy = max(qy, 0f)
+    return kotlin.math.sqrt(ox * ox + oy * oy) + kotlin.math.min(max(qx, qy), 0f) - r
+}
+
+/**
+ * Draws the part of [src] under this card, bent like the rim of a thick lens: near the edges
+ * the picture is pulled outward (magnified), the middle stays true.
+ */
+private fun DrawScope.drawBentScreen(src: android.graphics.Bitmap, scale: Float, at: Offset, mesh: Mesh, r: Float, band: Float, depth: Float, alpha: Float) {
+    val w = size.width
+    val h = size.height
+    if (w < 2f || h < 2f) return
+    val sx = (at.x / scale).toInt().coerceIn(0, src.width - 2)
+    val sy = (at.y / scale).toInt().coerceIn(0, src.height - 2)
+    val sw = (w / scale).toInt().coerceIn(1, src.width - sx)
+    val sh = (h / scale).toInt().coerceIn(1, src.height - sy)
+    val key = "${System.identityHashCode(src)}:$sx:$sy:$sw:$sh:${w.toInt()}:${h.toInt()}"
+    if (key != mesh.key) {
+        mesh.part = try {
+            android.graphics.Bitmap.createBitmap(src, sx, sy, sw, sh)
+        } catch (_: Throwable) {
+            null
+        }
+        var k = 0
+        for (j in 0..Mesh.MH) for (i in 0..Mesh.MW) {
+            val x = w * i / Mesh.MW
+            val y = h * j / Mesh.MH
+            val inside = -sdRound(x, y, w, h, r)
+            val t = (inside / band).coerceIn(0f, 1f)
+            val s = t * t * (3f - 2f * t)
+            val pull = (1f - s) * (1f - s)
+            val nx = sdRound(x + 1f, y, w, h, r) - sdRound(x - 1f, y, w, h, r)
+            val ny = sdRound(x, y + 1f, w, h, r) - sdRound(x, y - 1f, w, h, r)
+            val len = kotlin.math.sqrt(nx * nx + ny * ny).coerceAtLeast(0.0001f)
+            mesh.verts[k++] = x + nx / len * depth * pull
+            mesh.verts[k++] = y + ny / len * depth * pull
+        }
+        mesh.key = key
+    }
+    val part = mesh.part ?: return
+    mesh.paint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
+    drawIntoCanvas { it.nativeCanvas.drawBitmapMesh(part, Mesh.MW, Mesh.MH, mesh.verts, 0, null, 0, mesh.paint) }
 }
 
 val LocalGlassScene = staticCompositionLocalOf<GlassScene?> { null }
@@ -264,13 +354,25 @@ internal fun DrawScope.liquidLight(w: Float, h: Float, t: Float, lead: Color) {
     blob(Color(0xFFFF9F0A), 0.22f, w * (0.08f + 0.12f * cos(t * 0.45f)), h * (0.2f + 0.12f * sin(t * 0.65f)), w * 0.38f)
 }
 
-/** The open island's light in real-glass mode, moving while it's open. */
+/** The open island's light in real-glass mode, moving while it's open; [seeThrough]: the real screen behind. */
 @Composable
-fun rememberGlassScene(on: Boolean, lead: Color): GlassScene? {
-    if (!on) return null
+fun rememberGlassScene(on: Boolean, lead: Color, seeThrough: Boolean = false): GlassScene? {
+    if (!on && !seeThrough) return null
     val scene = remember { GlassScene() }
     scene.lead = lead
     val inspect = androidx.compose.ui.platform.LocalInspectionMode.current
+    // See-through: the screen as it was just before the island opened (taken when the finger
+    // landed); it fades in if it arrives a moment after the island starts opening.
+    val opened = remember { System.currentTimeMillis() }
+    val captured by GlassCapture.frame.collectAsState()
+    val usable = captured?.takeIf { seeThrough && (inspect || it.at >= opened - 5000) }
+    scene.frame = usable
+    LaunchedEffect(seeThrough) { if (seeThrough && !inspect) GlassCapture.snapIfStale() }
+    LaunchedEffect(usable != null) {
+        if (usable == null) scene.frameIn = 0f
+        else if (inspect) scene.frameIn = 1f
+        else androidx.compose.animation.core.animate(scene.frameIn, 1f, animationSpec = androidx.compose.animation.core.tween(260)) { v, _ -> scene.frameIn = v }
+    }
     LaunchedEffect(Unit) {
         if (inspect) {
             scene.time = 2.2f
@@ -293,9 +395,21 @@ fun rememberGlassScene(on: Boolean, lead: Color): GlassScene? {
 fun Modifier.glassStage(scene: GlassScene): Modifier = this
     .onGloballyPositioned {
         scene.origin = it.positionInRoot()
+        scene.screen = it.positionOnScreen()
         scene.size = androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())
     }
-    .drawBehind { liquidLight(size.width, size.height, scene.time, scene.lead) }
+    .drawBehind {
+        val f = scene.frame
+        val a = if (f != null) scene.frameIn else 0f
+        if (a < 1f) liquidLight(size.width, size.height, scene.time, scene.lead)
+        if (f != null && a > 0f) {
+            // The screen behind the island, softly blurred and a little richer, darkened a
+            // touch so the island's words stay easy to read over anything.
+            drawScreen(f.stage, f.scale, scene.screen, a)
+            // Darker over a bright app, lighter over a dark one: always easy to read.
+            drawRect(Color.Black.copy(alpha = (0.26f + 0.46f * f.light) * a))
+        }
+    }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -311,7 +425,9 @@ private fun RealGlass(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val pos = remember { mutableStateOf(Offset.Zero) }
+    val onScreen = remember { mutableStateOf(Offset.Zero) }
     val cache = remember { LensCache() }
+    val mesh = remember { Mesh() }
     val inspect = androidx.compose.ui.platform.LocalInspectionMode.current
     val low = com.nortch.app.util.Device.low
     Box(
@@ -321,7 +437,10 @@ private fun RealGlass(
                 scaleX = s
                 scaleY = s
             }
-            .onGloballyPositioned { pos.value = it.positionInRoot() }
+            .onGloballyPositioned {
+                pos.value = it.positionInRoot()
+                onScreen.value = it.positionOnScreen()
+            }
             .liquidGlass(radius, tint, p, body = false)
             .then(
                 if (onClick != null || onLongClick != null) Modifier.combinedClickable(
@@ -345,15 +464,39 @@ private fun RealGlass(
                     )
                 }
                 .drawBehind {
-                    val o = pos.value - scene.origin
-                    // Without the bending shader, magnify a touch instead: still reads as a lens.
-                    val lens = if (GlassPower.bends && !inspect) 1f else 1.08f
-                    scale(lens, pivot = center) {
-                        translate(-o.x, -o.y) { liquidLight(scene.size.width, scene.size.height, scene.time, scene.lead) }
+                    val f = scene.frame
+                    val a = if (f != null) scene.frameIn else 0f
+                    if (a < 1f) {
+                        val o = pos.value - scene.origin
+                        // Without the bending shader, magnify a touch instead: still reads as a lens.
+                        val lens = if (GlassPower.bends && !inspect) 1f else 1.08f
+                        scale(lens, pivot = center) {
+                            translate(-o.x, -o.y) { liquidLight(scene.size.width, scene.size.height, scene.time, scene.lead) }
+                        }
+                    }
+                    if (f != null && a > 0f) {
+                        // The real screen behind this card: more blurred, and bent at the rim —
+                        // by the shader on Android 13+, by a warped grid on older phones.
+                        if (GlassPower.bends && !inspect) drawScreen(f.card, f.scale, onScreen.value, a)
+                        else drawBentScreen(f.cardBitmap, f.scale, onScreen.value, mesh, radius.toPx(), 16.dp.toPx(), 7.dp.toPx(), a)
+                        drawRect(Color.Black.copy(alpha = (0.14f + 0.4f * f.light) * a))
                     }
                     drawRect(tint.copy(alpha = 0.07f + 0.05f * p))
                 },
         )
         content()
+    }
+}
+
+/**
+ * An app icon in its own little bubble of liquid glass (the clear tile catches the light
+ * around the icon, like iOS). With real glass on, the tile blurs and bends the light too.
+ */
+@Composable
+fun GlassIcon(app: com.nortch.app.data.AppInfo, size: Dp, shape: String, modifier: Modifier = Modifier) {
+    LiquidGlass(modifier.size(size), radius = size * 0.3f) {
+        Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+            com.nortch.app.ui.common.AppIconImage(app, size * 0.74f, shape)
+        }
     }
 }

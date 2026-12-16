@@ -36,6 +36,7 @@ object IslandEvents {
     }
 
     fun open(tab: String? = null) {
+        if (!expanded.value && GlassCapture.active.value) GlassCapture.snapIfStale()
         if (tab != null) this.tab.value = tab
         expanded.value = true
     }

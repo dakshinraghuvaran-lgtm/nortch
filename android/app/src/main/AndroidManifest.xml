@@ -25,6 +25,8 @@
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <!-- The island's brightness slider ("Modify system settings", asked when you first use it). -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <!-- See-through glass: mirrors the screen small, in memory, while it's on. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- Ring / Vibrate / Silent from the island (Do Not Disturb). -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
@@ -124,6 +126,18 @@
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:theme="@style/Theme.Nortch.Fullscreen" />
+
+        <service
+            android:name=".island.GlassCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <activity
+            android:name=".island.GlassPermissionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="false"
+            android:theme="@style/Theme.Nortch.Invisible" />
 
         <service
             android:name=".media.NotifListener"

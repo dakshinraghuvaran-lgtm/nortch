@@ -16,6 +16,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import kotlinx.coroutines.flow.first
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -221,6 +225,7 @@ fun rememberSongPosition(np: NowPlaying?): State<Long> = produceState(np?.positi
  * Smoothness: the size and corners animate in the layout/draw phase (no recomposition
  * per frame), and the window only resizes at the start (to grow) and end (to shrink).
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (WindowSpec) -> Unit) {
     val ctx = LocalContext.current
@@ -414,7 +419,28 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val openPx = with(density) { fullSize(View.OPEN, pullTab).let { (w, h) -> floatArrayOf(w.toPx(), h.toPx(), radiusOf(h).toPx(), earOf(h).toPx()) } }
     val dotPx = with(density) { floatArrayOf(dotW.toPx(), dotH.toPx(), if (notch) dotH.toPx() * 0.5f else dotH.toPx() / 2, dotEar.toPx()) }
 
-    LaunchedEffect(tw, th, radius, earT, x, y, touchable, focusable, armed) {
+    // A message came while music (or a timer, or a call) is up: it shows in full, then a
+    // little bubble splits off beside the pill with the app's icon, until you look at it.
+    val waiting by Notifs.waiting.collectAsState()
+    val waitingCount by Notifs.waitingCount.collectAsState()
+    val busy = view == View.MEDIA || view == View.TIMER || view == View.CALL || view == View.DOWNLOAD
+    val bubbleOn = waiting != null && alert == null && busy
+    val bubD = if (notch) (h0 - 6.dp).coerceAtLeast(22.dp) else (h0 - 4.dp).coerceAtLeast(24.dp)
+    val bubGap = 7.dp
+    val bubExtra = if (bubbleOn) with(density) { ((bubD + bubGap) * 2).toPx() } else 0f
+    val bub = remember { Animatable(if (inspect && bubbleOn) 1f else 0f) }
+    LaunchedEffect(bubbleOn) { bub.animateTo(if (bubbleOn) 1f else 0f, spring(dampingRatio = 0.62f, stiffness = 260f)) }
+    // Seen: the island was opened, or it came when nothing else was up (so it was seen in full).
+    LaunchedEffect(open) { if (open) Notifs.seen() }
+    LaunchedEffect(alert, busy) { if (alert == null && !busy && waiting != null) Notifs.seen() }
+    LaunchedEffect(waiting) {
+        if (waiting != null) {
+            delay(15 * 60_000L)
+            Notifs.seen()
+        }
+    }
+
+    LaunchedEffect(tw, th, radius, earT, x, y, touchable, focusable, armed, bubbleOn) {
         val (twp, thp) = with(density) { tw.toPx() to th.toPx() }
         val (rp, ep) = with(density) { radius.toPx() to earT.toPx() }
         // A finger is on it: keep the window big enough for the whole pull, nothing else.
@@ -435,7 +461,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
             aw.snapTo(dotPx[0]); ah.snapTo(dotPx[1]); ar.snapTo(dotPx[2]); ae.snapTo(dotPx[3]); vis.snapTo(0f)
         }
         // Grow the window first (so nothing is cut off), then animate, then fit it.
-        val gw = maxOf(twp, aw.value) + glow * 2
+        val gw = maxOf(twp, aw.value) + glow * 2 + bubExtra
         val gh = maxOf(thp, ah.value) + glow
         var grew = false
         if (gw > win[0] || gh > win[1]) {
@@ -477,7 +503,9 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
             win[0] = zw; win[1] = zh
             onWindow(WindowSpec(zw.toInt(), zh.toInt(), x, y, zone, false, fast = false))
         } else {
-            win[0] = twp + glow * 2
+            // The bubble going away: let it slip back into the pill before the window narrows.
+            if (!bubbleOn && bub.value > 0.02f) androidx.compose.runtime.snapshotFlow { bub.value }.first { it <= 0.02f }
+            win[0] = twp + glow * 2 + bubExtra
             win[1] = thp + glow
             onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable, fast = false))
         }
@@ -619,6 +647,56 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
           }
           }
         }
+        // The message bubble, split off to the right of the pill.
+        val shownWaiting = remember { mutableStateOf<com.nortch.app.media.Alert?>(null) }
+        if (waiting != null) shownWaiting.value = waiting
+        val wa = shownWaiting.value
+        if (wa != null && (bubbleOn || bub.value > 0.01f)) {
+            val app = remember(wa.pkg) { Apps.list.value.firstOrNull { it.pkg == wa.pkg } }
+            Box(
+                Modifier
+                    .graphicsLayer {
+                        val d = bubD.toPx()
+                        translationX = aw.value / 2f - d / 2f + (bubGap.toPx() + d) * bub.value + side.value
+                        translationY = if (notch) 3.dp.toPx() else (h0.toPx() - d) / 2f
+                        val sc = 0.5f + 0.5f * bub.value
+                        scaleX = sc
+                        scaleY = sc
+                        alpha = bub.value.coerceIn(0f, 1f)
+                    }
+                    .size(bubD),
+            ) {
+                Box(
+                    Modifier.fillMaxSize().clip(CircleShape).background(Color.Black)
+                        .then(if (i.outline) Modifier.border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape) else Modifier)
+                        .combinedClickable(
+                            onClick = {
+                                Haptics.tick(view0)
+                                Notifs.open(wa)
+                                Notifs.seen()
+                            },
+                            onLongClick = {
+                                Haptics.press(view0)
+                                Notifs.seen()
+                                IslandEvents.open("alerts")
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val pic = wa.icon
+                    when {
+                        app != null -> com.nortch.app.ui.common.AppIconImage(app, bubD * 0.64f, "circle")
+                        pic != null -> Image(pic, null, Modifier.size(bubD * 0.7f).clip(CircleShape), contentScale = ContentScale.Crop)
+                        else -> Icon(Icons.Rounded.NotificationsActive, null, tint = Color.White, modifier = Modifier.size(bubD * 0.5f))
+                    }
+                }
+                // More than one: how many.
+                if (waitingCount > 1) Box(
+                    Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-2).dp).size(15.dp).clip(CircleShape).background(Color(0xFFFF3B30)),
+                    contentAlignment = Alignment.Center,
+                ) { Text(if (waitingCount > 9) "9+" else "$waitingCount", color = Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+            }
+        }
     }
     @Suppress("UNUSED_EXPRESSION") abs(0)
 }
@@ -697,6 +775,8 @@ private fun Modifier.islandGestures(
             val x0 = if (raw) RawTouch.x else down.position.x
             val y0 = if (raw) RawTouch.y else down.position.y
             fun at(c: androidx.compose.ui.input.pointer.PointerInputChange) = if (raw) androidx.compose.ui.geometry.Offset(RawTouch.x, RawTouch.y) else c.position
+            // See-through glass: take the screen now, before the island covers any of it.
+            if (!open && GlassCapture.active.value) GlassCapture.snap()
             // Hidden: get the window ready now, before the finger moves (no lag).
             if (view == View.NONE) ctl.onArm(true)
             // A little squish under the finger (not on the open island: its buttons answer instead).
@@ -716,7 +796,8 @@ private fun Modifier.islandGestures(
                     dx = p.x - x0
                     dy = p.y - y0
                     if (c.changedToUp()) {
-                        res = 0
+                        // A button or the bubble took this tap: it isn't also a tap on the island.
+                        res = if (c.isConsumed) 2 else 0
                         break
                     }
                     if (c.isConsumed) break

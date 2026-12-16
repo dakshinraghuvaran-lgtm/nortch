@@ -269,6 +269,19 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                     ToggleRow("Open from the camera", i.tapZone, "While it's hidden: touch the camera and pull down a little to open it (a tap alone does nothing)") { v -> island { it.copy(tapZone = v) } }
                     ToggleRow("Show when you copy something", i.copyMoments, "Needs the Accessibility extra powers") { v -> island { it.copy(copyMoments = v) } }
                     ToggleRow("Real liquid glass (beta)", i.realGlass, com.nortch.app.island.GlassPower.describe()) { v -> island { it.copy(realGlass = v) } }
+                    val mirroring by com.nortch.app.island.GlassCapture.active.collectAsState()
+                    ToggleRow(
+                        "See-through glass",
+                        i.seeThrough && mirroring,
+                        when {
+                            i.seeThrough && !mirroring -> "Off since the phone restarted or the cast was stopped — tap to allow again"
+                            else -> "The open island shows the app behind it, blurred and bent through the glass — real liquid glass on any Android. Android asks to allow screen capture and shows its cast icon while it's on. Nothing is saved or sent."
+                        },
+                    ) { v ->
+                        island { it.copy(seeThrough = v) }
+                        if (v) com.nortch.app.island.GlassCapture.request(ctx) else com.nortch.app.island.GlassCapture.stop(ctx)
+                    }
+                    ToggleRow("Messages even when muted", i.alertsAlways, "Show messages from silenced apps and during Do Not Disturb (the island may be all you look at)") { v -> island { it.copy(alertsAlways = v) } }
                     ToggleRow("Light edge", i.outline, "A thin outline, so you can see the island on dark screens") { v -> island { it.copy(outline = v) } }
                     ToggleRow("Show it lower", i.lower, "Just below the status bar, if your phone hides it at the very top") { v -> island { it.copy(lower = v) } }
                     ToggleRow("Fit around the camera", i.autoPosition, "Lines the island up with your camera hole") { v -> island { it.copy(autoPosition = v) } }

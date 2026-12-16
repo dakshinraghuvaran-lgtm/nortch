@@ -30,12 +30,14 @@ data class NotifEntry(
 
 /**
  * Your last [MAX] notifications, from every app, newest first — shown in the island's
- * Alerts tab. Kept in a small file on the phone (never sent anywhere). Pictures (contact
- * photos) are kept for the most recent people only, and tap actions only while Nortch
- * runs, so even 700 notifications stay light on memory.
+ * Alerts tab. Kept in a file on the phone (never sent anywhere): each new one is added to
+ * the end of the file (no rewriting 10,000 entries for every message), and the file is
+ * tidied once it grows well past the limit. Pictures (contact photos) are kept for the
+ * most recent people only, and tap actions only while Nortch runs, so even 10,000 stay
+ * light on memory.
  */
 object NotifHistory {
-    const val MAX = 700
+    const val MAX = 10_000
 
     /** Tap actions kept in memory (older ones open through the app instead). */
     private const val TAPS = 300
@@ -54,16 +56,33 @@ object NotifHistory {
     private var lastId = 0L
     private val saver = Runnable { save() }
 
+    /** Lines in the file (it's tidied when this runs well past [MAX]). Touched on [io] only. */
+    private var lines = 0
+
     fun init(ctx: Context) {
         if (file != null) return
-        val f = File(ctx.filesDir, "notif_history.json")
+        val f = File(ctx.filesDir, "notif_history.jsonl")
         file = f
         io.execute {
             val loaded = try {
-                if (f.exists()) parseNotifHistory(f.readText()) else emptyList()
+                val old = File(ctx.filesDir, "notif_history.json")
+                when {
+                    f.exists() -> {
+                        val all = f.readLines()
+                        lines = all.size
+                        parseNotifLines(all)
+                    }
+                    // From before 2.5: one big list. Move it over once.
+                    old.exists() -> parseNotifHistory(old.readText()).also { list ->
+                        writeAll(f, list)
+                        old.delete()
+                    }
+                    else -> emptyList()
+                }
             } catch (_: Throwable) {
                 emptyList()
             }
+            if (lines > MAX + 2000) writeAll(f, loaded)
             main.post {
                 // Anything that arrived while loading stays on top.
                 val merged = (items.value + loaded).distinctBy { it.id }.sortedByDescending { it.at }.take(MAX)
@@ -100,8 +119,43 @@ object NotifHistory {
             for (k in 0 until minOf(TAPS, next.size)) keep += next[k].id
             taps.keys.retainAll(keep)
         }
-        scheduleSave()
+        append(next[0])
         return id
+    }
+
+    /** Adds one line to the end of the file; tidies the file when it's grown well past [MAX]. */
+    private fun append(e: NotifEntry) {
+        val f = file ?: return
+        io.execute {
+            try {
+                java.io.FileWriter(f, true).use { it.write(lineOf(e) + "\n") }
+                lines++
+                if (lines > MAX + 2000) writeAll(f, items.value)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun lineOf(e: NotifEntry) =
+        JSONObject().put("id", e.id).put("key", e.key).put("pkg", e.pkg).put("title", e.title).put("text", e.text).put("at", e.at).toString()
+
+    /** Rewrites the whole file, oldest first (on [io]). */
+    private fun writeAll(f: File, newestFirst: List<NotifEntry>) {
+        try {
+            val tmp = File(f.parentFile, f.name + ".tmp")
+            tmp.bufferedWriter().use { w ->
+                for (k in newestFirst.indices.reversed()) {
+                    w.write(lineOf(newestFirst[k]))
+                    w.write("\n")
+                }
+            }
+            if (!tmp.renameTo(f)) {
+                tmp.copyTo(f, overwrite = true)
+                tmp.delete()
+            }
+            lines = newestFirst.size
+        } catch (_: Throwable) {
+        }
     }
 
     /** Keeps [icon] as [sender]'s picture (only the most recent people's are kept). */
@@ -158,28 +212,35 @@ object NotifHistory {
         main.postDelayed(saver, 3000)
     }
 
+    /** After removing some: the file is rewritten (a little later, once). */
     private fun save() {
         val f = file ?: return
         val snapshot = items.value
-        io.execute {
-            try {
-                val arr = JSONArray()
-                for (e in snapshot) {
-                    arr.put(JSONObject().put("id", e.id).put("key", e.key).put("pkg", e.pkg).put("title", e.title).put("text", e.text).put("at", e.at))
-                }
-                val tmp = File(f.parentFile, f.name + ".tmp")
-                tmp.writeText(arr.toString())
-                if (!tmp.renameTo(f)) {
-                    f.writeText(arr.toString())
-                    tmp.delete()
-                }
-            } catch (_: Throwable) {
-            }
-        }
+        io.execute { writeAll(f, snapshot) }
     }
 }
 
-/** Reads the saved history (bad or old entries are skipped). */
+/** Reads the saved history: one entry per line, oldest first → newest first, at most [NotifHistory.MAX]. */
+internal fun parseNotifLines(lines: List<String>): List<NotifEntry> {
+    val out = ArrayList<NotifEntry>(minOf(lines.size, NotifHistory.MAX))
+    for (k in lines.indices.reversed()) {
+        if (out.size >= NotifHistory.MAX) break
+        val l = lines[k]
+        if (l.isBlank()) continue
+        val o = try {
+            JSONObject(l)
+        } catch (_: Exception) {
+            continue
+        }
+        val id = o.optLong("id", 0L)
+        val pkg = o.optString("pkg")
+        if (id == 0L || pkg.isEmpty()) continue
+        out += NotifEntry(id, o.optString("key"), pkg, o.optString("title"), o.optString("text"), o.optLong("at", id))
+    }
+    return out.distinctBy { it.id }
+}
+
+/** Reads the saved history from before 2.5 (one list; bad or old entries are skipped). */
 internal fun parseNotifHistory(text: String): List<NotifEntry> {
     val arr = JSONArray(text)
     val out = ArrayList<NotifEntry>(arr.length())

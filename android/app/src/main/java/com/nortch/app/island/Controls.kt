@@ -353,9 +353,9 @@ internal fun ControlsTab() {
                 }
                 Spacer(Modifier.width(7.dp))
                 // Auto-brightness on/off.
-                val on by animateColorAsState(if (auto && canBright) Color.White else Color(0x26FFFFFF), tween(220), label = "auto")
+                val on by animateColorAsState(if (auto && canBright) Color.White else Color.Transparent, tween(220), label = "auto")
                 Box(
-                    Modifier.size(42.dp).clip(RoundedCornerShape(21.dp)).background(on).clickable {
+                    Modifier.size(42.dp).clip(RoundedCornerShape(21.dp)).then(if (auto && canBright) Modifier else Modifier.liquidGlass(21.dp)).background(on).clickable {
                         if (canBright) {
                             SystemControls.setAutoBrightness(ctx, !auto)
                             tick++
@@ -476,8 +476,8 @@ private fun LevelSlider(
                 scaleY = s
             }
             .clip(RoundedCornerShape(21.dp))
+            .liquidGlass(21.dp)
             .drawBehind {
-                drawRoundRect(Color(0x24FFFFFF), cornerRadius = CornerRadius(size.height / 2))
                 val w = (size.width * fill.coerceIn(0f, 1f)).coerceAtLeast(if (fill > 0f) size.height else 0f)
                 if (w > 0f) drawRoundRect(
                     Brush.horizontalGradient(listOf(lerp(tint, Color.Black, 0.15f), lerp(tint, Color.White, 0.18f)), endX = w),
@@ -533,10 +533,10 @@ private fun LevelSlider(
 
 @Composable
 private fun RingerChip(label: String, icon: ImageVector, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val bg by animateColorAsState(if (on) Color.White else Color(0x24FFFFFF), tween(220), label = "rb")
+    val bg by animateColorAsState(if (on) Color.White else Color.Transparent, tween(220), label = "rb")
     val fg by animateColorAsState(if (on) Color.Black else Color.White, tween(220), label = "rf")
     Row(
-        modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(bg).clickable(onClick = onClick),
+        modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).then(if (on) Modifier else Modifier.liquidGlass(18.dp)).background(bg).clickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = fg, modifier = Modifier.size(16.dp))

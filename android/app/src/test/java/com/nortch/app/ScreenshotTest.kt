@@ -287,6 +287,66 @@ class ScreenshotTest {
     }
 
     @Test
+    fun islandMusicBubble() {
+        com.nortch.app.media.Notifs.waiting.value = com.nortch.app.media.Alert("w", "pkg2", "Priya", "Bro, are you coming tonight?", null, System.currentTimeMillis(), "w")
+        com.nortch.app.media.Notifs.waitingCount.value = 3
+        islandShot(null)
+        com.nortch.app.media.Notifs.seen()
+    }
+
+    /** A stand-in for the app behind the island (a fifth of a 1080×2400 screen). */
+    private fun fakeScreen(): Bitmap {
+        val b = Bitmap.createBitmap(216, 480, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(0xFFF2F2F7.toInt())
+        p.color = 0xFF075E54.toInt(); c.drawRect(0f, 0f, 216f, 34f, p)
+        val bubbles = listOf(0xFFDCF8C6.toInt(), 0xFFFFFFFF.toInt())
+        for (k in 0 until 14) {
+            p.color = bubbles[k % 2]
+            val left = if (k % 2 == 0) 70f else 10f
+            c.drawRoundRect(left, 44f + k * 30f, left + 136f, 66f + k * 30f, 8f, 8f, p)
+            p.color = 0xFF3A3A3C.toInt()
+            c.drawRect(left + 8f, 52f + k * 30f, left + 30f + (k * 37 % 90), 56f + k * 30f, p)
+        }
+        p.color = 0xFFFF2E63.toInt(); c.drawCircle(40f, 120f, 26f, p)
+        p.color = 0xFF0A84FF.toInt(); c.drawCircle(170f, 70f, 20f, p)
+        p.color = 0xFFFFC107.toInt(); c.drawRect(120f, 150f, 200f, 200f, p)
+        return b
+    }
+
+    @Test
+    fun islandSeeThroughAlerts() {
+        Prefs.update { it.copy(island = it.island.copy(seeThrough = true)) }
+        com.nortch.app.island.GlassCapture.active.value = true
+        com.nortch.app.island.GlassCapture.preview(fakeScreen(), 5f)
+        val now = System.currentTimeMillis()
+        com.nortch.app.media.NotifHistory.preview(
+            listOf(
+                com.nortch.app.media.NotifEntry(6, "a", "pkg2", "Priya", "Bro, are you coming tonight? 🎉", now - 30_000),
+                com.nortch.app.media.NotifEntry(5, "b", "pkg7", "Amma", "Saapittiya? Call me when you're free", now - 12 * 60_000),
+                com.nortch.app.media.NotifEntry(4, "c", "pkg13", "Your order is out for delivery", "Arriving by 7:30 pm · track it in the app", now - 2 * 3600_000),
+            )
+        )
+        islandShot("alerts")
+        com.nortch.app.island.GlassCapture.preview(null, 5f)
+        com.nortch.app.island.GlassCapture.active.value = false
+        Prefs.update { it.copy(island = it.island.copy(seeThrough = false)) }
+    }
+
+    @Test
+    fun islandSeeThroughApps() {
+        Prefs.update { it.copy(island = it.island.copy(seeThrough = true)) }
+        com.nortch.app.island.GlassCapture.active.value = true
+        com.nortch.app.island.GlassCapture.preview(fakeScreen(), 5f)
+        com.nortch.app.island.Recents.pkgs.value = listOf("pkg13", "pkg2", "pkg5", "pkg7", "pkg0")
+        islandShot("apps")
+        com.nortch.app.island.GlassCapture.preview(null, 5f)
+        com.nortch.app.island.GlassCapture.active.value = false
+        Prefs.update { it.copy(island = it.island.copy(seeThrough = false)) }
+    }
+
+    @Test
     fun islandAppsTab() {
         com.nortch.app.island.Recents.pkgs.value = listOf("pkg13", "pkg2", "pkg5", "pkg7", "pkg0")
         islandShot("apps")

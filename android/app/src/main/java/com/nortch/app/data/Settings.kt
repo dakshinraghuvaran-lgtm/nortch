@@ -98,6 +98,10 @@ data class IslandSettings(
     val history: Boolean = true,
     /** Real liquid glass (beta): the cards blur and bend moving light behind them. */
     val realGlass: Boolean = false,
+    /** Show messages from silenced apps and during Do Not Disturb too (the island may be all you look at). */
+    val alertsAlways: Boolean = true,
+    /** See-through glass: the open island shows the screen behind it (needs screen capture). */
+    val seeThrough: Boolean = false,
 )
 
 data class MusicSettings(
@@ -210,7 +214,7 @@ data class Settings(
             put("offsetY", i.offsetY); put("offsetX", i.offsetX); put("liveLyrics", i.liveLyrics); put("hud", i.hud)
             put("replaceVolume", i.replaceVolume); put("charging", i.charging); put("screenshots", i.screenshots)
             put("notifications", i.notifications); put("downloads", i.downloads); put("hideLandscape", i.hideLandscape)
-            put("beatGlow", i.beatGlow); put("history", i.history); put("realGlass", i.realGlass)
+            put("beatGlow", i.beatGlow); put("history", i.history); put("realGlass", i.realGlass); put("alertsAlways", i.alertsAlways); put("seeThrough", i.seeThrough)
         })
         put("music", JSONObject().apply {
             val m = music
@@ -336,6 +340,8 @@ data class Settings(
                         beatGlow = i.optBoolean("beatGlow", di.beatGlow),
                         history = i.optBoolean("history", di.history),
                         realGlass = i.optBoolean("realGlass", di.realGlass),
+                        alertsAlways = i.optBoolean("alertsAlways", di.alertsAlways),
+                        seeThrough = i.optBoolean("seeThrough", di.seeThrough),
                     ),
                     music = MusicSettings(
                         source = m.optString("source", dm.source),
