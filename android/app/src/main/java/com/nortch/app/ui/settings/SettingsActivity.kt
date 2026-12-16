@@ -266,6 +266,19 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                     }
                     Choice("Look", listOf("notch" to "Notch (waterdrop phones)", "island" to "Floating island"), i.style) { v -> island { it.copy(style = v) } }
                     ToggleRow("Stay visible when nothing's happening", i.idlePill, "Off: hidden until there's music, a message, a copy, a call…") { v -> island { it.copy(idlePill = v) } }
+                    Choice("Swipe down from the top to open (in any app)", listOf("camera" to "At the camera", "middle" to "Middle of the top", "top" to "The whole top"), i.pullArea) { v -> island { it.copy(pullArea = v) } }
+                    ToggleRow("Also swipe down along the edges", i.pullEdges, "A thin strip down each side of the screen, in any app") { v -> island { it.copy(pullEdges = v) } }
+                    Choice("A swipe down opens", listOf("island" to "The island", "search" to "Search, ready to type"), i.pullOpens) { v -> island { it.copy(pullOpens = v) } }
+                    RowItem("Nortch search in quick settings", if (Build.VERSION.SDK_INT >= 33) "Tap to add the button to your quick settings" else "Pull down quick settings, tap edit (✎) and drag in \"Nortch search\"", Icons.Rounded.Apps, onClick = {
+                        if (Build.VERSION.SDK_INT >= 33) try {
+                            val sbm = ctx.getSystemService(android.app.StatusBarManager::class.java)
+                            sbm.requestAddTileService(
+                                android.content.ComponentName(ctx, com.nortch.app.island.NortchTile::class.java), "Nortch search",
+                                android.graphics.drawable.Icon.createWithResource(ctx, com.nortch.app.R.drawable.ic_notification), ctx.mainExecutor,
+                            ) { }
+                        } catch (_: Exception) {
+                        }
+                    })
                     ToggleRow("Open from the camera", i.tapZone, "While it's hidden: touch the camera and pull down a little to open it (a tap alone does nothing)") { v -> island { it.copy(tapZone = v) } }
                     ToggleRow("Show when you copy something", i.copyMoments, "Needs the Accessibility extra powers") { v -> island { it.copy(copyMoments = v) } }
                     ToggleRow("Real liquid glass (beta)", i.realGlass, com.nortch.app.island.GlassPower.describe()) { v -> island { it.copy(realGlass = v) } }

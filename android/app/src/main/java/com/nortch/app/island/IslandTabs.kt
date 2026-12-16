@@ -4,6 +4,20 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.Image
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -103,18 +117,25 @@ internal fun SearchTab() {
     var q by remember { mutableStateOf(searchPreview) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    // The keyboard can only come up once the island's window has the focus.
+    // The keyboard comes up only when you tap the box: then the island takes the keyboard
+    // focus (it can't type without it) and the box gets the cursor.
+    val typing by IslandEvents.typing.collectAsState()
     val focused = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(focused) {
-        if (!focused) return@LaunchedEffect
-        delay(60)
+    LaunchedEffect(typing, focused) {
+        if (!typing || !focused) return@LaunchedEffect
+        delay(40)
         try {
             focus.requestFocus()
             keyboard?.show()
         } catch (_: Exception) {
         }
     }
-    DisposableEffect(Unit) { onDispose { keyboard?.hide() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            keyboard?.hide()
+            IslandEvents.typing.value = false
+        }
+    }
 
     // Typing stays smooth on a 3 GB phone: the results are worked out off the main thread,
     // a moment after the typing pauses, with the app names simplified only once.
@@ -179,6 +200,8 @@ internal fun SearchTab() {
                     }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
+                // Not typing yet: a tap on the box starts typing (and brings up the keyboard).
+                if (!typing) Box(Modifier.matchParentSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { IslandEvents.typing.value = true })
             }
             if (q.isNotEmpty()) Icon(Icons.Rounded.Close, "Clear", tint = Dim, modifier = Modifier.size(28.dp).clip(CircleShape).clickable { q = "" }.padding(5.dp))
         }
@@ -328,6 +351,18 @@ internal fun AlertsTab() {
     if (only != null && view.ready && only !in top) only = null
     val shown = view.shown
     val rows = view.rows
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // Long-press a message to answer it (or a message bubble's long-press brings you here).
+    var replying by remember { mutableStateOf(IslandEvents.replyTo.value) }
+    val replyTo by IslandEvents.replyTo.collectAsState()
+    LaunchedEffect(replyTo, rows) {
+        if (replyTo == 0L) return@LaunchedEffect
+        val k = rows.indexOfFirst { it is NotifEntry && it.id == replyTo }
+        if (k < 0) return@LaunchedEffect
+        replying = replyTo
+        IslandEvents.replyTo.value = 0L
+        listState.animateScrollToItem((k - 1).coerceAtLeast(0))
+    }
     when {
         !s.island.history -> Empty("Notification history is off.\nTurn it on in Nortch → Dynamic Island.")
         list.isEmpty() -> Empty(if (Notifs.service == null) "Give Nortch notification access (in the app)\nto keep your notifications here." else "Your notifications will be kept here —\nthe last ${NotifHistory.MAX}, from every app.")
@@ -353,18 +388,25 @@ internal fun AlertsTab() {
                     }
                 }
             }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(rows.size, key = { k -> rows[k].let { if (it is NotifEntry) it.id else "d" + (it as DayHead).first } }, contentType = { k -> if (rows[k] is NotifEntry) 1 else 0 }) { k ->
-                    when (val r = rows[k]) {
-                        is NotifEntry -> NotifRow(r, byPkg[r.pkg], pics[r.sender], s.iconShape) { e -> IslandEvents.close(); NotifHistory.open(ctx, e) }
-                        is DayHead -> Text(r.label, color = Dim, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp, top = if (k == 0) 0.dp else 6.dp))
+            Box(Modifier.weight(1f)) {
+                LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(end = 10.dp)) {
+                    items(rows.size, key = { k -> rows[k].let { if (it is NotifEntry) it.id else "d" + (it as DayHead).first } }, contentType = { k -> if (rows[k] is NotifEntry) 1 else 0 }) { k ->
+                        when (val r = rows[k]) {
+                            is NotifEntry -> NotifRow(
+                                r, byPkg[r.pkg], pics[r.sender], s.iconShape, replying == r.id,
+                                onLongPress = { replying = if (replying == r.id) 0L else r.id },
+                                onReplyDone = { replying = 0L },
+                            ) { e -> IslandEvents.close(); NotifHistory.open(ctx, e) }
+                            is DayHead -> Text(r.label, color = Dim, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp, top = if (k == 0) 0.dp else 6.dp))
+                        }
                     }
                 }
+                ScrollBar(listState, rows.size, { k -> view.days.getOrNull(k) ?: "" }, Modifier.align(Alignment.CenterEnd))
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 val who = only?.let { byPkg[it]?.label ?: it.substringAfterLast('.') }
                 Text(
-                    if (who != null) "${shown.size} from $who" else "${list.size} of the last ${NotifHistory.MAX} · tap to open",
+                    if (who != null) "${shown.size} from $who" else "${list.size} of the last ${NotifHistory.MAX} · hold one to reply",
                     color = Dim, fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 // Two taps to clear, so a stray touch can't wipe them all.
@@ -401,7 +443,7 @@ internal fun AlertsTab() {
 }
 
 /** The Alerts tab's list, worked out off the main thread. */
-internal class AlertsView(val top: List<String>, val shown: List<NotifEntry>, val rows: List<Any>, val ready: Boolean) {
+internal class AlertsView(val top: List<String>, val shown: List<NotifEntry>, val rows: List<Any>, val ready: Boolean, val days: List<String> = emptyList()) {
     companion object {
         val EMPTY = AlertsView(emptyList(), emptyList(), emptyList(), false)
     }
@@ -412,7 +454,15 @@ internal fun alertsView(list: List<NotifEntry>, only: String?): AlertsView {
     for (e in list) counts[e.pkg] = (counts[e.pkg] ?: 0) + 1
     val top = counts.entries.sortedByDescending { it.value }.take(12).map { it.key }
     val shown = if (only == null || only !in counts) list else list.filter { it.pkg == only }
-    return AlertsView(top, shown, withDays(shown), true)
+    val rows = withDays(shown)
+    // The day each row falls on, for the scroll bar's label.
+    val days = ArrayList<String>(rows.size)
+    var day = ""
+    for (r in rows) {
+        if (r is DayHead) day = r.label
+        days += day
+    }
+    return AlertsView(top, shown, rows, true, days)
 }
 
 /** A day's heading in the list ([first]: the id of its first notification, so it's unique). */
@@ -447,8 +497,22 @@ internal fun withDays(list: List<NotifEntry>, now: Long = System.currentTimeMill
 }
 
 @Composable
-private fun NotifRow(e: NotifEntry, app: AppInfo?, picture: androidx.compose.ui.graphics.ImageBitmap?, shape: String, onOpen: (NotifEntry) -> Unit) {
-    LiquidGlass(Modifier.fillMaxWidth(), radius = 18.dp, onClick = { onOpen(e) }) {
+private fun NotifRow(
+    e: NotifEntry,
+    app: AppInfo?,
+    picture: androidx.compose.ui.graphics.ImageBitmap?,
+    shape: String,
+    replying: Boolean = false,
+    onLongPress: () -> Unit = {},
+    onReplyDone: () -> Unit = {},
+    onOpen: (NotifEntry) -> Unit,
+) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    LiquidGlass(Modifier.fillMaxWidth().animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 420f)), radius = 18.dp, onLongClick = {
+        com.nortch.app.util.Haptics.press(view)
+        onLongPress()
+    }, onClick = { onOpen(e) }) {
+    Column {
     Row(
         Modifier.padding(start = 10.dp, top = 9.dp, bottom = 9.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -477,6 +541,187 @@ private fun NotifRow(e: NotifEntry, app: AppInfo?, picture: androidx.compose.ui.
         }
         Icon(Icons.Rounded.Close, "Remove", tint = Dim, modifier = Modifier.size(30.dp).clip(CircleShape).clickable { NotifHistory.remove(e.id) }.padding(7.dp))
     }
+    if (replying) ReplyBox(e, onReplyDone)
+    }
+    }
+}
+
+/**
+ * Answer a message right here: type, or tap the mic and say it (your phone's own speech
+ * recognition), then send — it goes through the app's own reply, like replying from the
+ * notification shade. The speaker reads the message out loud.
+ */
+@Composable
+private fun ReplyBox(e: NotifEntry, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    val canReply = remember(e.id) { NotifHistory.canReply(e.id) }
+    var text by remember(e.id) { mutableStateOf("") }
+    var note by remember(e.id) { mutableStateOf("") }
+    val listening by Voice.listening.collectAsState()
+    val typing by IslandEvents.typing.collectAsState()
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(typing, focused) {
+        if (!typing || !focused) return@LaunchedEffect
+        delay(40)
+        try {
+            focus.requestFocus()
+            keyboard?.show()
+        } catch (_: Exception) {
+        }
+    }
+    DisposableEffect(e.id) {
+        onDispose {
+            Voice.stop()
+            IslandEvents.typing.value = false
+        }
+    }
+    fun send() {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        if (NotifHistory.reply(e.id, t)) {
+            note = "Sent ✓"
+            text = ""
+            keyboard?.hide()
+            IslandEvents.typing.value = false
+        } else note = "Couldn't send from here — tap the message to open the app"
+    }
+    LaunchedEffect(note) {
+        if (note.startsWith("Sent")) {
+            delay(1100)
+            onDone()
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        if (canReply) Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp)).liquidGlass(20.dp).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+                if (text.isEmpty()) Text(if (listening) "Listening…" else "Reply to ${e.title.ifBlank { "them" }}", color = Color.White.copy(alpha = 0.4f), fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicTextField(
+                    text, { text = it }, singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 13.5.sp),
+                    cursorBrush = SolidColor(Color.White),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { send() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+                if (!typing) Box(Modifier.matchParentSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { IslandEvents.typing.value = true })
+            }
+            Spacer(Modifier.width(6.dp))
+            // Say it instead of typing it.
+            RoundButton(if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic, if (listening) Color(0xFFFF453A) else Color.White.copy(alpha = 0f)) {
+                if (listening) Voice.stop()
+                else Voice.listen(ctx, { t, _ -> text = t }) { why ->
+                    note = when (why) {
+                        "mic" -> "Allow the microphone for Nortch (in the app) to speak replies"
+                        "heard nothing" -> "Didn't catch that — tap the mic and try again"
+                        else -> "Speech isn't available on this phone"
+                    }
+                }
+            }
+            Spacer(Modifier.width(6.dp))
+            RoundButton(Icons.Rounded.Send, if (text.isNotBlank()) Color(0xFF0A84FF) else Color.White.copy(alpha = 0f)) { send() }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val speaking by Voice.speaking.collectAsState()
+            Row(
+                Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).liquidGlass(15.dp).clickable {
+                    if (speaking) Voice.hush() else Voice.speak(ctx, listOf(e.title, e.text).filter { it.isNotBlank() }.joinToString(". "))
+                }.padding(horizontal = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(if (speaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(if (speaking) "Stop" else "Read aloud", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                when {
+                    note.isNotEmpty() -> note
+                    !canReply -> "This app doesn't allow replies from outside — tap to open it"
+                    else -> ""
+                },
+                color = if (note.startsWith("Sent")) Color(0xFF30D158) else Dim, fontSize = 11.sp, maxLines = 2, lineHeight = 14.sp, modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RoundButton(icon: ImageVector, fill: Color, onClick: () -> Unit) {
+    val bg by androidx.compose.animation.animateColorAsState(fill, tween(180), label = "round")
+    Box(Modifier.size(40.dp).clip(CircleShape).liquidGlass(20.dp).background(bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(19.dp))
+    }
+}
+
+/**
+ * A clean scroll bar for long lists: a thin bar on the side that shows while the list moves.
+ * Grab it and drag to fly through thousands of notifications — the day you're at shows beside
+ * your finger.
+ */
+@Composable
+private fun ScrollBar(state: androidx.compose.foundation.lazy.LazyListState, count: Int, dayAt: (Int) -> String, modifier: Modifier) {
+    if (count < 14) return
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var dragging by remember { mutableStateOf(false) }
+    var dragFrac by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val moving = state.isScrollInProgress || dragging
+    val show by androidx.compose.animation.core.animateFloatAsState(
+        if (moving) 1f else 0f,
+        tween(if (moving) 150 else 500, delayMillis = if (moving) 0 else 900),
+        label = "bar",
+    )
+    val frac by remember(count) {
+        androidx.compose.runtime.derivedStateOf {
+            val visible = state.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+            val maxFirst = (count - visible).coerceAtLeast(1)
+            (state.firstVisibleItemIndex.toFloat() / maxFirst).coerceIn(0f, 1f)
+        }
+    }
+    if (show <= 0.01f) return
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxHeight().width(if (dragging) 150.dp else 22.dp)) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val h = constraints.maxHeight.toFloat()
+        val thumb = with(density) { 44.dp.toPx() }
+        val f = if (dragging) dragFrac else frac
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize().graphicsLayer { alpha = show }) {
+            val w = (if (dragging) 7.dp else 4.dp).toPx()
+            val x = size.width - w - 1.dp.toPx()
+            drawRoundRect(Color.White.copy(alpha = 0.1f), topLeft = androidx.compose.ui.geometry.Offset(x, 0f), size = androidx.compose.ui.geometry.Size(w, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2))
+            drawRoundRect(Color.White.copy(alpha = if (dragging) 0.95f else 0.7f), topLeft = androidx.compose.ui.geometry.Offset(x, f * (size.height - thumb)), size = androidx.compose.ui.geometry.Size(w, thumb), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2))
+        }
+        // The grab strip along the edge.
+        Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(22.dp).pointerInput(count) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                down.consume()
+                dragging = true
+                fun jump(y: Float) {
+                    dragFrac = ((y - thumb / 2) / (h - thumb).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    val idx = (dragFrac * (count - 1)).roundToInt()
+                    scope.launch { state.scrollToItem(idx) }
+                }
+                jump(down.position.y)
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    c.consume()
+                    jump(c.position.y)
+                    if (!c.pressed) break
+                }
+                dragging = false
+            }
+        })
+        // Which day you're at.
+        if (dragging) {
+            val day = dayAt((dragFrac * (count - 1)).roundToInt())
+            if (day.isNotEmpty()) Box(
+                Modifier.align(Alignment.TopEnd).offset { androidx.compose.ui.unit.IntOffset(-28.dp.roundToPx(), (dragFrac * (h - thumb) + thumb / 2 - 16.dp.toPx()).roundToInt()) }
+                    .height(32.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xE6000000)).liquidGlass(16.dp).padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(day, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+        }
     }
 }
 

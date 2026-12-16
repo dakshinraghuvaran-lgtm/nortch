@@ -14,7 +14,7 @@ import com.nortch.app.data.Prefs
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** A notification worth showing in the island for a moment. */
-data class Alert(val id: String, val pkg: String, val title: String, val text: String, val icon: ImageBitmap?, val at: Long, val key: String, val tap: android.app.PendingIntent? = null)
+data class Alert(val id: String, val pkg: String, val title: String, val text: String, val icon: ImageBitmap?, val at: Long, val key: String, val tap: android.app.PendingIntent? = null, val hold: Long = 4500)
 
 /** Something in progress (a download, an upload, an export…) from a notification's progress bar. */
 data class Progress(val key: String, val pkg: String, val title: String, val progress: Int, val max: Int, val indeterminate: Boolean, val done: Boolean = false)
@@ -85,6 +85,27 @@ object Notifs {
         }
     }
     var service: NotifListener? = null
+
+    /**
+     * Answers through a notification's own reply button ([action] has a text box): the words go
+     * into the app exactly as if you'd typed them in Android's notification shade.
+     */
+    fun reply(action: Notification.Action, text: String): Boolean {
+        val c = service ?: app ?: return false
+        val inputs = action.remoteInputs ?: return false
+        if (inputs.isEmpty() || text.isBlank()) return false
+        return try {
+            val intent = android.content.Intent().addFlags(android.content.Intent.FLAG_RECEIVER_FOREGROUND)
+            val results = android.os.Bundle()
+            for (ri in inputs) results.putCharSequence(ri.resultKey, text)
+            android.app.RemoteInput.addResultsToIntent(inputs, intent, results)
+            if (Build.VERSION.SDK_INT >= 28) android.app.RemoteInput.setResultsSource(intent, android.app.RemoteInput.SOURCE_FREE_FORM_INPUT)
+            action.actionIntent.send(c, 0, intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     /** Opens the app behind an alert (its own tap action), else the app itself. */
     fun open(alert: Alert) {
@@ -182,7 +203,8 @@ class NotifListener : NotificationListenerService() {
         val fresh = said.put(sbn.key, sig) != sig
         if (said.size > 300) said.keys.firstOrNull()?.let { said.remove(it) }
         // History: every app's notifications (quiet ones too), the last 100.
-        val kept = if (Prefs.now.island.history) NotifHistory.add(sbn.key, sbn.packageName, t, text, n.contentIntent) else null
+        val replyBtn = replyOf(n)
+        val kept = if (Prefs.now.island.history) NotifHistory.add(sbn.key, sbn.packageName, t, text, n.contentIntent, replyBtn) else null
         var a: Alert? = null
         if (fresh) {
             val ranking = Ranking()
@@ -215,6 +237,17 @@ class NotifListener : NotificationListenerService() {
                 if (a != null && Notifs.alert.value?.id == a.id && Notifs.alert.value?.icon == null) Notifs.alert.value = Notifs.alert.value?.copy(icon = icon)
                 if (kept != null) NotifHistory.setPicture(sender, icon)
             }
+        }
+    }
+
+    /** The app's own "reply" button, if it has one with a text box (WhatsApp, Messages, Telegram…). */
+    private fun replyOf(n: Notification): Notification.Action? {
+        fun ok(a: Notification.Action?) = a?.remoteInputs?.any { it.allowFreeFormInput } == true
+        n.actions?.firstOrNull { ok(it) }?.let { return it }
+        return try {
+            Notification.WearableExtender(n).actions.firstOrNull { ok(it) }
+        } catch (_: Throwable) {
+            null
         }
     }
 

@@ -238,6 +238,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val progress by Notifs.progress.collectAsState()
     val call by Notifs.call.collectAsState()
     val timer by Notifs.timer.collectAsState()
+    val waitingNow by Notifs.waiting.collectAsState()
     val density = LocalDensity.current
     val screenW = LocalConfiguration.current.screenWidthDp.dp
     val i = s.island
@@ -258,7 +259,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     }
     LaunchedEffect(alert) {
         val a = alert ?: return@LaunchedEffect
-        delay(4500)
+        delay(a.hold)
         if (Notifs.alert.value === a) Notifs.alert.value = null
     }
     LaunchedEffect(progress?.done) {
@@ -340,8 +341,11 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         View.NONE -> 0.dp to 0.dp
         View.IDLE -> w0 to h0
         View.MEDIA -> {
-            val extra = if (timerOn) 40.dp else 0.dp
-            if (lyricOn) (w0 + 170.dp + extra).coerceAtMost(statusRoom + 70.dp).coerceAtMost(screenW - 16.dp) to (mediaRow + lyricRow) else (w0 + 86.dp + extra).coerceAtMost(screenW - 16.dp) to h0
+            val extra = 0.dp // (a timer has its own bubble now)
+            // Bubbles beside it (a message, a timer): the pill leaves them room on the screen.
+            val side = maxOf(if (waitingNow != null && alert == null) 32.dp else 0.dp, if (timer != null && i.timers) 84.dp else 0.dp)
+            val room = screenW - 16.dp - side * 2
+            if (lyricOn) (w0 + 170.dp + extra).coerceAtMost(statusRoom + 70.dp).coerceAtMost(room) to (mediaRow + lyricRow) else (w0 + 86.dp + extra).coerceAtMost(room) to h0
         }
         View.DOWNLOAD -> (w0 + 76.dp) to h0
         View.HUD -> (w0 + 140.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
@@ -351,7 +355,8 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         View.DONE -> (w0 + 170.dp).coerceAtMost(screenW - 24.dp) to (top + 40.dp)
         View.ALERT -> panelW to (top + 62.dp)
         View.SHOT -> 290.dp.coerceAtMost(screenW - 24.dp) to (top + 150.dp)
-        View.OPEN -> panelW to (top - 12.dp) + when (t) {
+        // (+ the section's name on top and the tab bar along the bottom)
+        View.OPEN -> panelW to (top - 12.dp + 50.dp) + when (t) {
             "alerts" -> 372.dp
             "controls" -> 350.dp
             "clips", "search" -> 330.dp
@@ -415,7 +420,8 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val zone = view == View.NONE && i.enabled && !hidden && i.tapZone
     val touchable = view != View.NONE || zone
     // Clipboard (to read it) and Search (to type) need the keyboard focus.
-    val focusable = (view == View.OPEN && (tabNow == "clips" || tabNow == "search")) || grab
+    val typing by IslandEvents.typing.collectAsState()
+    val focusable = (view == View.OPEN && (tabNow == "clips" || typing)) || grab
     val openPx = with(density) { fullSize(View.OPEN, pullTab).let { (w, h) -> floatArrayOf(w.toPx(), h.toPx(), radiusOf(h).toPx(), earOf(h).toPx()) } }
     val dotPx = with(density) { floatArrayOf(dotW.toPx(), dotH.toPx(), if (notch) dotH.toPx() * 0.5f else dotH.toPx() / 2, dotEar.toPx()) }
 
@@ -427,9 +433,16 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val bubbleOn = waiting != null && alert == null && busy
     val bubD = if (notch) (h0 - 6.dp).coerceAtLeast(22.dp) else (h0 - 4.dp).coerceAtLeast(24.dp)
     val bubGap = 7.dp
-    val bubExtra = if (bubbleOn) with(density) { ((bubD + bubGap) * 2).toPx() } else 0f
+    // A timer running with the music: it splits off to the left as its own little capsule.
+    val timerBubbleOn = view == View.MEDIA && timer != null && i.timers
+    val timerW = 76.dp
+    val bubExtra = with(density) {
+        2f * maxOf(if (bubbleOn) (bubD + bubGap).toPx() else 0f, if (timerBubbleOn) (timerW + bubGap).toPx() else 0f)
+    }
     val bub = remember { Animatable(if (inspect && bubbleOn) 1f else 0f) }
     LaunchedEffect(bubbleOn) { bub.animateTo(if (bubbleOn) 1f else 0f, spring(dampingRatio = 0.62f, stiffness = 260f)) }
+    val tbub = remember { Animatable(if (inspect && timerBubbleOn) 1f else 0f) }
+    LaunchedEffect(timerBubbleOn) { tbub.animateTo(if (timerBubbleOn) 1f else 0f, spring(dampingRatio = 0.62f, stiffness = 260f)) }
     // Seen: the island was opened, or it came when nothing else was up (so it was seen in full).
     LaunchedEffect(open) { if (open) Notifs.seen() }
     LaunchedEffect(alert, busy) { if (alert == null && !busy && waiting != null) Notifs.seen() }
@@ -440,7 +453,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         }
     }
 
-    LaunchedEffect(tw, th, radius, earT, x, y, touchable, focusable, armed, bubbleOn) {
+    LaunchedEffect(tw, th, radius, earT, x, y, touchable, focusable, armed, bubbleOn, timerBubbleOn) {
         val (twp, thp) = with(density) { tw.toPx() to th.toPx() }
         val (rp, ep) = with(density) { radius.toPx() to earT.toPx() }
         // A finger is on it: keep the window big enough for the whole pull, nothing else.
@@ -505,6 +518,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         } else {
             // The bubble going away: let it slip back into the pill before the window narrows.
             if (!bubbleOn && bub.value > 0.02f) androidx.compose.runtime.snapshotFlow { bub.value }.first { it <= 0.02f }
+            if (!timerBubbleOn && tbub.value > 0.02f) androidx.compose.runtime.snapshotFlow { tbub.value }.first { it <= 0.02f }
             win[0] = twp + glow * 2 + bubExtra
             win[1] = thp + glow
             onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable, fast = false))
@@ -647,6 +661,39 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
           }
           }
         }
+        // The timer, split off to the left of the music.
+        val shownTimer = remember { mutableStateOf<com.nortch.app.media.TimerInfo?>(null) }
+        if (timerBubbleOn) shownTimer.value = timer
+        val tm = shownTimer.value
+        if (tm != null && (timerBubbleOn || tbub.value > 0.01f)) {
+            Box(
+                Modifier
+                    .graphicsLayer {
+                        val w = timerW.toPx()
+                        translationX = -(aw.value / 2f - w / 2f + (bubGap.toPx() + w) * tbub.value) + side.value
+                        translationY = if (notch) 3.dp.toPx() else (h0.toPx() - bubD.toPx()) / 2f
+                        val sc = 0.5f + 0.5f * tbub.value
+                        scaleX = sc
+                        scaleY = sc
+                        alpha = tbub.value.coerceIn(0f, 1f)
+                    }
+                    .size(width = timerW, height = bubD)
+                    .clip(RoundedCornerShape(bubD / 2))
+                    .background(Color.Black)
+                    .then(if (i.outline) Modifier.border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(bubD / 2)) else Modifier)
+                    .combinedClickable(onClick = {
+                        Haptics.tick(view0)
+                        Notifs.send(tm.open)
+                    }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Timer, null, tint = TimerOrange, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(4.dp))
+                    TimerText(tm)
+                }
+            }
+        }
         // The message bubble, split off to the right of the pill.
         val shownWaiting = remember { mutableStateOf<com.nortch.app.media.Alert?>(null) }
         if (waiting != null) shownWaiting.value = waiting
@@ -671,13 +718,15 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                         .then(if (i.outline) Modifier.border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape) else Modifier)
                         .combinedClickable(
                             onClick = {
+                                // The bubble melts back in and the island grows into the message;
+                                // a tap on that opens it.
                                 Haptics.tick(view0)
-                                Notifs.open(wa)
-                                Notifs.seen()
+                                Notifs.alert.value = wa.copy(at = System.currentTimeMillis(), hold = 7000)
                             },
                             onLongClick = {
                                 Haptics.press(view0)
                                 Notifs.seen()
+                                com.nortch.app.media.NotifHistory.newestFor(wa.key)?.let { IslandEvents.replyTo.value = it.id }
                                 IslandEvents.open("alerts")
                             },
                         ),
@@ -872,7 +921,11 @@ private fun Modifier.islandGestures(
                     View.MEDIA -> MediaHub.openApp(ctx)
                     View.IDLE -> IslandEvents.open("apps")
                     View.ALERT -> {
+                        // Hold a message to answer it.
+                        val a = Notifs.alert.value
                         Notifs.alert.value = null
+                        Notifs.seen()
+                        a?.let { com.nortch.app.media.NotifHistory.newestFor(it.key) }?.let { IslandEvents.replyTo.value = it.id }
                         IslandEvents.open("alerts")
                     }
                     else -> {}
@@ -925,6 +978,7 @@ private fun Modifier.islandGestures(
                 View.ALERT -> Notifs.alert.value?.let {
                     Notifs.open(it)
                     Notifs.alert.value = null
+                    Notifs.seen()
                 }
                 View.DOWNLOAD, View.DONE -> Notifs.progress.value?.let { p ->
                     ctx.packageManager.getLaunchIntentForPackage(p.pkg)?.let { ctx.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -1026,12 +1080,9 @@ private fun MediaCompact(n: NowPlaying, lyric: State<LineState?>, track: LyricTr
         Row(Modifier.fillMaxWidth().height(rowH).padding(horizontal = inset), verticalAlignment = Alignment.CenterVertically) {
             Art(n.art, Modifier.size(rowH * 0.66f), RoundedCornerShape(8.dp))
             Spacer(Modifier.weight(1f))
-            // Music and a timer at once: the timer takes the right side.
-            if (t != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Timer, null, tint = TimerOrange, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                TimerText(t)
-            } else Bars(n.playing, Color(n.color))
+            // (A timer running too has its own bubble beside the island.)
+            @Suppress("UNUSED_EXPRESSION") t
+            Bars(n.playing, Color(n.color))
         }
         if (line != null && (line.line.isNotEmpty() || line.gap != null)) {
             val playing = n.playing

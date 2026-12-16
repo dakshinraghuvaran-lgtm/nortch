@@ -152,12 +152,6 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
             if (moving) tabs.getOrNull(p)?.let { if (IslandEvents.tab.value != it.key) IslandEvents.tab.value = it.key }
         }
     }
-    // Keep the lit chip in view.
-    val chips = rememberScrollState()
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    LaunchedEffect(pager.currentPage) {
-        chips.animateScrollTo(with(density) { (37.dp * pager.currentPage - 70.dp).toPx().toInt().coerceAtLeast(0) })
-    }
     // Real liquid glass (beta, in Settings): moving light behind, and every glass card blurs
     // and bends it. Otherwise the light, drawn glass over a still glow.
     val s by Prefs.settings.collectAsState()
@@ -166,48 +160,22 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
     val scene = rememberGlassScene(s.island.realGlass, lead ?: Color(0xFF3A7BFF), s.island.seeThrough && mirroring)
     androidx.compose.runtime.CompositionLocalProvider(LocalGlassScene provides scene) {
     Column(Modifier.fillMaxSize().then(if (scene != null) Modifier.glassStage(scene) else Modifier.aurora(lead)).padding(start = 14.dp, end = 14.dp, top = top, bottom = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // The lit tab is a bubble of light that slides under the chips as you swipe, stretching
-            // toward the next one and settling into it — like a drop of liquid.
-            val bounds = remember(tabs) { androidx.compose.runtime.mutableStateListOf<androidx.compose.ui.geometry.Rect>().apply { repeat(tabs.size) { add(androidx.compose.ui.geometry.Rect.Zero) } } }
-            Row(
-                Modifier.weight(1f).horizontalScroll(chips).drawBehind {
-                    val pos = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, (tabs.size - 1).toFloat())
-                    val i0 = pos.toInt().coerceIn(0, tabs.size - 1)
-                    val i1 = (i0 + 1).coerceAtMost(tabs.size - 1)
-                    val f = pos - i0
-                    val a = bounds.getOrNull(i0) ?: return@drawBehind
-                    val b = bounds.getOrNull(i1) ?: a
-                    if (a.width <= 0f) return@drawBehind
-                    // The leading edge runs ahead, the trailing edge catches up: a stretch mid-way.
-                    val lead = 1f - (1f - f) * (1f - f)
-                    val trail = f * f
-                    val left = a.left + (b.left - a.left) * trail
-                    val right = a.right + (b.right - a.right) * lead
-                    val r = size.height / 2f
-                    drawRoundRect(Color.White, topLeft = androidx.compose.ui.geometry.Offset(left, 0f), size = androidx.compose.ui.geometry.Size(right - left, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(r))
-                },
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                val pos = pager.currentPage + pager.currentPageOffsetFraction
-                tabs.forEachIndexed { k, t ->
-                    TabChip(
-                        t.icon, t.label, pager.currentPage == k, kotlin.math.abs(pos - k) < 0.5f,
-                        Modifier.onGloballyPositioned { c ->
-                            val p = c.positionInParent()
-                            if (k < bounds.size) bounds[k] = androidx.compose.ui.geometry.Rect(p.x, p.y, p.x + c.size.width, p.y + c.size.height)
-                        },
-                    ) { IslandEvents.tab.value = t.key }
-                }
-            }
-            Spacer(Modifier.width(6.dp))
+        // The section's name, and close.
+        Row(Modifier.height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+            AnimatedContent(
+                tabs.getOrNull(pager.currentPage)?.label ?: "",
+                transitionSpec = { (fadeIn(tween(200)) + androidx.compose.animation.slideInVertically(tween(240)) { it / 2 }) togetherWith (fadeOut(tween(120)) + androidx.compose.animation.slideOutVertically(tween(160)) { -it / 2 }) },
+                label = "title",
+                modifier = Modifier.weight(1f),
+            ) { t -> Text(t, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
             Box(Modifier.size(30.dp).clip(CircleShape).liquidGlass(15.dp).clickable { IslandEvents.close() }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.KeyboardArrowUp, "Close", tint = Color.White, modifier = Modifier.size(20.dp))
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         if (!ready) {
             Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(54.dp))
             return@Column
         }
         androidx.compose.foundation.pager.HorizontalPager(
@@ -242,7 +210,58 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
                 }
             }
         }
+        Spacer(Modifier.height(8.dp))
+        TabBar(tabs, pager)
     }
+    }
+}
+
+/**
+ * The tab bar along the bottom: a strip of glass with every section's icon. The lit one sits
+ * in a bubble of light that slides along as you swipe, stretching toward the next icon and
+ * settling into it, like a drop of liquid. Tap an icon to go there.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TabBar(tabs: List<TabDef>, pager: androidx.compose.foundation.pager.PagerState) {
+    Box(
+        Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp)).liquidGlass(23.dp).drawBehind {
+            val n = tabs.size
+            if (n == 0) return@drawBehind
+            val item = size.width / n
+            val pos = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, (n - 1).toFloat())
+            val i0 = pos.toInt().coerceIn(0, n - 1)
+            val f = pos - i0
+            val inset = 4.dp.toPx()
+            val lead = 1f - (1f - f) * (1f - f)
+            val trail = f * f
+            val left = item * (i0 + trail) + inset
+            val right = item * (i0 + 1 + lead) - inset
+            drawRoundRect(
+                Color.White,
+                topLeft = androidx.compose.ui.geometry.Offset(left, inset),
+                size = androidx.compose.ui.geometry.Size(right - left, size.height - inset * 2),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius((size.height - inset * 2) / 2f),
+            )
+        },
+    ) {
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            val pos = pager.currentPage + pager.currentPageOffsetFraction
+            tabs.forEachIndexed { k, t ->
+                val lit = kotlin.math.abs(pos - k) < 0.5f
+                val fg by androidx.compose.animation.animateColorAsState(if (lit) Color.Black else Color.White.copy(alpha = 0.85f), tween(150), label = "tab")
+                val sc by androidx.compose.animation.core.animateFloatAsState(if (lit) 1.12f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 500f), label = "tabScale")
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { IslandEvents.tab.value = t.key },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(t.icon, t.label, tint = fg, modifier = Modifier.size(20.dp).graphicsLayer {
+                        scaleX = sc
+                        scaleY = sc
+                    })
+                }
+            }
+        }
     }
 }
 

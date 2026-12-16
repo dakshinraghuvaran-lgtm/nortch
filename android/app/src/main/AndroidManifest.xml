@@ -32,6 +32,13 @@
 
     <!-- A launcher sees every app that has a launcher icon, and icon packs. -->
     <queries>
+        <!-- Speaking a reply (speech to text) and reading a message aloud. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -126,6 +133,25 @@
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:theme="@style/Theme.Nortch.Fullscreen" />
+
+        <!-- "Nortch search" in quick settings. -->
+        <service
+            android:name=".island.NortchTile"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="Nortch search"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <activity
+            android:name=".island.OpenIslandActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.Nortch.Invisible" />
 
         <service
             android:name=".island.GlassCaptureService"

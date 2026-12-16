@@ -103,6 +103,8 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         current = this
         landscape = ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         camera = findCamera()
+        // The swipe-down strips go first, so the island sits above them.
+        buildStrips()
         try {
             addIsland()
         } catch (e: Exception) {
@@ -118,6 +120,7 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
             Prefs.settings.collect { s ->
                 val want = s.music.floating && s.island.enabled
                 if (want && lyrics == null) addLyrics() else if (!want && lyrics != null) removeLyrics()
+                buildStrips()
                 lyrics?.let { v -> lyricsParams?.let { p -> setTouchable(v, p, lyricsVisible && !s.music.floatingLocked) } }
             }
         }
@@ -139,12 +142,21 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
             lyrics?.let { wm.removeView(it) }
         } catch (_: Exception) {
         }
+        strips.forEach {
+            try {
+                wm.removeView(it)
+            } catch (_: Exception) {
+            }
+        }
+        strips.clear()
+        stripKey = ""
         island = null
         lyrics = null
     }
 
     fun onConfigurationChanged(c: Configuration) {
         landscape = c.orientation == Configuration.ORIENTATION_LANDSCAPE
+        updateStrips()
         main.postDelayed({ camera = findCamera() }, 300)
     }
 
@@ -178,6 +190,119 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
             else Camera(sr.centerX(), sr.centerY(), sr.width().coerceAtMost(w / 3), sr.height(), w)
         } catch (_: Throwable) {
             null
+        }
+    }
+
+    /* ---------------- swipe-down strips ---------------- */
+
+    private val strips = ArrayList<View>()
+    private var stripKey = ""
+
+    /**
+     * Invisible strips you swipe down on to open the island from any app: across the top (the
+     * middle, or the whole top) and, if chosen, a thin one down each side. They sit under the
+     * island (so its own taps still work) and step aside in full-screen apps and landscape.
+     */
+    private fun buildStrips() {
+        val s = Prefs.now.island
+        val key = "${s.enabled}:${s.pullArea}:${s.pullEdges}"
+        if (key == stripKey) return
+        stripKey = key
+        strips.forEach {
+            try {
+                wm.removeView(it)
+            } catch (_: Exception) {
+            }
+        }
+        strips.clear()
+        if (!s.enabled) return
+        val dm = ctx.resources.displayMetrics
+        val specs = ArrayList<WindowManager.LayoutParams>()
+        if (s.pullArea != "camera") {
+            val w = if (s.pullArea == "top") WindowManager.LayoutParams.MATCH_PARENT else (dm.widthPixels * 0.6f).toInt()
+            specs += stripParams(w, statusBar).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL }
+        }
+        if (s.pullEdges) {
+            val ew = (16 * dm.density).toInt()
+            val eh = (dm.heightPixels * 0.55f).toInt()
+            val ey = (dm.heightPixels * 0.22f).toInt()
+            specs += stripParams(ew, eh).apply { gravity = Gravity.TOP or Gravity.START; y = ey }
+            specs += stripParams(ew, eh).apply { gravity = Gravity.TOP or Gravity.END; y = ey }
+        }
+        if (specs.isEmpty()) return
+        // Windows stack in the order they're added: put the island back on top.
+        val had = island
+        if (had != null) {
+            try {
+                wm.removeView(had)
+            } catch (_: Exception) {
+            }
+            island = null
+        }
+        for (p in specs) {
+            val v = PullStrip()
+            try {
+                wm.addView(v, p)
+                strips += v
+            } catch (e: Exception) {
+                CrashLog.line("pull strip: $e")
+            }
+        }
+        if (had != null) try {
+            addIsland()
+        } catch (e: Exception) {
+            CrashLog.line("island re-add: $e")
+        }
+        updateStrips()
+    }
+
+    private fun stripParams(w: Int, h: Int) = WindowManager.LayoutParams(
+        w, h, windowType,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        if (Build.VERSION.SDK_INT >= 30) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+    }
+
+    /** Full-screen apps and landscape: the strips let every touch through. */
+    private fun updateStrips() {
+        val on = !landscape && !fullscreen
+        for (v in strips) {
+            val p = v.layoutParams as? WindowManager.LayoutParams ?: continue
+            setTouchable(v, p, on)
+        }
+    }
+
+    /** One strip: a swipe down on it opens the island (a tap does nothing). */
+    private inner class PullStrip : View(ctx) {
+        private var x0 = 0f
+        private var y0 = 0f
+        private var fired = false
+        private val slop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    x0 = e.rawX
+                    y0 = e.rawY
+                    fired = false
+                    // See-through glass: take the screen before the island covers any of it.
+                    if (GlassCapture.active.value) GlassCapture.snap()
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = e.rawY - y0
+                    val dx = e.rawX - x0
+                    if (!fired && dy > slop * 1.5f && dy > kotlin.math.abs(dx) * 1.2f) {
+                        fired = true
+                        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                        IslandEvents.pullOpen()
+                    }
+                }
+            }
+            return true
         }
     }
 
@@ -260,7 +385,9 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
             if (Build.VERSION.SDK_INT >= 30) {
                 val visible = insets.isVisible(android.view.WindowInsets.Type.statusBars())
                 if (visible) insetsWork = true
+                val was = fullscreen
                 fullscreen = insetsWork && !visible
+                if (was != fullscreen) updateStrips()
             }
             view.onApplyWindowInsets(insets)
         }

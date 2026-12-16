@@ -347,6 +347,20 @@ class ScreenshotTest {
     }
 
     @Test
+    fun islandAlertsReply() {
+        val now = System.currentTimeMillis()
+        com.nortch.app.media.NotifHistory.preview(
+            listOf(
+                com.nortch.app.media.NotifEntry(6, "a", "pkg2", "Priya", "Bro, are you coming tonight? 🎉", now - 30_000),
+                com.nortch.app.media.NotifEntry(5, "b", "pkg7", "Amma", "Saapittiya? Call me when you're free", now - 12 * 60_000),
+            )
+        )
+        IslandEvents.replyTo.value = 6
+        islandShot("alerts")
+        IslandEvents.replyTo.value = 0
+    }
+
+    @Test
     fun islandAppsTab() {
         com.nortch.app.island.Recents.pkgs.value = listOf("pkg13", "pkg2", "pkg5", "pkg7", "pkg0")
         islandShot("apps")

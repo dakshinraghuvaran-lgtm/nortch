@@ -50,6 +50,9 @@ object NotifHistory {
 
     /** What tapping an entry opens (main thread only). */
     private val taps = HashMap<Long, PendingIntent>()
+
+    /** The app's own reply button for an entry, when it has one (main thread only). */
+    private val replies = HashMap<Long, android.app.Notification.Action>()
     private var file: File? = null
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -93,7 +96,7 @@ object NotifHistory {
     }
 
     /** Adds a notification (main thread). Returns its id, or null if it's the same message again. */
-    fun add(key: String, pkg: String, title: String, text: String, tap: PendingIntent?): Long? {
+    fun add(key: String, pkg: String, title: String, text: String, tap: PendingIntent?, reply: android.app.Notification.Action? = null): Long? {
         val now = System.currentTimeMillis()
         val list = items.value
         val t = title.take(200)
@@ -102,6 +105,7 @@ object NotifHistory {
         val last = list.firstOrNull { it.key == key }
         if (last != null && last.title == t && last.text == body && now - last.at < 30 * 60_000L) {
             tap?.let { taps[last.id] = it }
+            reply?.let { replies[last.id] = it }
             return null
         }
         val id = maxOf(now, lastId + 1)
@@ -114,10 +118,12 @@ object NotifHistory {
         }
         items.value = next
         tap?.let { taps[id] = it }
-        if (taps.size > TAPS + 50) {
+        reply?.let { replies[id] = it }
+        if (taps.size > TAPS + 50 || replies.size > TAPS + 50) {
             val keep = HashSet<Long>(TAPS * 2)
             for (k in 0 until minOf(TAPS, next.size)) keep += next[k].id
             taps.keys.retainAll(keep)
+            replies.keys.retainAll(keep)
         }
         append(next[0])
         return id
@@ -190,6 +196,15 @@ object NotifHistory {
         taps.clear()
         scheduleSave()
     }
+
+    /** This one can be answered right here (the app gave a reply button). */
+    fun canReply(id: Long) = replies[id]?.let { a -> a.remoteInputs?.isNotEmpty() == true } == true
+
+    /** Sends [text] through the app's own reply button — like replying from Android's notification shade. */
+    fun reply(id: Long, text: String): Boolean = replies[id]?.let { Notifs.reply(it, text) } == true
+
+    /** The newest entry for a notification [key] (to reply to a message that just came). */
+    fun newestFor(key: String): NotifEntry? = items.value.firstOrNull { it.key == key }
 
     /** Opens what the notification opens; else the app it came from. */
     fun open(ctx: Context, e: NotifEntry) {

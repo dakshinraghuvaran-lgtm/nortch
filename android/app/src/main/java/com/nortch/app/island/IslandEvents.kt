@@ -24,6 +24,12 @@ object IslandEvents {
     val expanded = MutableStateFlow(false)
     /** Which part of the open island: "music" | "controls" | "search" | "alerts" | "shelf" | "clips" | "apps". */
     val tab = MutableStateFlow("music")
+    /** Typing in the island (search, a reply): it takes the keyboard focus only then. */
+    val typing = MutableStateFlow(false)
+
+    /** A notification to reply to (its history id), opened from a long-press on a message. */
+    val replyTo = MutableStateFlow(0L)
+
     /** Briefly take focus to read what was just copied (Android only lets a focused app read it). */
     val grab = MutableStateFlow(false)
 
@@ -41,8 +47,23 @@ object IslandEvents {
         expanded.value = true
     }
 
+    /**
+     * A swipe down (from the top, an edge, or the quick-settings button): the island on the
+     * music (else where you were), or straight into Search with the keyboard up.
+     */
+    fun pullOpen(search: Boolean = com.nortch.app.data.Prefs.now.island.pullOpens == "search") {
+        if (search) {
+            open("search")
+            typing.value = true
+        } else {
+            val t = if (com.nortch.app.media.MediaHub.now.value != null) "music" else tab.value.let { if (it == "search") "apps" else it }
+            open(t)
+        }
+    }
+
     /** Closes the island back to what's happening (the music stays while it plays). */
     fun close() {
         expanded.value = false
+        typing.value = false
     }
 }

@@ -102,6 +102,12 @@ data class IslandSettings(
     val alertsAlways: Boolean = true,
     /** See-through glass: the open island shows the screen behind it (needs screen capture). */
     val seeThrough: Boolean = false,
+    /** Swipe down from the top to open it, in any app: "camera" (just there) | "middle" | "top" (the whole top). */
+    val pullArea: String = "middle",
+    /** Also swipe down along the left or right edge of the screen, in any app. */
+    val pullEdges: Boolean = false,
+    /** What a swipe down opens: "island" | "search" (with the keyboard ready, like iPhone). */
+    val pullOpens: String = "island",
 )
 
 data class MusicSettings(
@@ -214,7 +220,7 @@ data class Settings(
             put("offsetY", i.offsetY); put("offsetX", i.offsetX); put("liveLyrics", i.liveLyrics); put("hud", i.hud)
             put("replaceVolume", i.replaceVolume); put("charging", i.charging); put("screenshots", i.screenshots)
             put("notifications", i.notifications); put("downloads", i.downloads); put("hideLandscape", i.hideLandscape)
-            put("beatGlow", i.beatGlow); put("history", i.history); put("realGlass", i.realGlass); put("alertsAlways", i.alertsAlways); put("seeThrough", i.seeThrough)
+            put("beatGlow", i.beatGlow); put("history", i.history); put("realGlass", i.realGlass); put("alertsAlways", i.alertsAlways); put("seeThrough", i.seeThrough); put("pullArea", i.pullArea); put("pullEdges", i.pullEdges); put("pullOpens", i.pullOpens)
         })
         put("music", JSONObject().apply {
             val m = music
@@ -342,6 +348,9 @@ data class Settings(
                         realGlass = i.optBoolean("realGlass", di.realGlass),
                         alertsAlways = i.optBoolean("alertsAlways", di.alertsAlways),
                         seeThrough = i.optBoolean("seeThrough", di.seeThrough),
+                        pullArea = i.optString("pullArea", di.pullArea),
+                        pullEdges = i.optBoolean("pullEdges", di.pullEdges),
+                        pullOpens = i.optString("pullOpens", di.pullOpens),
                     ),
                     music = MusicSettings(
                         source = m.optString("source", dm.source),
