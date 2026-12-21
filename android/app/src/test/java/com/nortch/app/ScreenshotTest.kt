@@ -374,6 +374,40 @@ class ScreenshotTest {
     }
 
     @Test
+    fun islandCallSlim() {
+        MediaHub.preview(null)
+        com.nortch.app.media.Notifs.call.value = com.nortch.app.media.CallInfo("k2", "pkg2", "Amma", false, System.currentTimeMillis() - 754_000, null, null, null, null)
+        islandShot(null)
+        com.nortch.app.media.Notifs.call.value = null
+    }
+
+    @Test
+    fun islandCallFull() {
+        MediaHub.preview(null)
+        com.nortch.app.media.Notifs.call.value = com.nortch.app.media.CallInfo("k3", "pkg2", "Amma", false, System.currentTimeMillis() - 9_000, null, null, null, null)
+        islandShot(null)
+        com.nortch.app.media.Notifs.call.value = null
+    }
+
+    @Test
+    fun islandUnlockFace() {
+        MediaHub.preview(null)
+        com.nortch.app.island.UnlockPreview = 0.36f
+        IslandEvents.show(Moment.Unlock())
+        islandShot(null)
+        IslandEvents.moment.value = null
+    }
+
+    @Test
+    fun islandUnlockTick() {
+        MediaHub.preview(null)
+        com.nortch.app.island.UnlockPreview = 0.95f
+        IslandEvents.show(Moment.Unlock())
+        islandShot(null)
+        IslandEvents.moment.value = null
+    }
+
+    @Test
     fun islandTimer() {
         MediaHub.preview(null)
         com.nortch.app.media.Notifs.timer.value = com.nortch.app.media.TimerInfo("t", "clock", "Timer", System.currentTimeMillis() + 245_000, 0, true, null)

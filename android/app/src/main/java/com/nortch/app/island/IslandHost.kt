@@ -577,6 +577,8 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
                     }
                     IslandEvents.show(Moment.Hud("ringer", if (am.ringerMode == AudioManager.RINGER_MODE_NORMAL) 1f else 0f, label))
                 }
+                // Unlocked (face, finger or PIN): the little face-to-tick glyph.
+                Intent.ACTION_USER_PRESENT -> if (Prefs.now.island.unlockAnim && !IslandEvents.expanded.value) IslandEvents.show(Moment.Unlock())
                 Intent.ACTION_POWER_CONNECTED -> if (Prefs.now.island.charging) {
                     val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
                     IslandEvents.show(Moment.Charging(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)))
@@ -654,6 +656,7 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
             addAction("android.media.VOLUME_CHANGED_ACTION")
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
             addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_USER_PRESENT)
         }
         try {
             if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, f, Context.RECEIVER_EXPORTED) else ctx.registerReceiver(receiver, f)

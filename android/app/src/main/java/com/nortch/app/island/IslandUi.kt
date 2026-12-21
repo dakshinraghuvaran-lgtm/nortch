@@ -111,13 +111,14 @@ import com.nortch.app.media.Notifs
 import com.nortch.app.media.Progress
 import com.nortch.app.ui.common.Art
 import com.nortch.app.ui.widgets.KaraokeText
+import androidx.compose.ui.graphics.drawscope.scale
 import com.nortch.app.util.Haptics
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private enum class View { NONE, IDLE, MEDIA, DOWNLOAD, OPEN, ALERT, DONE, CHARGING, SHOT, HUD, SAVED, COPIED, HELLO, CALL_IN, CALL, TIMER }
+private enum class View { NONE, IDLE, MEDIA, DOWNLOAD, OPEN, ALERT, DONE, CHARGING, SHOT, HUD, SAVED, COPIED, HELLO, CALL_IN, CALL, TIMER, UNLOCK }
 
 /** Where the camera is (px, window coordinates), so the island can sit around it. */
 data class Camera(val centerX: Int, val centerY: Int, val width: Int, val height: Int, val screenWidth: Int)
@@ -253,6 +254,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                 is Moment.Shot -> 6500
                 is Moment.Saved, is Moment.Copied -> 1800
                 is Moment.Hello -> 2600
+                is Moment.Unlock -> 1650
             }
         )
         IslandEvents.clear(m)
@@ -290,6 +292,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         call?.incoming == true && i.calls -> View.CALL_IN
         open -> View.OPEN
         moment is Moment.Hello -> View.HELLO
+        moment is Moment.Unlock -> View.UNLOCK
         moment is Moment.Hud && i.hud -> View.HUD
         moment is Moment.Shot -> View.SHOT
         moment is Moment.Saved -> View.SAVED
@@ -329,6 +332,15 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val mediaRow = (if (notch) maxOf(camH + 4.dp, 22.dp) else maxOf(camH + 8.dp, 28.dp)).coerceAtMost(h0)
     val lyricRow = 25.dp
     val timerOn = timer != null && i.timers
+    // A long call slims down after 20 s.
+    var callMini by remember(call?.key) { mutableStateOf(call?.let { !it.incoming && System.currentTimeMillis() - it.since >= 20_000L } == true) }
+    val callLong = call?.let { System.currentTimeMillis() - it.since > 3_600_000L } == true
+    LaunchedEffect(call?.key, call?.incoming) {
+        val c = call ?: return@LaunchedEffect
+        if (c.incoming) { callMini = false; return@LaunchedEffect }
+        delay((20_000L - (System.currentTimeMillis() - c.since)).coerceAtLeast(0L))
+        callMini = true
+    }
     // The tab a pull-down (or a tap) opens: the music, else where you were — but never
     // straight into Search, so the keyboard doesn't jump up by surprise.
     val pullTab = if (np != null) "music" else if (tabNow == "search") "apps" else tabNow
@@ -350,7 +362,11 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         View.DOWNLOAD -> (w0 + 76.dp) to h0
         View.HUD -> (w0 + 140.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
         View.CHARGING, View.SAVED, View.COPIED, View.HELLO -> (w0 + 150.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
-        View.CALL, View.TIMER -> (w0 + 96.dp).coerceAtMost(screenW - 24.dp) to h0
+        // A long call needn't stay big: after 20 s it slims to the phone and the time.
+        View.CALL -> (if (callMini) w0 + (if (callLong) 78.dp else 64.dp) else w0 + 96.dp).coerceAtMost(screenW - 24.dp) to h0
+        View.TIMER -> (w0 + 96.dp).coerceAtMost(screenW - 24.dp) to h0
+        // Unlocked: the face glyph turns into a tick, under the camera.
+        View.UNLOCK -> (w0 + 40.dp).coerceAtMost(screenW - 24.dp) to (top + 48.dp)
         View.CALL_IN -> panelW to (top + 84.dp)
         View.DONE -> (w0 + 170.dp).coerceAtMost(screenW - 24.dp) to (top + 40.dp)
         View.ALERT -> panelW to (top + 62.dp)
@@ -453,7 +469,21 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         }
     }
 
-    LaunchedEffect(tw, th, radius, earT, x, y, touchable, focusable, armed, bubbleOn, timerBubbleOn) {
+    val glowNeed = !notch && i.beatGlow && np?.playing == true && (view == View.MEDIA || view == View.OPEN)
+    // A new message while one is showing: the island gives a little bounce as it slides in.
+    val bump = remember { Animatable(0f) }
+    var lastAlert by remember { mutableStateOf("") }
+    LaunchedEffect(alert?.id) {
+        val id = alert?.id ?: return@LaunchedEffect
+        val was = lastAlert
+        lastAlert = id
+        if (was.isEmpty() || view != View.ALERT) return@LaunchedEffect
+        bump.animateTo(1f, tween(110))
+        bump.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 420f))
+    }
+    LaunchedEffect(alert == null) { if (alert == null) lastAlert = "" }
+
+    LaunchedEffect(tw, th, radius, earT, x, y, touchable, focusable, armed, bubbleOn, timerBubbleOn, glowNeed) {
         val (twp, thp) = with(density) { tw.toPx() to th.toPx() }
         val (rp, ep) = with(density) { radius.toPx() to earT.toPx() }
         // A finger is on it: keep the window big enough for the whole pull, nothing else.
@@ -519,8 +549,12 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
             // The bubble going away: let it slip back into the pill before the window narrows.
             if (!bubbleOn && bub.value > 0.02f) androidx.compose.runtime.snapshotFlow { bub.value }.first { it <= 0.02f }
             if (!timerBubbleOn && tbub.value > 0.02f) androidx.compose.runtime.snapshotFlow { tbub.value }.first { it <= 0.02f }
-            win[0] = twp + glow * 2 + bubExtra
-            win[1] = thp + glow
+            // Settled: the window is just the island (and its bubbles), so a touch beside it goes
+            // to the app underneath. Room for the glow only when it's glowing.
+            val mx = if (glowNeed) glow else with(density) { 4.dp.toPx() }
+            val my = if (glowNeed) glow else with(density) { 3.dp.toPx() }
+            win[0] = twp + mx * 2 + bubExtra
+            win[1] = thp + my
             onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable, fast = false))
         }
     }
@@ -542,6 +576,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     ctl.open = open
     ctl.swipeTracks = i.swipeTracks
     ctl.homeTab = pullTab
+    ctl.shape = { floatArrayOf(aw.value, ah.value) }
     ctl.onArm = { on -> armed = on }
     // One simple swipe down opens the whole island: it springs straight from the camera (or
     // the pill) to full size — nothing half-open trailing under the finger.
@@ -572,7 +607,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     }
 
     Box(
-        Modifier.fillMaxSize().islandGestures(ctl, press, side, feelScope, with(density) { 12.dp.toPx() }),
+        Modifier.fillMaxSize().islandGestures(ctl, press, side, feelScope, with(density) { 4.dp.toPx() }),
         contentAlignment = Alignment.TopCenter,
     ) {
         Box(
@@ -589,7 +624,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                         shape = RoundedCornerShape(ar.value)
                         clip = true
                     }
-                    val sq = 1f - 0.035f * press.value
+                    val sq = 1f - 0.035f * press.value + 0.03f * bump.value
                     scaleX = sq
                     scaleY = sq
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
@@ -647,10 +682,19 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                         View.SHOT -> (moment as? Moment.Shot)?.let { Box(Modifier.padding(top = top - 8.dp)) { ShotView(it) } }
                         View.SAVED -> (moment as? Moment.Saved)?.let { SmallMoment(Icons.Rounded.Inventory2, if (it.count > 0) "Saved" else "Not saved", if (it.count > 0) "Shelf" else "") }
                         View.COPIED -> (moment as? Moment.Copied)?.let { m -> CopiedView(m) }
-                        View.ALERT -> alert?.let { AlertView(it, top) }
+                        View.ALERT -> AnimatedContent(
+                            alert,
+                            contentKey = { it?.id },
+                            transitionSpec = {
+                                (androidx.compose.animation.slideInVertically(spring(dampingRatio = 0.82f, stiffness = 420f)) { it / 3 } + fadeIn(tween(200, 40))) togetherWith
+                                    (androidx.compose.animation.slideOutVertically(tween(200)) { -it / 4 } + fadeOut(tween(140))) using null
+                            },
+                            label = "alert",
+                        ) { a -> if (a != null) AlertView(a, top) }
                         View.HELLO -> SmallMoment(Icons.Rounded.CheckCircle, "Nortch", "is on", Color(0xFF30D158))
                         View.CALL_IN -> call?.let { Box(Modifier.padding(top = top - 6.dp)) { IncomingCall(it) } }
-                        View.CALL -> call?.let { OngoingCall(it) }
+                        View.CALL -> call?.let { OngoingCall(it, callMini) }
+                        View.UNLOCK -> Box(Modifier.fillMaxSize().padding(top = (top - 2.dp).coerceAtLeast(0.dp)), contentAlignment = Alignment.TopCenter) { FaceUnlock() }
                         View.TIMER -> timer?.let { TimerCompact(it) }
                         View.DOWNLOAD -> progress?.let { DownloadCompact(it) }
                         View.DONE -> progress?.let { Box(Modifier.padding(top = top - 6.dp)) { DoneView(it) } }
@@ -794,6 +838,7 @@ private class PullCtl {
     var onSwipeOpen: () -> Unit = {}
     var homeTab = "apps"
     var onHudStart: () -> Unit = {}
+    var shape: () -> FloatArray = { floatArrayOf(0f, 0f) }
     var onHudDrag: (Float) -> Unit = {}
     var hudKind = ""
     var hudStart = 0f
@@ -818,6 +863,14 @@ private fun Modifier.islandGestures(
             val down = awaitFirstDown(requireUnconsumed = false)
             val view = ctl.view
             val open = ctl.open
+            // Only the island itself is the touch area: a touch in the space beside it (or in
+            // the gap to a bubble, which has its own taps) does nothing.
+            if (view != View.NONE && !open) {
+                val sh = ctl.shape()
+                val left = (size.width - sh[0]) / 2f
+                val within = down.position.x >= left - slop / 2 && down.position.x <= left + sh[0] + slop / 2 && down.position.y <= sh[1] + slop / 2
+                if (!within) return@awaitEachGesture
+            }
             // Screen positions: the window grows when a touch starts on the hidden island,
             // which shifts positions inside it — the screen's own don't move.
             val raw = RawTouch.valid
@@ -1028,7 +1081,7 @@ private fun CallButton(icon: ImageVector, bg: Color, onClick: () -> Unit) {
  * same beat as the clock it shows ([phase]), so it changes exactly when the app's does.
  */
 @Composable
-private fun Ticking(text: (Long) -> String, phase: Long, color: Color) {
+private fun Ticking(text: (Long) -> String, phase: Long, color: Color, size: androidx.compose.ui.unit.TextUnit = 13.sp) {
     val now by produceState(System.currentTimeMillis(), phase) {
         while (true) {
             val t = System.currentTimeMillis()
@@ -1036,7 +1089,7 @@ private fun Ticking(text: (Long) -> String, phase: Long, color: Color) {
             delay(1000L - (t - phase).mod(1000L) + 3)
         }
     }
-    Text(text(now), color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    Text(text(now), color = color, fontSize = size, fontWeight = FontWeight.SemiBold, maxLines = 1)
 }
 
 /** h:mm:ss / m:ss, whole seconds (cut, the way Android's own clocks count). */
@@ -1046,8 +1099,92 @@ private fun clock(ms: Long): String {
 }
 
 @Composable
-private fun OngoingCall(c: com.nortch.app.media.CallInfo) {
-    Split({ Icon(Icons.Rounded.Call, null, tint = CallGreen, modifier = Modifier.size(18.dp)) }, { Ticking({ now -> clock(now - c.since) }, c.since, CallGreen) })
+private fun OngoingCall(c: com.nortch.app.media.CallInfo, mini: Boolean = false) {
+    if (!mini) {
+        Split({ Icon(Icons.Rounded.Call, null, tint = CallGreen, modifier = Modifier.size(18.dp)) }, { Ticking({ now -> clock(now - c.since) }, c.since, CallGreen) })
+        return
+    }
+    // Slim: a little phone and the time, tucked closer to the camera.
+    Row(Modifier.fillMaxSize().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { Icon(Icons.Rounded.Call, null, tint = CallGreen, modifier = Modifier.size(15.dp)) }
+        Spacer(Modifier.width(LocalCamGap.current))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { Ticking({ now -> clock(now - c.since) }, c.since, CallGreen, 12.sp) }
+    }
+}
+
+/**
+ * Unlocked: a Face ID-style glyph — the corner brackets settle in, the face shows, then it
+ * turns green and becomes a tick, with a light tap under the finger.
+ */
+/** Where a screenshot test catches the unlock glyph (0 = start, 1 = done). */
+internal var UnlockPreview = 0.9f
+
+@Composable
+private fun FaceUnlock() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val inspect = androidx.compose.ui.platform.LocalInspectionMode.current
+    val t = remember { Animatable(if (inspect) UnlockPreview else 0f) }
+    LaunchedEffect(Unit) {
+        if (inspect) return@LaunchedEffect
+        t.animateTo(0.6f, tween(700, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        Haptics.tick(view)
+        t.animateTo(1f, tween(520, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+    }
+    val green = Color(0xFF30D158)
+    Canvas(Modifier.size(38.dp)) {
+        val p = t.value
+        val w = size.width
+        val col = androidx.compose.ui.graphics.lerp(Color.White, green, ((p - 0.5f) / 0.12f).coerceIn(0f, 1f))
+        val stroke = Stroke(2.6.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        // The corner brackets: settle in from a little bigger.
+        val appear = (p / 0.28f).coerceIn(0f, 1f)
+        val settle = 1f - (1f - appear) * (1f - appear)
+        val sc = 1.22f - 0.22f * settle
+        val arm = w * 0.24f
+        val r = w * 0.14f
+        scale(sc, pivot = center) {
+            val path = androidx.compose.ui.graphics.Path()
+            fun corner(x: Float, y: Float, dx: Float, dy: Float) {
+                path.moveTo(x, y + dy * arm)
+                path.lineTo(x, y + dy * r)
+                path.quadraticBezierTo(x, y, x + dx * r, y)
+                path.lineTo(x + dx * arm, y)
+            }
+            corner(0f, 0f, 1f, 1f)
+            corner(w, 0f, -1f, 1f)
+            corner(0f, w, 1f, -1f)
+            corner(w, w, -1f, -1f)
+            drawPath(path, col.copy(alpha = appear), style = stroke)
+        }
+        // The face: eyes, nose and smile, then it gives way to the tick.
+        val face = ((p - 0.1f) / 0.16f).coerceIn(0f, 1f) * (1f - ((p - 0.5f) / 0.12f).coerceIn(0f, 1f))
+        if (face > 0f) {
+            val c = Color.White.copy(alpha = face)
+            drawLine(c, androidx.compose.ui.geometry.Offset(w * 0.34f, w * 0.34f), androidx.compose.ui.geometry.Offset(w * 0.34f, w * 0.43f), stroke.width, StrokeCap.Round)
+            drawLine(c, androidx.compose.ui.geometry.Offset(w * 0.66f, w * 0.34f), androidx.compose.ui.geometry.Offset(w * 0.66f, w * 0.43f), stroke.width, StrokeCap.Round)
+            val nose = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * 0.5f, w * 0.36f)
+                lineTo(w * 0.5f, w * 0.55f)
+                lineTo(w * 0.45f, w * 0.55f)
+            }
+            drawPath(nose, c, style = stroke)
+            drawArc(c, 30f, 120f, false, topLeft = androidx.compose.ui.geometry.Offset(w * 0.33f, w * 0.44f), size = androidx.compose.ui.geometry.Size(w * 0.34f, w * 0.24f), style = stroke)
+        }
+        // The tick, drawn in one stroke.
+        val tick = ((p - 0.56f) / 0.32f).coerceIn(0f, 1f)
+        if (tick > 0f) {
+            val full = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * 0.3f, w * 0.52f)
+                lineTo(w * 0.45f, w * 0.66f)
+                lineTo(w * 0.72f, w * 0.36f)
+            }
+            val pm = androidx.compose.ui.graphics.PathMeasure()
+            pm.setPath(full, false)
+            val part = androidx.compose.ui.graphics.Path()
+            pm.getSegment(0f, pm.length * tick, part, true)
+            drawPath(part, green, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        }
+    }
 }
 
 @Composable

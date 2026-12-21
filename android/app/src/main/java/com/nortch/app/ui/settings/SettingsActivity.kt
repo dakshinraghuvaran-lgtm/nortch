@@ -294,6 +294,7 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                         island { it.copy(seeThrough = v) }
                         if (v) com.nortch.app.island.GlassCapture.request(ctx) else com.nortch.app.island.GlassCapture.stop(ctx)
                     }
+                    ToggleRow("Unlock animation", i.unlockAnim, "A face that turns into a tick when you unlock your phone") { v -> island { it.copy(unlockAnim = v) } }
                     ToggleRow("Messages even when muted", i.alertsAlways, "Show messages from silenced apps and during Do Not Disturb (the island may be all you look at)") { v -> island { it.copy(alertsAlways = v) } }
                     ToggleRow("Light edge", i.outline, "A thin outline, so you can see the island on dark screens") { v -> island { it.copy(outline = v) } }
                     ToggleRow("Show it lower", i.lower, "Just below the status bar, if your phone hides it at the very top") { v -> island { it.copy(lower = v) } }

@@ -14,8 +14,8 @@ android {
         // Android 7.0 and newer: practically every phone in use.
         minSdk = 24
         targetSdk = 35
-        versionCode = 17
-        versionName = "2.6.0"
+        versionCode = 18
+        versionName = "2.7.0"
         vectorDrawables.useSupportLibrary = true
     }
 

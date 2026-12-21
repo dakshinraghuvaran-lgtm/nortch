@@ -16,6 +16,8 @@ sealed class Moment(val at: Long = System.currentTimeMillis()) {
     class Copied(val pasted: Boolean) : Moment()
     /** "Nortch is on": shown when the island starts, so you can see where it is. */
     class Hello : Moment()
+    /** The phone was just unlocked: a Face ID-style glyph turning into a tick. */
+    class Unlock : Moment()
 }
 
 object IslandEvents {

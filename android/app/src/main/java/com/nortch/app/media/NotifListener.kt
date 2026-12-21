@@ -52,6 +52,50 @@ object Notifs {
     val waiting = MutableStateFlow<Alert?>(null)
     val waitingCount = MutableStateFlow(0)
 
+    /**
+     * Several messages at once: each gets its moment (at least [MIN_SHOW]) before the next
+     * slides in, and a chat that sends several in a row shows only its newest.
+     */
+    private val queue = ArrayDeque<Alert>()
+    private var shownAt = 0L
+    private val handler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private const val MIN_SHOW = 1700L
+    private val advance = Runnable { next() }
+
+    fun post(a: Alert) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (alert.value == null || now - shownAt >= MIN_SHOW) {
+            show(a)
+            return
+        }
+        queue.removeAll { it.key == a.key }
+        queue.addLast(a)
+        while (queue.size > 4) queue.removeFirst()
+        handler.removeCallbacks(advance)
+        handler.postAtTime(advance, shownAt + MIN_SHOW)
+    }
+
+    private fun show(a: Alert) {
+        alert.value = a
+        shownAt = android.os.SystemClock.uptimeMillis()
+        if (queue.isNotEmpty()) {
+            handler.removeCallbacks(advance)
+            handler.postAtTime(advance, shownAt + MIN_SHOW)
+        }
+    }
+
+    private fun next() {
+        val n = queue.removeFirstOrNull() ?: return
+        show(n)
+    }
+
+    /** A picture decoded after the message was posted: fill it in, showing or waiting. */
+    fun fillIcon(id: String, icon: ImageBitmap) {
+        alert.value?.let { if (it.id == id && it.icon == null) alert.value = it.copy(icon = icon) }
+        val k = queue.indexOfFirst { it.id == id }
+        if (k >= 0) queue[k] = queue[k].copy(icon = icon)
+    }
+
     fun unseen(a: Alert) {
         waiting.value = a
         waitingCount.value = waitingCount.value + 1
@@ -219,8 +263,10 @@ class NotifListener : NotificationListenerService() {
                 true
             }
             if (important) {
-                a = Alert(sbn.key + System.currentTimeMillis(), sbn.packageName, t, text, null, System.currentTimeMillis(), sbn.key, n.contentIntent)
-                Notifs.alert.value = a
+                // The sender's picture, if we already have it, goes in straight away.
+                val pic = NotifHistory.pictures.value["${sbn.packageName}|${t.take(200)}"]
+                a = Alert(sbn.key + System.currentTimeMillis(), sbn.packageName, t, text, pic, System.currentTimeMillis(), sbn.key, n.contentIntent)
+                Notifs.post(a)
                 Notifs.unseen(a)
             }
         }
@@ -228,13 +274,12 @@ class NotifListener : NotificationListenerService() {
         // once per person for the history (a busy group doesn't decode it every message).
         val sender = "${sbn.packageName}|${t.take(200)}"
         val known = NotifHistory.pictures.value[sender]
-        if (a != null && known != null) Notifs.alert.value = a.copy(icon = known)
         val needPicture = kept != null && known == null
         if (!needPicture && (a == null || known != null)) return
         bg.execute {
             val icon = iconOf(n) ?: return@execute
             main.post {
-                if (a != null && Notifs.alert.value?.id == a.id && Notifs.alert.value?.icon == null) Notifs.alert.value = Notifs.alert.value?.copy(icon = icon)
+                if (a != null) Notifs.fillIcon(a.id, icon)
                 if (kept != null) NotifHistory.setPicture(sender, icon)
             }
         }
