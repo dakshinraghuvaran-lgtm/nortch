@@ -465,7 +465,7 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
             }
             view.onApplyWindowInsets(insets)
         }
-        touchArea = TouchArea.of(v)
+        touchArea = TouchArea.of(v, trusted = windowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
         wm.addView(v, p)
         island = v
         islandParams = p

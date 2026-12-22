@@ -85,6 +85,7 @@ import com.nortch.app.data.Prefs
 import com.nortch.app.media.NotifEntry
 import com.nortch.app.media.NotifHistory
 import com.nortch.app.media.Notifs
+import com.nortch.app.media.hourTime
 import com.nortch.app.ui.common.AppIconImage
 import com.nortch.app.ui.search.appIndex
 import com.nortch.app.ui.search.matchApps
@@ -365,7 +366,7 @@ internal fun AlertsTab() {
     val replyTo by IslandEvents.replyTo.collectAsState()
     LaunchedEffect(replyTo, rows) {
         if (replyTo == 0L) return@LaunchedEffect
-        val k = rows.indexOfFirst { it is NotifEntry && it.id == replyTo }
+        val k = rows.indexOfFirst { entryOf(it)?.id == replyTo }
         if (k < 0) return@LaunchedEffect
         replying = replyTo
         IslandEvents.replyTo.value = 0L
@@ -398,11 +399,16 @@ internal fun AlertsTab() {
             }
             Box(Modifier.weight(1f)) {
                 LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(end = 10.dp)) {
-                    items(rows.size, key = { k -> rows[k].let { if (it is NotifEntry) it.id else "d" + (it as DayHead).first } }, contentType = { k -> if (rows[k] is NotifEntry) 1 else 0 }) { k ->
+                    items(rows.size, key = { k -> rows[k].let { entryOf(it)?.id ?: ("d" + (it as DayHead).first) } }, contentType = { k -> if (rows[k] is DayHead) 0 else 1 }) { k ->
                         when (val r = rows[k]) {
                             is NotifEntry -> NotifRow(
                                 r, byPkg[r.pkg], pics[r.sender], s.iconShape, replying == r.id,
                                 onLongPress = { replying = if (replying == r.id) 0L else r.id },
+                                onReplyDone = { replying = 0L },
+                            ) { e -> IslandEvents.close(); NotifHistory.open(ctx, e) }
+                            is ChatRow -> NotifRow(
+                                r.e, byPkg[r.e.pkg], pics[r.e.sender], s.iconShape, replying == r.e.id, before = r.before,
+                                onLongPress = { replying = if (replying == r.e.id) 0L else r.e.id },
                                 onReplyDone = { replying = 0L },
                             ) { e -> IslandEvents.close(); NotifHistory.open(ctx, e) }
                             is DayHead -> Text(r.label, color = Dim, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp, top = if (k == 0) 0.dp else 6.dp))
@@ -462,7 +468,7 @@ internal fun alertsView(list: List<NotifEntry>, only: String?): AlertsView {
     for (e in list) counts[e.pkg] = (counts[e.pkg] ?: 0) + 1
     val top = counts.entries.sortedByDescending { it.value }.take(12).map { it.key }
     val shown = if (only == null || only !in counts) list else list.filter { it.pkg == only }
-    val rows = withDays(shown)
+    val rows = withDays(shown, together = true)
     // The day each row falls on, for the scroll bar's label.
     val days = ArrayList<String>(rows.size)
     var day = ""
@@ -476,8 +482,22 @@ internal fun alertsView(list: List<NotifEntry>, only: String?): AlertsView {
 /** A day's heading in the list ([first]: the id of its first notification, so it's unique). */
 internal class DayHead(val label: String, val first: Long)
 
-/** The list with "Today", "Yesterday" or a date before each day's first notification. */
-internal fun withDays(list: List<NotifEntry>, now: Long = System.currentTimeMillis()): List<Any> {
+/** A chat that sent several in one day: its newest message, and the ones [before] it. */
+internal class ChatRow(val e: NotifEntry, val before: MutableList<NotifEntry> = ArrayList(4))
+
+/** The notification a row of the list shows (null for a day's heading). */
+internal fun entryOf(row: Any): NotifEntry? = when (row) {
+    is NotifEntry -> row
+    is ChatRow -> row.e
+    else -> null
+}
+
+/**
+ * The list with "Today", "Yesterday" or a date before each day's first notification. With
+ * [together], a chat shows once a day (its newest message, the others behind it) instead of
+ * filling the list.
+ */
+internal fun withDays(list: List<NotifEntry>, now: Long = System.currentTimeMillis(), together: Boolean = false): List<Any> {
     val out = ArrayList<Any>(list.size + 16)
     val cal = java.util.Calendar.getInstance()
     fun dayOf(t: Long): Int {
@@ -487,10 +507,13 @@ internal fun withDays(list: List<NotifEntry>, now: Long = System.currentTimeMill
     val today = dayOf(now)
     val yesterday = dayOf(now - 86_400_000L)
     val fmt = java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.getDefault())
-    var last = Int.MIN_VALUE
+    var last = Int.MAX_VALUE
+    // Where each chat of this day is in the list.
+    val chats = HashMap<String, Int>()
     for (e in list) {
         val d = dayOf(e.at)
-        if (d != last) {
+        // (A message that arrived late, after newer ones, doesn't start its day twice.)
+        if (d < last) {
             val label = when (d) {
                 today -> "Today"
                 yesterday -> "Yesterday"
@@ -498,6 +521,17 @@ internal fun withDays(list: List<NotifEntry>, now: Long = System.currentTimeMill
             }
             out += DayHead(label, e.id)
             last = d
+            chats.clear()
+        }
+        if (together && e.key.isNotEmpty()) {
+            val k = chats[e.key]
+            if (k != null) {
+                val row = out[k]
+                if (row is ChatRow) row.before += e
+                else out[k] = ChatRow(row as NotifEntry).also { it.before += e }
+                continue
+            }
+            chats[e.key] = out.size
         }
         out += e
     }
@@ -511,11 +545,16 @@ private fun NotifRow(
     picture: androidx.compose.ui.graphics.ImageBitmap?,
     shape: String,
     replying: Boolean = false,
+    before: List<NotifEntry> = emptyList(),
     onLongPress: () -> Unit = {},
     onReplyDone: () -> Unit = {},
     onOpen: (NotifEntry) -> Unit,
 ) {
     val view = androidx.compose.ui.platform.LocalView.current
+    val ctx = LocalContext.current
+    val h24 = remember { android.text.format.DateFormat.is24HourFormat(ctx) }
+    // The chat's earlier messages, unfolded.
+    var more by remember(e.key) { mutableStateOf(false) }
     LiquidGlass(Modifier.fillMaxWidth().animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 420f)), radius = 18.dp, onLongClick = {
         com.nortch.app.util.Haptics.press(view)
         onLongPress()
@@ -543,11 +582,29 @@ private fun NotifRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(e.title.ifBlank { app?.label ?: "" }, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.width(6.dp))
-                Text(listOfNotNull(app?.label?.takeIf { it != e.title }, since(e.at)).joinToString(" · "), color = Dim, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull(app?.label?.takeIf { it != e.title }, hourTime(e.at, h24)).joinToString(" · "), color = Dim, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (e.text.isNotBlank()) Text(e.text, color = Color.White.copy(alpha = 0.75f), fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Icon(Icons.Rounded.Close, "Remove", tint = Dim, modifier = Modifier.size(30.dp).clip(CircleShape).clickable { NotifHistory.remove(e.id) }.padding(7.dp))
+        // One row per chat: how many it stands for, and a tap shows them.
+        if (before.isNotEmpty()) Box(
+            Modifier.padding(start = 6.dp).height(24.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = if (more) 0.3f else 0.16f)).clickable { more = !more }.padding(horizontal = 9.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text("${before.size + 1}", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+        Icon(
+            Icons.Rounded.Close, "Remove", tint = Dim,
+            modifier = Modifier.size(30.dp).clip(CircleShape).clickable {
+                if (before.isEmpty()) NotifHistory.remove(e.id) else NotifHistory.removeAll(before.mapTo(HashSet()) { it.id }.also { it += e.id })
+            }.padding(7.dp),
+        )
+    }
+    if (more) Column(Modifier.fillMaxWidth().padding(start = 56.dp, end = 14.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (b in before.take(12)) Row {
+            Text(b.text.ifBlank { b.title }, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            Text(hourTime(b.at, h24), color = Dim, fontSize = 10.5.sp, maxLines = 1)
+        }
+        if (before.size > 12) Text("and ${before.size - 12} more", color = Dim, fontSize = 11.sp)
     }
     if (replying) ReplyBox(e, onReplyDone)
     }

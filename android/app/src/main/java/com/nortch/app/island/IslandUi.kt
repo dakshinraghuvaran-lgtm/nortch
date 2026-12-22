@@ -110,6 +110,7 @@ import com.nortch.app.media.Beat
 import com.nortch.app.media.MediaHub
 import com.nortch.app.media.NowPlaying
 import com.nortch.app.media.Notifs
+import com.nortch.app.media.clockTime
 import com.nortch.app.media.Progress
 import com.nortch.app.ui.common.Art
 import com.nortch.app.ui.widgets.KaraokeText
@@ -147,6 +148,10 @@ private val Morph = spring<Float>(dampingRatio = 0.78f, stiffness = 340f, visibi
 
 /** Going away: no bounce at all, so nothing is left hanging at the camera. */
 private val Shrink = spring<Float>(dampingRatio = 1f, stiffness = 500f, visibilityThreshold = 0.5f)
+
+/** On screen this long, a message has been read (ms); and the longest a chat keeps the island (ms). */
+private const val AlertRead = 1500L
+private const val AlertMost = 11_000L
 
 /** How long a song stays in the island after it stops playing (ms). */
 private const val MusicLinger = 3000L
@@ -320,14 +325,25 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     }
 
     // A message has its full time on screen, counted only while it can be seen: covered by the
-    // volume, the unlock or the open island it waits, instead of flashing up for the moment
-    // that was left. (Its picture arriving doesn't start the time again.)
+    // volume, the unlock or the open island before you could read it, it waits a moment. Read
+    // already, it doesn't come back a second time. (Its picture arriving doesn't start the time
+    // again; more words from the same chat give it a little longer, within reason.)
     val alertSeen = view == View.ALERT
-    LaunchedEffect(alert?.id, alert?.at, alertSeen) {
+    val alertTime = remember(alert?.id, alert?.hold) { longArrayOf(0L, alert?.count?.toLong() ?: 1L) }
+    LaunchedEffect(alert?.id, alert?.hold, alert?.count, alertSeen) {
         val a = alert ?: return@LaunchedEffect
-        delay(if (alertSeen) a.hold else 8000L)
-        val now = Notifs.alert.value
-        if (now?.id == a.id && now.at == a.at) Notifs.alert.value = null
+        if (alertSeen) {
+            var left = a.hold - alertTime[0]
+            if (a.count > alertTime[1]) left = maxOf(left, 3500L).coerceAtMost(AlertMost - alertTime[0])
+            alertTime[1] = a.count.toLong()
+            val from = android.os.SystemClock.uptimeMillis()
+            try {
+                delay(left.coerceAtLeast(600L))
+            } finally {
+                alertTime[0] += android.os.SystemClock.uptimeMillis() - from
+            }
+        } else delay(if (alertTime[0] > AlertRead) 0L else 6000L)
+        if (Notifs.alert.value?.id == a.id) Notifs.alert.value = null
     }
 
     // Lyrics: the island only re-lays itself out when a line starts or ends.
@@ -494,8 +510,13 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val tbub = remember { Animatable(if (inspect && timerBubbleOn) 1f else 0f) }
     LaunchedEffect(timerBubbleOn) { tbub.animateTo(if (timerBubbleOn) 1f else 0f, spring(dampingRatio = 0.62f, stiffness = 260f)) }
     // Seen: the island was opened, or it came when nothing else was up (so it was seen in full).
-    LaunchedEffect(open) { if (open) Notifs.seen() }
-    LaunchedEffect(alert, busy) { if (alert == null && !busy && waiting != null) Notifs.seen() }
+    LaunchedEffect(open) {
+        if (open) {
+            Notifs.seen()
+            Notifs.alert.value = null
+        }
+    }
+    LaunchedEffect(alert, busy, waiting) { if (alert == null && !busy && waiting != null) Notifs.seen() }
     LaunchedEffect(waiting) {
         if (waiting != null) {
             delay(15 * 60_000L)
@@ -810,7 +831,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                                 // The bubble melts back in and the island grows into the message;
                                 // a tap on that opens it.
                                 Haptics.tick(view0)
-                                Notifs.alert.value = wa.copy(at = System.currentTimeMillis(), hold = 7000)
+                                Notifs.alert.value = wa.copy(id = wa.id + "+", hold = 7000, count = waitingCount.coerceAtLeast(1), came = System.currentTimeMillis())
                             },
                             onLongClick = {
                                 Haptics.press(view0)
@@ -1502,7 +1523,7 @@ private fun ShotButton(icon: ImageVector, label: String, onClick: () -> Unit) {
 }
 
 /**
- * A message: the app sits beside the camera (name on the left, "now" on the right), and the
+ * A message: the app sits beside the camera (name on the left, the time it was sent on the right), and the
  * person's picture, name and words are centred in the space below — balanced, nothing
  * pushed into a corner.
  */
@@ -1519,7 +1540,7 @@ private fun AlertView(a: Alert, top: Dp) {
                     Text(app?.label ?: "Message", color = Color.White.copy(alpha = 0.6f), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }, {
-                Text(since(a.at), color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, maxLines = 1)
+                Text(clockTime(a.at, android.text.format.DateFormat.is24HourFormat(LocalContext.current)), color = Color.White.copy(alpha = 0.72f), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
             }, Modifier.padding(horizontal = 6.dp))
         }
         Row(
@@ -1532,7 +1553,17 @@ private fun AlertView(a: Alert, top: Dp) {
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                if (a.title.isNotBlank()) Text(a.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (a.title.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(a.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    // Several from this chat: one popup, with how many.
+                    if (a.count > 1) {
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            "${a.count} new", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.18f)).padding(horizontal = 7.dp, vertical = 1.dp),
+                        )
+                    }
+                }
                 if (a.text.isNotBlank()) Text(a.text, color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }

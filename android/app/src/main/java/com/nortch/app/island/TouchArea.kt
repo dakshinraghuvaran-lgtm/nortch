@@ -11,36 +11,59 @@ import java.lang.reflect.Proxy
 /**
  * Lets a window take touches on a part of itself only; the rest goes to the app underneath.
  *
- * Up to Android 11 a window that gets narrower moves on the screen a moment before its new
- * picture is ready, so the island flashed shifted and cut off after every message. With this
- * the window keeps one width and only the area that takes touches follows the island.
+ * A window that gets narrower moves on the screen a moment before its new picture is ready, so
+ * the island flashed shifted and cut off after every message. With this the window keeps one
+ * width and only the area that takes touches follows the island.
  *
- * Android has it for its own keyboard and allows apps to call it (Google's list for Android 10
- * and 11 says "greylist"). From Android 12 on the picture and the window move together, and a
- * wide window over other apps could block their touches, so there it isn't used.
+ * Android 13 has it for every app. Before that it's what Android's own keyboard uses, which
+ * apps may call too (Google's lists for Android 10 to 12 say so); Android 12 takes the area as
+ * margins instead of a region. From Android 12 on a wide window drawn "over other apps" would
+ * block the touches beside the island, so there only the accessibility window does this.
  */
 internal class TouchArea private constructor(private val view: View) {
     private val area = Rect()
 
-    /** Android has asked for the area and taken it: the window may be wider than the island. */
+    /** Android takes the area: the window may be wider than the island. */
     var works = false
         private set
 
     fun set(r: Rect) {
         if (area == r) return
         area.set(r)
+        if (Build.VERSION.SDK_INT >= 33) give()
         // Android asks for the area again at the next layout.
-        view.requestLayout()
+        else view.requestLayout()
+    }
+
+    /** Android 13+: simply say it. */
+    @androidx.annotation.RequiresApi(33)
+    private fun give() {
+        works = try {
+            val root = view.rootSurfaceControl
+            if (root != null) root.setTouchableRegion(Region(area))
+            root != null
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     companion object {
         /** Null: this phone can't do it (the window then follows the island's size, as before). */
-        fun of(view: View): TouchArea? {
-            if (Build.VERSION.SDK_INT > 30) return null
+        fun of(view: View, trusted: Boolean): TouchArea? {
+            if (Build.VERSION.SDK_INT > 30 && !trusted) return null
+            if (Build.VERSION.SDK_INT >= 33) {
+                val t = TouchArea(view)
+                view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) = t.give()
+                    override fun onViewDetachedFromWindow(v: View) = Unit
+                })
+                return t
+            }
             return try {
                 val listener = Class.forName("android.view.ViewTreeObserver\$OnComputeInternalInsetsListener")
                 val info = Class.forName("android.view.ViewTreeObserver\$InternalInsetsInfo")
-                val region = info.getField("touchableRegion")
+                val margins = Build.VERSION.SDK_INT >= 31
+                val region = info.getField(if (margins) "contentInsets" else "touchableRegion")
                 val mode = info.getMethod("setTouchableInsets", Int::class.javaPrimitiveType)
                 val add = ViewTreeObserver::class.java.getMethod("addOnComputeInternalInsetsListener", listener)
                 val t = TouchArea(view)
@@ -48,8 +71,16 @@ internal class TouchArea private constructor(private val view: View) {
                     when (m.name) {
                         "onComputeInternalInsets" -> {
                             try {
-                                mode.invoke(args[0], TOUCHABLE_INSETS_REGION)
-                                (region.get(args[0]) as Region).set(t.area)
+                                if (margins) {
+                                    mode.invoke(args[0], TOUCHABLE_INSETS_CONTENT)
+                                    (region.get(args[0]) as Rect).set(
+                                        t.area.left, t.area.top,
+                                        (view.width - t.area.right).coerceAtLeast(0), (view.height - t.area.bottom).coerceAtLeast(0),
+                                    )
+                                } else {
+                                    mode.invoke(args[0], TOUCHABLE_INSETS_REGION)
+                                    (region.get(args[0]) as Region).set(t.area)
+                                }
                                 t.works = true
                             } catch (_: Exception) {
                                 t.works = false
@@ -81,6 +112,7 @@ internal class TouchArea private constructor(private val view: View) {
             }
         }
 
+        private const val TOUCHABLE_INSETS_CONTENT = 1
         private const val TOUCHABLE_INSETS_REGION = 3
     }
 }

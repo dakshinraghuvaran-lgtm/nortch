@@ -13,8 +13,14 @@ import com.nortch.app.data.Badges
 import com.nortch.app.data.Prefs
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** A notification worth showing in the island for a moment. */
-data class Alert(val id: String, val pkg: String, val title: String, val text: String, val icon: ImageBitmap?, val at: Long, val key: String, val tap: android.app.PendingIntent? = null, val hold: Long = 4500)
+/**
+ * A notification worth showing in the island for a moment. [at] is when it was sent (the time
+ * it shows), [came] when Nortch got it, [count] how many messages from this chat it stands for.
+ */
+data class Alert(
+    val id: String, val pkg: String, val title: String, val text: String, val icon: ImageBitmap?, val at: Long, val key: String,
+    val tap: android.app.PendingIntent? = null, val hold: Long = 4500, val count: Int = 1, val came: Long = System.currentTimeMillis(),
+)
 
 /** Something in progress (a download, an upload, an export…) from a notification's progress bar. */
 data class Progress(val key: String, val pkg: String, val title: String, val progress: Int, val max: Int, val indeterminate: Boolean, val done: Boolean = false)
@@ -53,23 +59,38 @@ object Notifs {
     val waitingCount = MutableStateFlow(0)
 
     /**
-     * Several messages at once: each gets its moment (at least [MIN_SHOW]) before the next
-     * slides in, and a chat that sends several in a row shows only its newest.
+     * Several messages at once: each chat gets its moment (at least [MIN_SHOW]) before the next
+     * slides in. One popup per chat: more from the same one go into it (see [OnePopup]).
      */
     private val queue = ArrayDeque<Alert>()
     private var shownAt = 0L
     private val handler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     private const val MIN_SHOW = 1700L
     private val advance = Runnable { next() }
+    private val popups = OnePopup { android.os.SystemClock.elapsedRealtime() }
 
-    fun post(a: Alert) {
+    /** Shows [a], unless its chat has popped up enough. */
+    fun post(a: Alert, mode: String = "every") {
         val now = android.os.SystemClock.uptimeMillis()
-        if (alert.value == null || now - shownAt >= MIN_SHOW) {
-            show(a)
+        val cur = alert.value
+        // Its chat is on screen right now: the new words go into the same popup.
+        if (cur != null && cur.key == a.key) {
+            alert.value = a.copy(id = cur.id, icon = a.icon ?: cur.icon, count = cur.count + a.count)
             return
         }
-        queue.removeAll { it.key == a.key }
-        queue.addLast(a)
+        // Or it's about to be.
+        val k = queue.indexOfFirst { it.key == a.key }
+        if (k >= 0) {
+            queue[k] = a.copy(icon = a.icon ?: queue[k].icon, count = queue[k].count + a.count)
+            return
+        }
+        if (!popups.may(a.key, mode)) return
+        val b = a.copy(count = a.count + popups.shown(a.key))
+        if (cur == null || now - shownAt >= MIN_SHOW) {
+            show(b)
+            return
+        }
+        queue.addLast(b)
         while (queue.size > 4) queue.removeFirst()
         handler.removeCallbacks(advance)
         handler.postAtTime(advance, shownAt + MIN_SHOW)
@@ -85,27 +106,35 @@ object Notifs {
     }
 
     private fun next() {
-        val n = queue.removeFirstOrNull() ?: return
-        show(n)
+        val now = System.currentTimeMillis()
+        // (One that waited too long is old news.)
+        while (queue.isNotEmpty()) {
+            val n = queue.removeFirst()
+            if (now - n.came <= LATE + 2000) {
+                show(n)
+                return
+            }
+        }
     }
 
     /** The screen was off: messages from back then don't pop up late (they're in Alerts). */
     fun forgetStale() {
         val now = System.currentTimeMillis()
-        queue.removeAll { now - it.at > 10_000 }
-        alert.value?.let { if (now - it.at > 10_000) alert.value = null }
+        queue.removeAll { now - it.came > LATE }
+        alert.value?.let { if (now - it.came > LATE) alert.value = null }
     }
 
     /** A picture decoded after the message was posted: fill it in, showing or waiting. */
-    fun fillIcon(id: String, icon: ImageBitmap) {
-        alert.value?.let { if (it.id == id && it.icon == null) alert.value = it.copy(icon = icon) }
-        val k = queue.indexOfFirst { it.id == id }
-        if (k >= 0) queue[k] = queue[k].copy(icon = icon)
+    fun fillIcon(key: String, icon: ImageBitmap) {
+        alert.value?.let { if (it.key == key && it.icon == null) alert.value = it.copy(icon = icon) }
+        val k = queue.indexOfFirst { it.key == key }
+        if (k >= 0 && queue[k].icon == null) queue[k] = queue[k].copy(icon = icon)
     }
 
     /** Read, or cleared, somewhere else: its bubble (and its turn in the queue) goes too. */
     fun gone(key: String) {
         queue.removeAll { it.key == key }
+        popups.read(key)
         if (waiting.value?.key == key) seen()
     }
 
@@ -214,7 +243,8 @@ class NotifListener : NotificationListenerService() {
         try {
             activeNotifications?.forEach { sb ->
                 val nn = sb.notification ?: return@forEach
-                words.known(sb.key, sb.packageName, title(nn), bodyOf(nn), lastMessage(nn).first)
+                val last = lastMessage(nn)
+                words.known(sb.key, sb.packageName, title(nn), bodyOf(nn), last.sent, last.count, last.from)
                 // A call already going on when Nortch starts.
                 if (sb.packageName != packageName && Notifs.call.value == null && isCall(sb, nn)) Notifs.call(callOf(sb, nn))
             }
@@ -275,30 +305,50 @@ class NotifListener : NotificationListenerService() {
         val text = bodyOf(n)
         if (t.isBlank() && text.isBlank()) return
         // A new message, or only an app refreshing the old one (see [NewWords])?
-        val (sent, mine) = lastMessage(n)
-        val fresh = words.isNew(sbn.key, sbn.packageName, t, text, sent, mine)
-        // History: every app's notifications (quiet ones too), the last 100.
+        val last = lastMessage(n)
+        val once = n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0
+        val fresh = words.isNew(sbn.key, sbn.packageName, t, text, last.sent, last.mine, last.count, last.from, once)
+        val now = System.currentTimeMillis()
+        // When it was really sent: that's the time it shows, here and in Alerts.
+        val sent = sentAt(last.sent, n.`when`, sbn.postTime, now)
+        // History: every app's notifications (quiet ones too). The same message again, or your
+        // own reply, isn't another one.
         val replyBtn = replyOf(n)
-        val kept = if (Prefs.now.island.history) NotifHistory.add(sbn.key, sbn.packageName, t, text, n.contentIntent, replyBtn) else null
+        val kept = when {
+            !Prefs.now.island.history -> null
+            fresh -> NotifHistory.add(sbn.key, sbn.packageName, t, text, n.contentIntent, replyBtn, sent)
+            else -> {
+                NotifHistory.refresh(sbn.key, n.contentIntent, replyBtn)
+                null
+            }
+        }
         var a: Alert? = null
-        // (A finished download already says "Done" in the island.)
-        if (fresh && !finished) {
+        // (A finished download already says "Done" in the island. And one that Android handed
+        // over late — the phone was asleep — isn't news any more: it waits in Alerts.)
+        if (fresh && !finished && now - sbn.postTime < LATE) {
             val ranking = Ranking()
             val always = Prefs.now.island.alertsAlways
+            val message = last.count > 0 || n.category == Notification.CATEGORY_MESSAGE || replyBtn != null
             val important = try {
                 // Every app's messages — silenced and minimised ones too, and (unless turned off
                 // in Settings) during Do Not Disturb: the island may be the only place you see them.
-                // Only apps whose notifications are blocked are left out.
+                // Only apps whose notifications are blocked are left out, and what a chat app
+                // says about itself ("WhatsApp Web is active").
                 !currentRanking.getRanking(sbn.key, ranking) ||
-                    (ranking.importance != android.app.NotificationManager.IMPORTANCE_NONE && (always || ranking.matchesInterruptionFilter()))
+                    (ranking.importance != android.app.NotificationManager.IMPORTANCE_NONE && (always || ranking.matchesInterruptionFilter()) &&
+                        !chatNoise(sbn.packageName, message, ranking.importance <= android.app.NotificationManager.IMPORTANCE_LOW))
             } catch (_: Exception) {
                 true
             }
             if (important) {
+                // Android shows its own popup for this one as well (Settings can help stop that).
+                if (message && Build.VERSION.SDK_INT >= 24 && ranking.importance >= android.app.NotificationManager.IMPORTANCE_HIGH) {
+                    Doubles.saw(sbn.packageName, if (Build.VERSION.SDK_INT >= 26) n.channelId else null)
+                }
                 // The sender's picture, if we already have it, goes in straight away.
                 val pic = NotifHistory.pictures.value["${sbn.packageName}|${t.take(200)}"]
-                a = Alert(sbn.key + System.currentTimeMillis(), sbn.packageName, t, text, pic, System.currentTimeMillis(), sbn.key, n.contentIntent)
-                Notifs.post(a)
+                a = Alert(sbn.key + now, sbn.packageName, t, text, pic, sent, sbn.key, n.contentIntent, came = now)
+                Notifs.post(a, Prefs.now.island.chatPopups)
                 Notifs.unseen(a)
             }
         }
@@ -311,7 +361,7 @@ class NotifListener : NotificationListenerService() {
         bg.execute {
             val icon = iconOf(n) ?: return@execute
             main.post {
-                if (a != null) Notifs.fillIcon(a.id, icon)
+                if (a != null) Notifs.fillIcon(a.key, icon)
                 if (kept != null) NotifHistory.setPicture(sender, icon)
             }
         }
@@ -330,16 +380,18 @@ class NotifListener : NotificationListenerService() {
 
     private val words = NewWords { android.os.SystemClock.elapsedRealtime() }
 
-    /** When the last message in a chat's notification was sent (0 if the app doesn't say), and whether it's your own. */
-    private fun lastMessage(n: Notification): Pair<Long, Boolean> = try {
+    /** The last message in a chat's notification: when it was [sent] (0 if the app doesn't say), who it's [from], and how many the notification holds. */
+    private class Last(val sent: Long, val mine: Boolean, val from: String?, val count: Int)
+
+    private fun lastMessage(n: Notification): Last = try {
         @Suppress("DEPRECATION")
         val all = n.extras.getParcelableArray(Notification.EXTRA_MESSAGES)?.mapNotNull { it as? android.os.Bundle }.orEmpty()
         fun from(b: android.os.Bundle) = b.getCharSequence("sender")?.toString()?.takeIf { it.isNotBlank() }
         val last = all.lastOrNull()
         // Your own have no sender — believed only when the others do have one.
-        (last?.getLong("time") ?: 0L) to (last != null && from(last) == null && all.any { from(it) != null })
+        Last(last?.getLong("time") ?: 0L, last != null && from(last) == null && all.any { from(it) != null }, last?.let { from(it) }, all.size)
     } catch (_: Throwable) {
-        0L to false
+        Last(0L, false, null, 0)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
@@ -635,5 +687,37 @@ class NotifListener : NotificationListenerService() {
             counts[s.packageName] = (counts[s.packageName] ?: 0) + num
         }
         Badges.counts.value = counts
+    }
+}
+
+/**
+ * Chat apps that Android pops up by itself too, so every message shows twice: once in Nortch
+ * and once from Android. Only you can turn Android's off (no app may), so Settings lists them
+ * with a button to the right page.
+ */
+object Doubles {
+    val apps = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    fun saw(pkg: String, channel: String?) {
+        val c = channel.orEmpty()
+        if (apps.value[pkg] != c) apps.value += pkg to c
+    }
+
+    /** Android's page for that app's messages, where "Pop on screen" is. */
+    fun open(ctx: android.content.Context, pkg: String): Boolean {
+        val channel = apps.value[pkg].orEmpty()
+        val tries = ArrayList<android.content.Intent>()
+        if (Build.VERSION.SDK_INT >= 26) {
+            if (channel.isNotEmpty()) tries += android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, pkg).putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, channel)
+            tries += android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, pkg)
+        }
+        tries += android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$pkg"))
+        for (i in tries) try {
+            ctx.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            return true
+        } catch (_: Exception) {
+        }
+        return false
     }
 }

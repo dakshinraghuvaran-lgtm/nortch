@@ -322,6 +322,16 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                     ToggleRow("Charging & low battery", i.charging) { v -> island { it.copy(charging = v) } }
                     ToggleRow("Screenshot preview", i.screenshots) { v -> island { it.copy(screenshots = v) } }
                     ToggleRow("Messages & notifications", i.notifications) { v -> island { it.copy(notifications = v) } }
+                    if (i.notifications) {
+                        Choice("When one chat sends a lot", listOf("calm" to "One popup, then quiet", "once" to "One until I read it", "every" to "Every message"), i.chatPopups) { v -> island { it.copy(chatPopups = v) } }
+                        // Android pops these up by itself too: the same message twice on the screen.
+                        val doubles by com.nortch.app.media.Doubles.apps.collectAsState()
+                        val names by com.nortch.app.data.Apps.list.collectAsState()
+                        for (pkg in doubles.keys) {
+                            val name = names.firstOrNull { it.pkg == pkg }?.label ?: continue
+                            RowItem("See $name messages twice?", "Your phone shows its own popup as well. Tap, then turn off \"Pop on screen\" so only Nortch shows them.", onClick = { com.nortch.app.media.Doubles.open(ctx, pkg) })
+                        }
+                    }
                     val kept by com.nortch.app.media.NotifHistory.items.collectAsState()
                     ToggleRow("Notification history", i.history, "Your last ${com.nortch.app.media.NotifHistory.MAX} notifications in the island's Alerts tab · kept only on this phone") { v -> island { it.copy(history = v) } }
                     if (kept.isNotEmpty()) RowItem("Clear notification history", "${kept.size} kept", onClick = { com.nortch.app.media.NotifHistory.clear() })

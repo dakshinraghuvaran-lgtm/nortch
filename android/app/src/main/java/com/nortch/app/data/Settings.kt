@@ -102,6 +102,8 @@ data class IslandSettings(
     val realGlass: Boolean = false,
     /** Show messages from silenced apps and during Do Not Disturb too (the island may be all you look at). */
     val alertsAlways: Boolean = true,
+    /** Several messages from one chat: "calm" (one popup, then quiet for half a minute) | "once" (one until you read it) | "every". */
+    val chatPopups: String = "calm",
     /** Unlocking shows a face that turns into a tick. */
     val unlockAnim: Boolean = true,
     /** Earbuds, headphones and speakers: a word when they connect or go. */
@@ -233,7 +235,7 @@ data class Settings(
             put("offsetY", i.offsetY); put("offsetX", i.offsetX); put("liveLyrics", i.liveLyrics); put("hud", i.hud)
             put("replaceVolume", i.replaceVolume); put("charging", i.charging); put("screenshots", i.screenshots)
             put("notifications", i.notifications); put("downloads", i.downloads); put("hideLandscape", i.hideLandscape)
-            put("beatGlow", i.beatGlow); put("history", i.history); put("realGlass", i.realGlass); put("alertsAlways", i.alertsAlways); put("unlockAnim", i.unlockAnim); put("devices", i.devices); put("timerBuzz", i.timerBuzz); put("seeThrough", i.seeThrough); put("pullArea", i.pullArea); put("pullEdges", i.pullEdges); put("pullOpens", i.pullOpens)
+            put("beatGlow", i.beatGlow); put("history", i.history); put("realGlass", i.realGlass); put("alertsAlways", i.alertsAlways); put("chatPopups", i.chatPopups); put("unlockAnim", i.unlockAnim); put("devices", i.devices); put("timerBuzz", i.timerBuzz); put("seeThrough", i.seeThrough); put("pullArea", i.pullArea); put("pullEdges", i.pullEdges); put("pullOpens", i.pullOpens)
         })
         put("music", JSONObject().apply {
             val m = music
@@ -365,6 +367,7 @@ data class Settings(
                         history = i.optBoolean("history", di.history),
                         realGlass = i.optBoolean("realGlass", di.realGlass),
                         alertsAlways = i.optBoolean("alertsAlways", di.alertsAlways),
+                        chatPopups = i.optString("chatPopups", di.chatPopups),
                         unlockAnim = i.optBoolean("unlockAnim", di.unlockAnim),
                         devices = i.optBoolean("devices", di.devices),
                         timerBuzz = i.optBoolean("timerBuzz", di.timerBuzz),

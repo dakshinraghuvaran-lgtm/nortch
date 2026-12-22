@@ -88,7 +88,7 @@ object NotifHistory {
             if (lines > MAX + 2000) writeAll(f, loaded)
             main.post {
                 // Anything that arrived while loading stays on top.
-                val merged = (items.value + loaded).distinctBy { it.id }.sortedByDescending { it.at }.take(MAX)
+                val merged = (items.value + loaded).distinctBy { it.id }.sortedByDescending { it.id }.take(MAX)
                 items.value = merged
                 lastId = maxOf(lastId, merged.maxOfOrNull { it.id } ?: 0L)
             }
@@ -96,22 +96,21 @@ object NotifHistory {
     }
 
     /** Adds a notification (main thread). Returns its id, or null if it's the same message again. */
-    fun add(key: String, pkg: String, title: String, text: String, tap: PendingIntent?, reply: android.app.Notification.Action? = null): Long? {
+    fun add(key: String, pkg: String, title: String, text: String, tap: PendingIntent?, reply: android.app.Notification.Action? = null, at: Long = System.currentTimeMillis()): Long? {
         val now = System.currentTimeMillis()
         val list = items.value
         val t = title.take(200)
         val body = text.take(500)
         // Apps re-post a notification to update its time or count: the same words aren't new.
         val last = list.firstOrNull { it.key == key }
-        if (last != null && last.title == t && last.text == body && now - last.at < 30 * 60_000L) {
-            tap?.let { taps[last.id] = it }
-            reply?.let { replies[last.id] = it }
+        if (last != null && last.title == t && last.text == body && (last.at == at || now - last.id < 30 * 60_000L)) {
+            refresh(key, tap, reply)
             return null
         }
         val id = maxOf(now, lastId + 1)
         lastId = id
         val next = ArrayList<NotifEntry>(minOf(list.size + 1, MAX))
-        next += NotifEntry(id, key, pkg, t, body, now)
+        next += NotifEntry(id, key, pkg, t, body, at)
         for (e in list) {
             if (next.size >= MAX) break
             next += e
@@ -127,6 +126,13 @@ object NotifHistory {
         }
         append(next[0])
         return id
+    }
+
+    /** The same message posted again: only what tapping it or answering it does may have changed. */
+    fun refresh(key: String, tap: PendingIntent?, reply: android.app.Notification.Action?) {
+        val last = items.value.firstOrNull { it.key == key } ?: return
+        tap?.let { taps[last.id] = it }
+        reply?.let { replies[last.id] = it }
     }
 
     /** Adds one line to the end of the file; tidies the file when it's grown well past [MAX]. */
@@ -180,6 +186,14 @@ object NotifHistory {
     fun remove(id: Long) {
         items.value = items.value.filter { it.id != id }
         taps.remove(id)
+        scheduleSave()
+    }
+
+    /** Removes a chat's messages together. */
+    fun removeAll(ids: Set<Long>) {
+        items.value = items.value.filter { it.id !in ids }
+        taps.keys.removeAll(ids)
+        replies.keys.removeAll(ids)
         scheduleSave()
     }
 
