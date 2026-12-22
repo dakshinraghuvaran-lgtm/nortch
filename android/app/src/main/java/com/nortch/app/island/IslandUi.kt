@@ -127,7 +127,7 @@ private enum class View { NONE, IDLE, MEDIA, DOWNLOAD, OPEN, ALERT, DONE, CHARGI
 data class Camera(val centerX: Int, val centerY: Int, val width: Int, val height: Int, val screenWidth: Int)
 
 /** What the service needs to place the island's window. */
-data class WindowSpec(val w: Int, val h: Int, val x: Int, val y: Int, val touchable: Boolean, val focusable: Boolean, val fast: Boolean = false)
+data class WindowSpec(val w: Int, val h: Int, val x: Int, val y: Int, val touchable: Boolean, val focusable: Boolean, val fast: Boolean = false, val wide: Int = 0)
 
 /** The space the camera takes in the middle of the island's top row. */
 val LocalCamGap = androidx.compose.runtime.compositionLocalOf { 0.dp }
@@ -249,8 +249,12 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val timer = ownTimer ?: clockTimer
     val ringing by IslandTimer.ringing.collectAsState()
     val waitingNow by Notifs.waiting.collectAsState()
+    val club = remember(s.club, s.clubName, s.clubMain, s.clubSecond, s.clubKit) { com.nortch.app.data.Clubs.of(s) }
+    LaunchedEffect(club?.id) { club?.let { com.nortch.app.ui.common.ClubBadges.load(ctx, it.id) } }
     val density = LocalDensity.current
     val screenW = LocalConfiguration.current.screenWidthDp.dp
+    // (Older Androids leave the bars out of the first number.)
+    val screenH = LocalConfiguration.current.let { c -> LocalContext.current.resources.displayMetrics.let { maxOf(c.screenHeightDp.toFloat(), it.heightPixels / it.density).dp } }
     val i = s.island
 
     // Moments come and go by themselves.
@@ -268,11 +272,6 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
             }
         )
         IslandEvents.clear(m)
-    }
-    LaunchedEffect(alert) {
-        val a = alert ?: return@LaunchedEffect
-        delay(a.hold)
-        if (Notifs.alert.value === a) Notifs.alert.value = null
     }
     LaunchedEffect(progress?.done) {
         val p = progress ?: return@LaunchedEffect
@@ -320,6 +319,17 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         else -> View.NONE
     }
 
+    // A message has its full time on screen, counted only while it can be seen: covered by the
+    // volume, the unlock or the open island it waits, instead of flashing up for the moment
+    // that was left. (Its picture arriving doesn't start the time again.)
+    val alertSeen = view == View.ALERT
+    LaunchedEffect(alert?.id, alert?.at, alertSeen) {
+        val a = alert ?: return@LaunchedEffect
+        delay(if (alertSeen) a.hold else 8000L)
+        val now = Notifs.alert.value
+        if (now?.id == a.id && now.at == a.at) Notifs.alert.value = null
+    }
+
     // Lyrics: the island only re-lays itself out when a line starts or ends.
     val track = rememberLyricTrack(np, i.liveLyrics && (mediaOn || open))
     val lyric = rememberLyricLine(track)
@@ -343,15 +353,19 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     // comes straight under it (not a whole status bar lower).
     val mediaRow = (if (notch) maxOf(camH + 4.dp, 22.dp) else maxOf(camH + 8.dp, 28.dp)).coerceAtMost(h0)
     val lyricRow = 25.dp
+    val camGap = if (camera != null || notch) camW + 10.dp else 0.dp
     val timerOn = timer != null && i.timers
-    // A long call slims down after 20 s.
-    var callMini by remember(call?.key) { mutableStateOf(call?.let { !it.incoming && System.currentTimeMillis() - it.since >= 20_000L } == true) }
-    val callLong = call?.let { System.currentTimeMillis() - it.since > 3_600_000L } == true
-    LaunchedEffect(call?.key, call?.incoming) {
-        val c = call ?: return@LaunchedEffect
-        if (c.incoming) { callMini = false; return@LaunchedEffect }
-        delay((20_000L - (System.currentTimeMillis() - c.since)).coerceAtLeast(0L))
+    // A call slims down a little while after it's answered ([CallSlim]), and makes room for
+    // the hour when it gets that long.
+    val talking = call?.takeIf { !it.incoming }?.since
+    var callMini by remember(talking) { mutableStateOf(talking != null && System.currentTimeMillis() - talking >= CallSlim) }
+    var callLong by remember(talking) { mutableStateOf(talking != null && System.currentTimeMillis() - talking >= 3_600_000L) }
+    LaunchedEffect(talking) {
+        val t = talking ?: return@LaunchedEffect
+        delay((CallSlim - (System.currentTimeMillis() - t)).coerceAtLeast(0L))
         callMini = true
+        delay((3_600_000L - (System.currentTimeMillis() - t)).coerceAtLeast(0L))
+        callLong = true
     }
     // The tab a pull-down (or a tap) opens: the music, else where you were — but never
     // straight into Search, so the keyboard doesn't jump up by surprise.
@@ -376,8 +390,9 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         // ("Low battery" is a longer word than "Charging".)
         View.CHARGING -> (w0 + if ((moment as? Moment.Charging)?.low == true) 196.dp else 150.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
         View.SAVED, View.COPIED, View.HELLO -> (w0 + 150.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
-        // A long call needn't stay big: after 20 s it slims to the phone and the time.
-        View.CALL -> (if (callMini) w0 + (if (callLong) 78.dp else 64.dp) else w0 + 96.dp).coerceAtMost(screenW - 24.dp) to h0
+        // A long call needn't stay big: it slims to a little phone and the time, close around
+        // the camera (whatever width the island is set to).
+        View.CALL -> (if (callMini) camGap + (if (callLong) 104.dp else 80.dp) else w0 + 96.dp).coerceAtMost(screenW - 24.dp) to h0
         View.TIMER -> (w0 + 96.dp).coerceAtMost(screenW - 24.dp) to h0
         // Unlocked: the face glyph turns into a tick, under the camera.
         View.UNLOCK -> (w0 + 40.dp).coerceAtMost(screenW - 24.dp) to (top + 48.dp)
@@ -388,7 +403,8 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         View.ALERT -> panelW to (top + 62.dp)
         View.SHOT -> 290.dp.coerceAtMost(screenW - 24.dp) to (top + 150.dp)
         // (+ the section's name on top and the tab bar along the bottom)
-        View.OPEN -> panelW to (top - 12.dp + 50.dp) + when (t) {
+        // Never taller than the screen (a small phone, or one held sideways).
+        View.OPEN -> panelW to minOf(screenH - 10.dp, (top - 12.dp + 50.dp) + when (t) {
             "alerts" -> 372.dp
             "controls" -> 393.dp
             "notes" -> 350.dp
@@ -396,7 +412,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
             "apps" -> 336.dp
             "shelf" -> 214.dp
             else -> 252.dp
-        }
+        })
     }
 
     fun fullSize(v: View, t: String = tabNow): Pair<Dp, Dp> {
@@ -503,11 +519,13 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     LaunchedEffect(tw, th, radius, earT, x, y, touchable, focusable, armed, bubbleOn, timerBubbleOn, glowNeed) {
         val (twp, thp) = with(density) { tw.toPx() to th.toPx() }
         val (rp, ep) = with(density) { radius.toPx() to earT.toPx() }
+        // The width that fits every shape (see TouchArea).
+        val wide = (openPx[0] + glow * 2).toInt()
         // A finger is on it: keep the window big enough for the whole pull, nothing else.
         if (armed && twp == 0f) {
             win[0] = maxOf(win[0], openPx[0] + glow * 2, aw.value + glow * 2)
             win[1] = maxOf(win[1], openPx[1] + glow + stretchRoom, ah.value + glow)
-            onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, true, false, fast = true))
+            onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, true, false, fast = true, wide = wide))
             // Safety: a touch that never finished must not leave an invisible window behind.
             if (armed) {
                 delay(2500)
@@ -528,7 +546,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
             grew = true
             win[0] = maxOf(gw, win[0]); win[1] = maxOf(gh, win[1])
         }
-        if (aw.value > 0f || twp > 0f) onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable, fast = true))
+        if (aw.value > 0f || twp > 0f) onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable, fast = true, wide = wide))
         // Let the bigger window reach the screen before moving (no clipped edges).
         if (grew && !inspect) {
             androidx.compose.runtime.withFrameNanos { }
@@ -572,7 +590,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
             val my = if (glowNeed) glow else with(density) { 3.dp.toPx() }
             win[0] = twp + mx * 2 + bubExtra
             win[1] = thp + my
-            onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable, fast = false))
+            onWindow(WindowSpec(win[0].toInt(), win[1].toInt(), x, y, touchable, focusable, fast = false, wide = wide))
         }
     }
 
@@ -584,7 +602,9 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     }
     val level = Beat.level.collectAsState()
     val lowEnd = com.nortch.app.util.Device.low
-    val tint = np?.color?.let { Color(it) } ?: Color.White
+    val tint = (club?.glow ?: np?.color)?.let { Color(it) } ?: Color.White
+    // Its thin edge: plain light, or the club's colours.
+    val edge = remember(club) { club?.let { c -> androidx.compose.ui.graphics.Brush.horizontalGradient(c.edge.map { Color(it).copy(alpha = 0.95f) }) } }
     val view0 = androidx.compose.ui.platform.LocalView.current
 
     // What a finger does, wired to the island's state (one handler, never restarted mid-touch).
@@ -658,18 +678,20 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                         drawPath(path, Color.Black)
                         val l = if (glowOn) level.value else 0f
                         if (l > 0.05f) drawPath(path, tint.copy(alpha = 0.25f + 0.6f * l), style = Stroke((1.5f + 2.5f * l).dp.toPx()))
+                        else if (edge != null) drawPath(path, edge, style = Stroke(1.5.dp.toPx()))
                         else if (i.outline) drawPath(path, Color.White.copy(alpha = 0.2f), style = Stroke(1.1.dp.toPx()))
                     } else Modifier.background(Color.Black).drawWithContent {
                         drawContent()
                         val r = androidx.compose.ui.geometry.CornerRadius(ar.value)
                         val l = if (glowOn && lowEnd) level.value else 0f
                         if (l > 0.05f) drawRoundRect(tint.copy(alpha = 0.25f + 0.6f * l), cornerRadius = r, style = Stroke((1.5f + 2.5f * l).dp.toPx()))
+                        else if (edge != null) drawRoundRect(edge, cornerRadius = r, style = Stroke(1.6.dp.toPx()))
                         else if (i.outline) drawRoundRect(Color.White.copy(alpha = 0.22f), cornerRadius = r, style = Stroke(1.2.dp.toPx()))
                     }
                 ),
             contentAlignment = Alignment.TopCenter,
         ) {
-          androidx.compose.runtime.CompositionLocalProvider(LocalCamGap provides if (camera != null || notch) camW + 10.dp else 0.dp) {
+          androidx.compose.runtime.CompositionLocalProvider(LocalCamGap provides camGap) {
           Box(
               if (notch) Modifier.fillMaxSize().graphicsLayer {
                   // Content stays inside the notch's walls (the curves are only drawn).
@@ -692,8 +714,8 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                 val (cw, ch) = contentSize(v)
                 Box(Modifier.wrapContentSize(Alignment.TopCenter, unbounded = true).size(cw, ch)) {
                     when (v) {
-                        View.MEDIA -> np?.let { MediaCompact(it, lyric, track, if (lyricOn) mediaRow else h0, if (notch) 7.dp else 13.dp) }
-                        View.OPEN -> IslandPanel(np, tabNow, top, track, lyric)
+                        View.MEDIA -> np?.let { MediaCompact(it, lyric, track, if (lyricOn) mediaRow else h0, if (notch) 7.dp else 13.dp, club) }
+                        View.OPEN -> IslandPanel(np, tabNow, top, track, lyric, club)
                         View.HUD -> (moment as? Moment.Hud)?.let { HudView(it) }
                         View.CHARGING -> (moment as? Moment.Charging)?.let { ChargingView(it.level, it.low) }
                         View.DEVICE -> (moment as? Moment.Device)?.let { Box(Modifier.padding(top = (top - 6.dp).coerceAtLeast(0.dp))) { DeviceView(it) } }
@@ -710,13 +732,16 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                             },
                             label = "alert",
                         ) { a -> if (a != null) AlertView(a, top) }
-                        View.HELLO -> SmallMoment(Icons.Rounded.CheckCircle, "Nortch", "is on", Color(0xFF30D158))
+                        View.HELLO -> if (club != null) ClubHello(club) else SmallMoment(Icons.Rounded.CheckCircle, "Nortch", "is on", Color(0xFF30D158))
                         View.CALL_IN -> call?.let { Box(Modifier.padding(top = top - 6.dp)) { IncomingCall(it) } }
                         View.CALL -> call?.let { OngoingCall(it, callMini) }
-                        View.UNLOCK -> Box(Modifier.fillMaxSize().padding(top = (top - 2.dp).coerceAtLeast(0.dp)), contentAlignment = Alignment.TopCenter) { FaceUnlock() }
+                        View.UNLOCK -> Box(Modifier.fillMaxSize().padding(top = (top - 2.dp).coerceAtLeast(0.dp)), contentAlignment = Alignment.TopCenter) { FaceUnlock(club?.let { Color(it.glow) } ?: Color(0xFF30D158)) }
                         View.TIMER -> timer?.let { TimerCompact(it) }
                         View.DOWNLOAD -> progress?.let { DownloadCompact(it) }
                         View.DONE -> progress?.let { Box(Modifier.padding(top = top - 6.dp)) { DoneView(it) } }
+                        View.IDLE -> Box(Modifier.fillMaxSize().padding(horizontal = if (notch) 7.dp else 12.dp), contentAlignment = Alignment.CenterStart) {
+                            if (club != null) com.nortch.app.ui.common.ClubBadge(club, h0 * 0.5f)
+                        }
                         else -> Box(Modifier.fillMaxSize())
                     }
                 }
@@ -1070,6 +1095,15 @@ private fun Modifier.islandGestures(
     }
 }
 
+/** The island coming on (or a club just chosen): its badge and its cheer. */
+@Composable
+private fun ClubHello(c: com.nortch.app.data.Club) {
+    Split(
+        { com.nortch.app.ui.common.ClubBadge(c, 22.dp) },
+        { Text(c.cheer, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    )
+}
+
 /** A timer tapped: its Clock app, or for the island's own, the Controls tab where it's set. */
 private fun openTimer(t: com.nortch.app.media.TimerInfo) {
     if (t.open != null) Notifs.send(t.open) else if (t.pkg.isEmpty()) IslandEvents.open("controls")
@@ -1123,6 +1157,9 @@ private fun DeviceView(d: Moment.Device) {
 /* ---------------- calls & timers ---------------- */
 
 private val CallGreen = Color(0xFF30D158)
+
+/** How long an answered call stays full size before it slims down. */
+private const val CallSlim = 8_000L
 private val CallRed = Color(0xFFFF3B30)
 
 @Composable
@@ -1180,10 +1217,10 @@ private fun OngoingCall(c: com.nortch.app.media.CallInfo, mini: Boolean = false)
         return
     }
     // Slim: a little phone and the time, tucked closer to the camera.
-    Row(Modifier.fillMaxSize().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { Icon(Icons.Rounded.Call, null, tint = CallGreen, modifier = Modifier.size(15.dp)) }
+    Row(Modifier.fillMaxSize().padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { Icon(Icons.Rounded.Call, null, tint = CallGreen, modifier = Modifier.padding(start = 3.dp).size(14.dp)) }
         Spacer(Modifier.width(LocalCamGap.current))
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { Ticking({ now -> clock(now - c.since) }, c.since, CallGreen, 12.sp) }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { Ticking({ now -> clock(now - c.since) }, c.since, CallGreen, 11.5.sp) }
     }
 }
 
@@ -1195,7 +1232,7 @@ private fun OngoingCall(c: com.nortch.app.media.CallInfo, mini: Boolean = false)
 internal var UnlockPreview = 0.9f
 
 @Composable
-private fun FaceUnlock() {
+private fun FaceUnlock(green: Color = Color(0xFF30D158)) {
     val view = androidx.compose.ui.platform.LocalView.current
     val inspect = androidx.compose.ui.platform.LocalInspectionMode.current
     val t = remember { Animatable(if (inspect) UnlockPreview else 0f) }
@@ -1205,7 +1242,6 @@ private fun FaceUnlock() {
         Haptics.tick(view)
         t.animateTo(1f, tween(520, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
     }
-    val green = Color(0xFF30D158)
     Canvas(Modifier.size(38.dp)) {
         val p = t.value
         val w = size.width
@@ -1282,14 +1318,14 @@ internal fun TimerText(t: com.nortch.app.media.TimerInfo) {
 }
 
 @Composable
-private fun MediaCompact(n: NowPlaying, lyric: State<LineState?>, track: LyricTrack?, rowH: Dp, inset: Dp) {
+private fun MediaCompact(n: NowPlaying, lyric: State<LineState?>, track: LyricTrack?, rowH: Dp, inset: Dp, club: com.nortch.app.data.Club? = null) {
     val line = lyric.value
     // Cover on the left of the camera, bars on the right; the lyric line below it.
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().height(rowH).padding(horizontal = inset), verticalAlignment = Alignment.CenterVertically) {
             Art(n.art, Modifier.size(rowH * 0.66f), RoundedCornerShape(8.dp))
             Spacer(Modifier.weight(1f))
-            Bars(n.playing, Color(n.color))
+            Bars(n.playing, Color(club?.edge?.get(0) ?: n.color), second = club?.let { Color(it.edge[1]) })
         }
         if (line != null && (line.line.isNotEmpty() || line.gap != null)) {
             val playing = n.playing
@@ -1321,10 +1357,10 @@ private fun MediaCompact(n: NowPlaying, lyric: State<LineState?>, track: LyricTr
  * it keeps the island from redrawing flat out for a whole song.
  */
 @Composable
-fun Bars(playing: Boolean, color: Color, modifier: Modifier = Modifier) {
+fun Bars(playing: Boolean, color: Color, modifier: Modifier = Modifier, second: Color? = null) {
     val bands = Beat.bands.collectAsState()
     val frame = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
-    val step = if (com.nortch.app.util.Device.low) 50L else 33L
+    val step = com.nortch.app.util.Device.step
     LaunchedEffect(playing) {
         if (playing) com.nortch.app.util.frames(step) { frame.longValue = it }
     }
@@ -1342,7 +1378,8 @@ fun Bars(playing: Boolean, color: Color, modifier: Modifier = Modifier) {
             }
             val h = size.height * v
             val cx = bw * (k * 2) + bw / 2
-            drawLine(color, androidx.compose.ui.geometry.Offset(cx, size.height / 2 - h / 2), androidx.compose.ui.geometry.Offset(cx, size.height / 2 + h / 2), strokeWidth = bw, cap = StrokeCap.Round)
+            // (A club's two colours take turns.)
+            drawLine(if (second != null && k % 2 == 1) second else color, androidx.compose.ui.geometry.Offset(cx, size.height / 2 - h / 2), androidx.compose.ui.geometry.Offset(cx, size.height / 2 + h / 2), strokeWidth = bw, cap = StrokeCap.Round)
         }
     }
 }

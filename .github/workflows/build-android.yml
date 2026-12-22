@@ -65,7 +65,7 @@ jobs:
           key: nortch-signing-v1
 
       - name: Tests (Tanglish, search maths, notes)
-        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'com.nortch.app.TranslitTest' --tests 'com.nortch.app.SearchMathTest' --tests 'com.nortch.app.NotesTest'
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'com.nortch.app.TranslitTest' --tests 'com.nortch.app.SearchMathTest' --tests 'com.nortch.app.NotesTest' --tests 'com.nortch.app.IncomingTest'
 
       - name: Build APK
         run: ./gradlew --no-daemon :app:assembleRelease

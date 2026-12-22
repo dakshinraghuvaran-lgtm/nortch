@@ -14,11 +14,20 @@ object Device {
     var low = false
         private set
 
+    /** A recent phone with plenty of memory: animations run at the full 60 frames a second. */
+    @Volatile
+    var fast = false
+        private set
+
+    /** How often the small, always-running animations draw (music bars, lyrics, moving light), in ms. */
+    val step: Long get() = if (low) 50L else if (fast) 16L else 33L
+
     fun init(ctx: Context) {
         try {
             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
             low = am.isLowRamDevice || mi.totalMem < 3_600L * 1024 * 1024 || am.memoryClass <= 192
+            fast = !low && Build.VERSION.SDK_INT >= 31 && mi.totalMem > 7_000L * 1024 * 1024 && Runtime.getRuntime().availableProcessors() >= 8
         } catch (_: Throwable) {
         }
     }

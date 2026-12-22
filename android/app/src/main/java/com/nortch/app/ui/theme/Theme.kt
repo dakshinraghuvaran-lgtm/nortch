@@ -58,6 +58,7 @@ fun glassAlpha(name: String) = when (name) {
 fun accentOf(s: Settings): Color {
     val ctx = LocalContext.current
     val now by MediaHub.now.collectAsState()
+    com.nortch.app.data.Clubs.of(s)?.let { return Color(it.accent) }
     return when (s.accent) {
         "wallpaper" -> if (Build.VERSION.SDK_INT >= 31) remember { dynamicDarkColorScheme(ctx).primary } else Color(0xFF0A84FF)
         "album" -> now?.color?.let { Color(it) } ?: Color(0xFF0A84FF)

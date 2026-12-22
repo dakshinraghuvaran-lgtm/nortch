@@ -30,6 +30,8 @@
     <!-- Ring / Vibrate / Silent from the island (Do Not Disturb). -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
+    <!-- A football club's wallpaper, when you choose it. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- The island's timer and your notes' reminders ring on time. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />

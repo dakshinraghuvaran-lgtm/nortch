@@ -75,6 +75,9 @@ object IslandTimer {
 
     const val MAX = 23 * 3600_000L + 59 * 60_000L
 
+    /** How long it rings if nobody stops it. */
+    const val RINGS = 30_000L
+
     fun init(context: Context) {
         if (app != null) return
         app = context.applicationContext
@@ -166,7 +169,7 @@ object IslandTimer {
         ringing.value = true
         Ringer.start(ctx)
         main.removeCallbacks(quiet)
-        main.postDelayed(quiet, 40_000L)
+        main.postDelayed(quiet, RINGS)
         // The island shows it and has the Stop button. Hidden (a full-screen video): Android does.
         if (IslandHost.current?.showing != true) Reminders.notify(ctx, "timer", "Time's up", "Tap to stop", Wake.intent(ctx, AlarmReceiver.STOP), pop = true)
     }
@@ -174,9 +177,10 @@ object IslandTimer {
     /** Stops the ringing. */
     fun hush(ctx: Context) {
         main.removeCallbacks(quiet)
+        // (Always, even if it shouldn't be ringing: nothing may keep buzzing.)
+        Ringer.stop()
         if (!ringing.value) return
         ringing.value = false
-        Ringer.stop(ctx)
         Reminders.unnotify(ctx, "timer")
     }
 
@@ -198,41 +202,70 @@ internal fun timerText(ms: Long): String {
 private object Ringer {
     private var tone: Ringtone? = null
 
-    @Suppress("DEPRECATION")
-    private fun vibrator(ctx: Context) = ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+    /**
+     * The very vibrator that's buzzing. Android only stops a buzz for the object that started
+     * it, and hands every screen and service its own: asking for a new one to stop with left
+     * the phone buzzing after Stop.
+     */
+    private var buzz: Vibrator? = null
 
     fun start(ctx: Context) {
-        stop(ctx)
+        stop()
+        val app = ctx.applicationContext
         try {
-            val uri = RingtoneManager.getActualDefaultRingtoneUri(ctx, RingtoneManager.TYPE_ALARM)
+            val uri = RingtoneManager.getActualDefaultRingtoneUri(app, RingtoneManager.TYPE_ALARM)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            tone = RingtoneManager.getRingtone(ctx, uri)?.apply {
-                audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+            tone = RingtoneManager.getRingtone(app, uri)?.apply {
+                audioAttributes = SOUND
                 if (Build.VERSION.SDK_INT >= 28) isLooping = true
                 play()
             }
         } catch (e: Exception) {
             CrashLog.line("timer sound: $e")
         }
-        try {
-            val beat = longArrayOf(0, 350, 250, 350, 900)
-            if (Build.VERSION.SDK_INT >= 26) vibrator(ctx)?.vibrate(VibrationEffect.createWaveform(beat, 0))
-            else @Suppress("DEPRECATION") vibrator(ctx)?.vibrate(beat, 0)
+        if (Prefs.now.island.timerBuzz) try {
+            @Suppress("DEPRECATION")
+            val v = app.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            buzz = v
+            // Written out for as long as it rings, never "repeat until told": whatever goes
+            // wrong, the buzz ends by itself.
+            val beat = buzzPattern(IslandTimer.RINGS)
+            when {
+                Build.VERSION.SDK_INT >= 33 -> v?.vibrate(VibrationEffect.createWaveform(beat, -1), android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_ALARM))
+                Build.VERSION.SDK_INT >= 26 -> @Suppress("DEPRECATION") v?.vibrate(VibrationEffect.createWaveform(beat, -1), SOUND)
+                else -> @Suppress("DEPRECATION") v?.vibrate(beat, -1, SOUND)
+            }
         } catch (_: Exception) {
         }
     }
 
-    fun stop(ctx: Context) {
+    fun stop() {
         try {
             tone?.stop()
         } catch (_: Exception) {
         }
         tone = null
         try {
-            vibrator(ctx)?.cancel()
+            buzz?.cancel()
         } catch (_: Exception) {
         }
+        buzz = null
     }
+
+    private val SOUND: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+}
+
+/** Two buzzes and a rest, over and over for at most [ms] (wait, buzz, wait, buzz…). */
+internal fun buzzPattern(ms: Long): LongArray {
+    val out = ArrayList<Long>()
+    out += 0L
+    var t = 0L
+    while (t + 350 + 250 + 350 <= ms) {
+        if (t > 0) out += 900L
+        out += 350L; out += 250L; out += 350L
+        t += 350 + 250 + 350 + 900
+    }
+    return out.toLongArray()
 }
 
 /** Notes that come back when you asked: in the island, and kept in the notification shade. */

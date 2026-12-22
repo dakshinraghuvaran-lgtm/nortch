@@ -83,6 +83,7 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var island: View? = null
     private var islandParams: WindowManager.LayoutParams? = null
+    private var touchArea: TouchArea? = null
     private var lyrics: ComposeView? = null
     private var lyricsParams: WindowManager.LayoutParams? = null
     private var landscape by mutableStateOf(false)
@@ -113,7 +114,13 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
             CrashLog.line("island window: $e")
         }
         listen()
+        try {
+            displays.registerDisplayListener(screen, main)
+        } catch (_: Exception) {
+        }
         setAwake(interactive())
+        // A message can light the screen up before Android says it's on: look right away.
+        scope.launch { Notifs.alert.collect { if (it != null && !awake) setAwake(interactive()) } }
         watchdog()
         prewarm()
         // Say hello, so you can see where the island is.
@@ -137,6 +144,11 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         }
         main.removeCallbacks(check)
         main.removeCallbacks(sleep)
+        main.removeCallbacks(calm)
+        try {
+            displays.unregisterDisplayListener(screen)
+        } catch (_: Exception) {
+        }
         com.nortch.app.util.Awake.set(true)
         registry.currentState = Lifecycle.State.DESTROYED
         scope.cancel()
@@ -161,6 +173,20 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
     /* ---------------- screen on / off ---------------- */
 
     private var awake = true
+    private val displays by lazy { ctx.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager }
+
+    /**
+     * The screen itself turning on or off. Android's "screen on" message waits in line behind
+     * every other app's and comes a second or more late on a busy phone, and until then the
+     * island stood still; the display says so at once.
+     */
+    private val screen = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) = Unit
+        override fun onDisplayRemoved(id: Int) = Unit
+        override fun onDisplayChanged(id: Int) {
+            if (id == android.view.Display.DEFAULT_DISPLAY) setAwake(interactive())
+        }
+    }
 
     private fun interactive() = try {
         (ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
@@ -439,6 +465,7 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
             }
             view.onApplyWindowInsets(insets)
         }
+        touchArea = TouchArea.of(v)
         wm.addView(v, p)
         island = v
         islandParams = p
@@ -500,12 +527,32 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         }
     }
 
+    /** Nothing has moved for a while: the phone picks the screen's rate again. */
+    private val calm = Runnable {
+        val v = island ?: return@Runnable
+        val p = islandParams ?: return@Runnable
+        if (p.preferredRefreshRate == 0f) return@Runnable
+        p.preferredRefreshRate = 0f
+        try {
+            wm.updateViewLayout(v, p)
+        } catch (_: Exception) {
+        }
+    }
+
     private fun resizeIsland(spec: WindowSpec) {
         val v = island ?: return
         val p = islandParams ?: return
-        val rate = if (spec.fast && maxRate > 61f) maxRate else 0f
-        val nw = spec.w.coerceAtLeast(1)
+        // The fast rate stays a few seconds after the island settles: some phones blink or
+        // stutter each time the screen changes its rate, and a message did it twice.
+        main.removeCallbacks(calm)
+        if (!spec.fast && p.preferredRefreshRate > 0f) main.postDelayed(calm, 3000)
+        val rate = if (spec.fast && maxRate > 61f) maxRate else p.preferredRefreshRate
+        // While the island shows, its window keeps one width where the phone allows it: getting
+        // narrower made it flash shifted and cut off (see TouchArea).
+        val nw = (if (touchArea?.works == true && spec.wide > 0) maxOf(spec.w, spec.wide) else spec.w).coerceAtLeast(1)
         val nh = spec.h.coerceAtLeast(1)
+        val side = (nw - spec.w.coerceAtLeast(1)) / 2
+        touchArea?.set(android.graphics.Rect(side, 0, nw - side, nh))
         var flags = if (spec.touchable) p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv() else p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         flags = if (spec.focusable) flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv() else flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         val y = spec.y.coerceAtLeast(0)
@@ -616,6 +663,8 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
                 "android.media.VOLUME_CHANGED_ACTION" -> {
+                    // A volume button hushes the timer, like it does a call.
+                    if (IslandTimer.ringing.value) IslandTimer.hush(ctx)
                     if (i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) != AudioManager.STREAM_MUSIC) return
                     if (am.getStreamVolume(AudioManager.STREAM_MUSIC) != lastVolume) showVolume()
                 }
@@ -628,7 +677,10 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
                     IslandEvents.show(Moment.Hud("ringer", if (am.ringerMode == AudioManager.RINGER_MODE_NORMAL) 1f else 0f, label))
                 }
                 // Unlocked (face, finger or PIN): the little face-to-tick glyph.
-                Intent.ACTION_USER_PRESENT -> if (Prefs.now.island.unlockAnim && !IslandEvents.expanded.value) IslandEvents.show(Moment.Unlock())
+                Intent.ACTION_USER_PRESENT -> {
+                    setAwake(true)
+                    if (Prefs.now.island.unlockAnim && !IslandEvents.expanded.value) IslandEvents.show(Moment.Unlock())
+                }
                 Intent.ACTION_SCREEN_ON -> setAwake(true)
                 Intent.ACTION_SCREEN_OFF -> setAwake(false)
                 Intent.ACTION_POWER_CONNECTED -> if (Prefs.now.island.charging) IslandEvents.show(Moment.Charging(batteryLevel()))

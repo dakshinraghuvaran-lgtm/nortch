@@ -22,6 +22,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -335,7 +337,9 @@ internal fun ControlsTab() {
     val ringer = l?.ringer ?: AudioManager.RINGER_MODE_NORMAL
     val refused by SystemControls.refused.collectAsState()
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    // (Scrolls only where the screen is too short for all of it.)
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().verticalScroll(scroll, enabled = scroll.maxValue in 1 until Int.MAX_VALUE), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Appear(0) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LevelSlider(

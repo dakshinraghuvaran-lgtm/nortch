@@ -96,6 +96,8 @@ import com.nortch.app.media.MediaHub
 import com.nortch.app.media.NowPlaying
 import com.nortch.app.ui.common.AppIconImage
 import com.nortch.app.ui.common.Art
+import com.nortch.app.ui.common.clubStage
+import androidx.compose.ui.graphics.toArgb
 import com.nortch.app.ui.player.PlayerActivity
 import com.nortch.app.ui.settings.SettingsActivity
 import com.nortch.app.ui.share.PickActivity
@@ -118,7 +120,7 @@ private class TabDef(val key: String, val icon: ImageVector, val label: String)
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp = 12.dp, track: LyricTrack? = null, lyric: androidx.compose.runtime.State<com.nortch.app.lyrics.LineState?>? = null) {
+fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp = 12.dp, track: LyricTrack? = null, lyric: androidx.compose.runtime.State<com.nortch.app.lyrics.LineState?>? = null, club: com.nortch.app.data.Club? = null) {
     // The panel's body arrives a frame after the island starts opening, so the
     // opening animation starts instantly.
     var ready by remember { mutableStateOf(false) }
@@ -157,13 +159,17 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
     // Real liquid glass (beta, in Settings): moving light behind, and every glass card blurs
     // and bends it. Otherwise the light, drawn glass over a still glow.
     val s by Prefs.settings.collectAsState()
-    val lead = np?.color?.let { Color(it) }
+    val lead = (club?.glow ?: np?.color)?.let { Color(it) }
     val mirroring by GlassCapture.active.collectAsState()
     val scene = rememberGlassScene(s.island.realGlass, lead ?: Color(0xFF3A7BFF), s.island.seeThrough && mirroring)
     androidx.compose.runtime.CompositionLocalProvider(LocalGlassScene provides scene) {
-    Column(Modifier.fillMaxSize().then(if (scene != null) Modifier.glassStage(scene) else Modifier.aurora(lead)).padding(start = 14.dp, end = 14.dp, top = top, bottom = 12.dp)) {
+    Column(Modifier.fillMaxSize().then(if (scene != null) Modifier.glassStage(scene) else if (club != null) Modifier.clubStage(club) else Modifier.aurora(lead)).padding(start = 14.dp, end = 14.dp, top = top, bottom = 12.dp)) {
         // The section's name, and close.
         Row(Modifier.height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (club != null) {
+                com.nortch.app.ui.common.ClubBadge(club, 26.dp)
+                Spacer(Modifier.width(9.dp))
+            }
             AnimatedContent(
                 tabs.getOrNull(pager.currentPage)?.label ?: "",
                 transitionSpec = { (fadeIn(tween(200)) + androidx.compose.animation.slideInVertically(tween(240)) { it / 2 }) togetherWith (fadeOut(tween(120)) + androidx.compose.animation.slideOutVertically(tween(160)) { -it / 2 }) },
@@ -214,7 +220,7 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
             }
         }
         Spacer(Modifier.height(8.dp))
-        TabBar(tabs, pager)
+        TabBar(tabs, pager, club?.let { Color(it.glow) } ?: Color.White)
     }
     }
 }
@@ -226,7 +232,8 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TabBar(tabs: List<TabDef>, pager: androidx.compose.foundation.pager.PagerState) {
+private fun TabBar(tabs: List<TabDef>, pager: androidx.compose.foundation.pager.PagerState, bubble: Color = Color.White) {
+    val onBubble = if (com.nortch.app.data.Clubs.light(bubble.toArgb()) > 0.25) Color.Black else Color.White
     Box(
         Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp)).liquidGlass(23.dp).drawBehind {
             val n = tabs.size
@@ -241,7 +248,7 @@ private fun TabBar(tabs: List<TabDef>, pager: androidx.compose.foundation.pager.
             val left = item * (i0 + trail) + inset
             val right = item * (i0 + 1 + lead) - inset
             drawRoundRect(
-                Color.White,
+                bubble,
                 topLeft = androidx.compose.ui.geometry.Offset(left, inset),
                 size = androidx.compose.ui.geometry.Size(right - left, size.height - inset * 2),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius((size.height - inset * 2) / 2f),
@@ -253,7 +260,7 @@ private fun TabBar(tabs: List<TabDef>, pager: androidx.compose.foundation.pager.
             val at by remember(pager) { androidx.compose.runtime.derivedStateOf { kotlin.math.round(pager.currentPage + pager.currentPageOffsetFraction).toInt() } }
             tabs.forEachIndexed { k, t ->
                 val lit = at == k
-                val fg by androidx.compose.animation.animateColorAsState(if (lit) Color.Black else Color.White.copy(alpha = 0.85f), tween(150), label = "tab")
+                val fg by androidx.compose.animation.animateColorAsState(if (lit) onBubble else Color.White.copy(alpha = 0.85f), tween(150), label = "tab")
                 val sc by androidx.compose.animation.core.animateFloatAsState(if (lit) 1.12f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 500f), label = "tabScale")
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { IslandEvents.tab.value = t.key },

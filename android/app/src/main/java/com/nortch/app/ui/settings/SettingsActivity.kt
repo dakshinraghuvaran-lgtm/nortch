@@ -166,6 +166,7 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                     "hidden" -> "Hidden apps"
                     "home" -> "Nortch Home"
                     "islandApps" -> "Island apps"
+                    "club" -> "Football club"
                     else -> "Nortch"
                 }, style = Ui.Title, modifier = Modifier.padding(start = 4.dp),
             )
@@ -180,6 +181,10 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
         }
         if (page == "islandApps") {
             IslandAppsPicker()
+            return@Column
+        }
+        if (page == "club") {
+            ClubPage()
             return@Column
         }
         if (page == "home") {
@@ -225,6 +230,7 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
         }
         LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(bottom = 40.dp)) {
             item { IslandHero(tick) }
+            item { ClubBanner(com.nortch.app.data.Clubs.of(s)) { page = "club" } }
             item {
                 Section("Turn on") {
                     PermRow(Icons.Rounded.Layers, "Display over other apps", Perms.overlay(ctx), "Lets the island show on top of every app") { Perms.openOverlay(ctx) }
@@ -311,6 +317,7 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                     ToggleRow("Replace Android's volume popup", i.replaceVolume, "Volume buttons show the island instead") { v -> island { it.copy(replaceVolume = v) } }
                     ToggleRow("Calls", i.calls, "Answer or decline in the island, then the call timer") { v -> island { it.copy(calls = v) } }
                     ToggleRow("Timers & stopwatch", i.timers, "The island's own timer (Controls) and your Clock app's, ticking in the island") { v -> island { it.copy(timers = v) } }
+                    ToggleRow("Timer vibrates", i.timerBuzz, "When the island's timer ends. Stop, or a volume button, quiets it") { v -> island { it.copy(timerBuzz = v) } }
                     ToggleRow("Earbuds & headphones", i.devices, "Their name when they connect or disconnect") { v -> island { it.copy(devices = v) } }
                     ToggleRow("Charging & low battery", i.charging) { v -> island { it.copy(charging = v) } }
                     ToggleRow("Screenshot preview", i.screenshots) { v -> island { it.copy(screenshots = v) } }
@@ -354,7 +361,7 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
             item {
                 Section("Look") {
                     Choice("Theme", listOf("dark" to "Dark", "light" to "Light", "system" to "Follow phone"), s.theme) { v -> upd { it.copy(theme = v) } }
-                    AccentRow(s.accent) { v -> upd { it.copy(accent = v) }; Apps.clearAllIcons() }
+                    if (s.club.isEmpty()) AccentRow(s.accent) { v -> upd { it.copy(accent = v) }; Apps.clearAllIcons() }
                     Choice("Glass", listOf("clear" to "Clear", "normal" to "Normal", "frosted" to "Frosted"), s.glass) { v -> upd { it.copy(glass = v) } }
                 }
             }
@@ -562,7 +569,7 @@ private fun IslandHero(tick: Int) {
         }
         if (enabled && showing) {
             Spacer(Modifier.height(12.dp))
-            Text("Pull down a little at the camera to open Music · Controls · Search · Alerts · Shelf · Clips · Apps. Slide along the volume pop-up to change it. Swipe up to close; swipe sideways on the music for the next song. Hold a message to see your last ${com.nortch.app.media.NotifHistory.MAX} notifications.", color = Ui.InkDim, fontSize = 12.5.sp)
+            Text("Pull down a little at the camera to open Music · Controls · Search · Alerts · Notes · Shelf · Clips · Apps. Slide along the volume pop-up to change it. Swipe up to close; swipe sideways on the music for the next song. Hold a message to see your last ${com.nortch.app.media.NotifHistory.MAX} notifications.", color = Ui.InkDim, fontSize = 12.5.sp)
             Spacer(Modifier.height(10.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { Chip("Show me", false) { IslandEvents.show(Moment.Hello()) } }

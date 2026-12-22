@@ -188,7 +188,7 @@ fun GapDots(gap: () -> Float, playing: Boolean, color: Color, modifier: Modifier
     val frame = remember { mutableLongStateOf(0L) }
     LaunchedEffect(playing) {
         // A slow breath: 30 redraws a second is plenty.
-        if (playing) frames(if (Device.low) 50L else 33L) { frame.longValue = it }
+        if (playing) frames(Device.step) { frame.longValue = it }
     }
     Canvas(modifier.size(width = dot * 5, height = dot * 2)) {
         val t = frame.longValue

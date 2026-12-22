@@ -384,10 +384,98 @@ class ScreenshotTest {
     @Test
     fun islandCallFull() {
         MediaHub.preview(null)
-        com.nortch.app.media.Notifs.call.value = com.nortch.app.media.CallInfo("k3", "pkg2", "Amma", false, System.currentTimeMillis() - 9_000, null, null, null, null)
+        com.nortch.app.media.Notifs.call.value = com.nortch.app.media.CallInfo("k3", "pkg2", "Amma", false, System.currentTimeMillis() - 5_000, null, null, null, null)
         islandShot(null)
         com.nortch.app.media.Notifs.call.value = null
     }
+
+    private fun club(id: String, f: () -> Unit) {
+        Prefs.update { it.copy(club = id, clubName = "Kerala Blasters", clubMain = "#FFC72C", clubSecond = "#034694") }
+        try {
+            f()
+        } finally {
+            Prefs.update { it.copy(club = "") }
+        }
+    }
+
+    @Test
+    fun clubMadrid() = club("realmadrid") { islandShot("music") }
+
+    @Test
+    fun clubBarca() = club("barcelona") { islandShot("controls") }
+
+    @Test
+    fun clubCity() = club("mancity") { islandShot("notes") }
+
+    @Test
+    fun clubMilan() = club("acmilan") { islandShot("music") }
+
+    @Test
+    fun clubOwn() = club("own") { islandShot("apps") }
+
+    @Test
+    fun clubCompact() = club("barcelona") { islandShot(null) }
+
+    @Test
+    fun clubHello() = club("realmadrid") {
+        IslandEvents.show(Moment.Hello())
+        islandShot(null)
+        IslandEvents.moment.value = null
+    }
+
+    @Test
+    fun clubSettings() = club("barcelona") { paparazzi.snapshot { Host { SettingsScreen(onBack = {}, startPage = "club") } } }
+
+    @Test
+    fun clubWallpapers() {
+        val all = com.nortch.app.data.Clubs.list.map { com.nortch.app.ui.common.ClubWallpaper.draw(it, 540, 1170) }
+        paparazzi.snapshot {
+            androidx.compose.foundation.layout.Column {
+                all.chunked(2).forEach { two -> androidx.compose.foundation.layout.Row(Modifier.weight(1f)) { two.forEach { androidx.compose.foundation.Image(it, null, Modifier.weight(1f).fillMaxSize()) } } }
+            }
+        }
+    }
+
+    /* ---------------- every kind of phone ---------------- */
+
+    /** An old 4-inch phone (Android 7, no camera hole, big text) up to a large flagship. */
+    private val oldPhone = DeviceConfig.NEXUS_4.copy(softButtons = false, fontScale = 1.15f)
+    private val flagship = DeviceConfig.PIXEL_6_PRO.copy(softButtons = false)
+
+    private fun phoneShot(d: DeviceConfig, tab: String?, camera: com.nortch.app.island.Camera?, bar: Int) {
+        paparazzi.unsafeUpdateConfig(deviceConfig = d)
+        if (tab != null) IslandEvents.open(tab)
+        com.nortch.app.island.SystemControls.preview = mapOf(-1 to 0.62f, 3 to 0.7f, 2 to 0.45f, 5 to 0.3f, 4 to 0.85f)
+        paparazzi.snapshot { Host { Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B5876), Color(0xFF4E4376))))) { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { IslandUi(false, camera, bar) { } } } } }
+        com.nortch.app.island.SystemControls.preview = null
+        IslandEvents.close()
+    }
+
+    private val hole = com.nortch.app.island.Camera(720, 80, 100, 120, 1440)
+
+    @Test
+    fun phoneOldMusic() = phoneShot(oldPhone, "music", null, 50)
+
+    @Test
+    fun phoneOldControls() = phoneShot(oldPhone, "controls", null, 50)
+
+    @Test
+    fun phoneOldNotes() = phoneShot(oldPhone, "notes", null, 50)
+
+    @Test
+    fun phoneOldApps() = phoneShot(oldPhone, "apps", null, 50)
+
+    @Test
+    fun phoneNewControls() = phoneShot(flagship, "controls", hole, 130)
+
+    @Test
+    fun phoneNewMusic() = phoneShot(flagship, null, hole, 130)
+
+    @Test
+    fun phoneSideways() = phoneShot(DeviceConfig.PIXEL_5.copy(softButtons = false, screenWidth = 2340, screenHeight = 1080, orientation = com.android.resources.ScreenOrientation.LANDSCAPE), "controls", null, 60)
+
+    @Test
+    fun phoneSidewaysMusic() = phoneShot(DeviceConfig.PIXEL_5.copy(softButtons = false, screenWidth = 2340, screenHeight = 1080, orientation = com.android.resources.ScreenOrientation.LANDSCAPE), "music", null, 60)
 
     @Test
     fun islandUnlockFace() {

@@ -378,7 +378,7 @@ fun rememberGlassScene(on: Boolean, lead: Color, seeThrough: Boolean = false): G
             return@LaunchedEffect
         }
         // 30 frames a second is plenty for light this slow (20 on a phone with little memory).
-        val step = if (com.nortch.app.util.Device.low) 50L else 33L
+        val step = com.nortch.app.util.Device.step
         com.nortch.app.util.frames(step) { scene.time = it / 1000f }
     }
     return scene

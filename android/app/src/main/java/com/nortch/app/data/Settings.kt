@@ -80,6 +80,8 @@ data class IslandSettings(
     /** Calls (answer / decline, call timer) and timers in the island. */
     val calls: Boolean = true,
     val timers: Boolean = true,
+    /** The island's own timer buzzes as well as rings. */
+    val timerBuzz: Boolean = true,
     val width: Int = 118,
     val height: Int = 34,
     val offsetY: Int = 8,
@@ -152,6 +154,12 @@ data class Settings(
     val theme: String = "dark",
     /** "blue" … "graphite", "album" (follows the album art), "wallpaper" (Material You on Android 12+) */
     val accent: String = "blue",
+    /** A football club's colours over everything: "" (off), one of [Clubs.list], or "own" (the four below). */
+    val club: String = "",
+    val clubName: String = "",
+    val clubMain: String = "#C8102E",
+    val clubSecond: String = "#FFFFFF",
+    val clubKit: String = "stripes",
     /** "clear" | "normal" | "frosted" */
     val glass: String = "normal",
     /** "system" | "circle" | "squircle" | "rounded" | "square" | "teardrop" */
@@ -191,7 +199,8 @@ data class Settings(
     fun folder(id: String) = folders.firstOrNull { it.id == id }
 
     fun toJson(): JSONObject = JSONObject().apply {
-        put("theme", theme); put("accent", accent); put("glass", glass); put("iconShape", iconShape); put("iconTheme", iconTheme)
+        put("theme", theme); put("accent", accent); put("glass", glass)
+        put("club", club); put("clubName", clubName); put("clubMain", clubMain); put("clubSecond", clubSecond); put("clubKit", clubKit); put("iconShape", iconShape); put("iconTheme", iconTheme)
         put("iconPack", iconPack); put("homeIconSize", homeIconSize); put("homeColumns", homeColumns); put("homeRows", homeRows)
         put("homeLabels", homeLabels); put("homeApps", JSONArray(homeApps)); put("hidden", JSONArray(hidden)); put("widgetsPage", widgetsPage)
         put("folders", JSONArray().apply {
@@ -224,7 +233,7 @@ data class Settings(
             put("offsetY", i.offsetY); put("offsetX", i.offsetX); put("liveLyrics", i.liveLyrics); put("hud", i.hud)
             put("replaceVolume", i.replaceVolume); put("charging", i.charging); put("screenshots", i.screenshots)
             put("notifications", i.notifications); put("downloads", i.downloads); put("hideLandscape", i.hideLandscape)
-            put("beatGlow", i.beatGlow); put("history", i.history); put("realGlass", i.realGlass); put("alertsAlways", i.alertsAlways); put("unlockAnim", i.unlockAnim); put("devices", i.devices); put("seeThrough", i.seeThrough); put("pullArea", i.pullArea); put("pullEdges", i.pullEdges); put("pullOpens", i.pullOpens)
+            put("beatGlow", i.beatGlow); put("history", i.history); put("realGlass", i.realGlass); put("alertsAlways", i.alertsAlways); put("unlockAnim", i.unlockAnim); put("devices", i.devices); put("timerBuzz", i.timerBuzz); put("seeThrough", i.seeThrough); put("pullArea", i.pullArea); put("pullEdges", i.pullEdges); put("pullOpens", i.pullOpens)
         })
         put("music", JSONObject().apply {
             val m = music
@@ -261,6 +270,11 @@ data class Settings(
                 Settings(
                     theme = o.optString("theme", def.theme),
                     accent = o.optString("accent", def.accent),
+                    club = o.optString("club", def.club),
+                    clubName = o.optString("clubName", def.clubName),
+                    clubMain = o.optString("clubMain", def.clubMain),
+                    clubSecond = o.optString("clubSecond", def.clubSecond),
+                    clubKit = o.optString("clubKit", def.clubKit),
                     glass = o.optString("glass", def.glass),
                     iconShape = o.optString("iconShape", def.iconShape),
                     iconTheme = o.optString("iconTheme", def.iconTheme),
@@ -353,6 +367,7 @@ data class Settings(
                         alertsAlways = i.optBoolean("alertsAlways", di.alertsAlways),
                         unlockAnim = i.optBoolean("unlockAnim", di.unlockAnim),
                         devices = i.optBoolean("devices", di.devices),
+                        timerBuzz = i.optBoolean("timerBuzz", di.timerBuzz),
                         seeThrough = i.optBoolean("seeThrough", di.seeThrough),
                         pullArea = i.optString("pullArea", di.pullArea),
                         pullEdges = i.optBoolean("pullEdges", di.pullEdges),

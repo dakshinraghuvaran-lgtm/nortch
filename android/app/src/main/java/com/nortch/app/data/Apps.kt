@@ -167,7 +167,7 @@ object Apps {
     private fun cacheKey(app: AppInfo, sizePx: Int, shape: String) = "${app.key}|$sizePx|$shape|$packName|${themeTint()}"
 
     /** The accent colour when icons are "themed" (one colour), else 0. */
-    private fun themeTint(): Int = Prefs.now.let { if (it.iconTheme == "themed" && Build.VERSION.SDK_INT >= 33) Accents.argb(it.accent) else 0 }
+    private fun themeTint(): Int = Prefs.now.let { if (it.iconTheme == "themed" && Build.VERSION.SDK_INT >= 33) Clubs.of(it)?.accent ?: Accents.argb(it.accent) else 0 }
 
     /** The icon if it's already been drawn (no waiting). */
     fun cached(app: AppInfo, sizePx: Int, shape: String): ImageBitmap? = icons.get(cacheKey(app, sizePx, shape))

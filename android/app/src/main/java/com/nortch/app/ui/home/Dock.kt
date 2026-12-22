@@ -106,7 +106,7 @@ fun Dock(state: HomeState, modifier: Modifier = Modifier) {
     val gap = d.gap.dp
     val pages = maxOf(1, ceil(apps.size / d.perPage.toFloat()).toInt())
     val magnify = d.magnify && pages == 1 && !state.dragging
-    val tint = if (d.albumTint && now?.playing == true) Color(now!!.color) else null
+    val tint = if (d.albumTint && now?.playing == true) Color(now!!.color) else com.nortch.app.data.Clubs.of(settings)?.let { Color(it.accent) }
 
     // Finger position along the dock (for magnification), root px; NaN = not touching.
     var fingerX by remember { mutableFloatStateOf(Float.NaN) }

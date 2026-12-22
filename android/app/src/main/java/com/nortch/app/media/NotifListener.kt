@@ -103,6 +103,28 @@ object Notifs {
         if (k >= 0) queue[k] = queue[k].copy(icon = icon)
     }
 
+    /** Read, or cleared, somewhere else: its bubble (and its turn in the queue) goes too. */
+    fun gone(key: String) {
+        queue.removeAll { it.key == key }
+        if (waiting.value?.key == key) seen()
+    }
+
+    private val hangUp = Runnable { call.value = null }
+
+    /** A call as its app shows it now. The picture found earlier stays while it's refreshed. */
+    fun call(c: CallInfo) {
+        handler.removeCallbacks(hangUp)
+        val was = call.value
+        call.value = if (c.icon == null && was != null && was.name == c.name) c.copy(icon = was.icon) else c
+    }
+
+    /** It's over — unless the app is only swapping its notification, and is back in a moment. */
+    fun callEnded(key: String) {
+        if (call.value?.key != key) return
+        handler.removeCallbacks(hangUp)
+        handler.postDelayed(hangUp, 600)
+    }
+
     fun unseen(a: Alert) {
         waiting.value = a
         waitingCount.value = waitingCount.value + 1
@@ -192,7 +214,9 @@ class NotifListener : NotificationListenerService() {
         try {
             activeNotifications?.forEach { sb ->
                 val nn = sb.notification ?: return@forEach
-                said[sb.key] = title(nn) + "\u0001" + bodyOf(nn)
+                words.known(sb.key, sb.packageName, title(nn), bodyOf(nn), lastMessage(nn).first)
+                // A call already going on when Nortch starts.
+                if (sb.packageName != packageName && Notifs.call.value == null && isCall(sb, nn)) Notifs.call(callOf(sb, nn))
             }
         } catch (_: Exception) {
         }
@@ -206,20 +230,24 @@ class NotifListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
+        goneSoon.remove(sbn.key)?.let { main.removeCallbacks(it) }
         recountSoon()
         val n = sbn.notification ?: return
         if (sbn.packageName == packageName) return
         val extras = n.extras
         // Calls → answer / decline in the island, then the call timer.
-        if (isCall(n)) {
+        if (isCall(sbn, n)) {
             val c = callOf(sbn, n)
-            Notifs.call.value = c
-            bg.execute {
+            Notifs.call(c)
+            if (Notifs.timer.value?.key == sbn.key) Notifs.timer.value = null
+            if (Notifs.call.value?.icon == null) bg.execute {
                 val icon = iconOf(n) ?: return@execute
                 main.post { if (Notifs.call.value?.key == c.key && Notifs.call.value?.icon == null) Notifs.call.value = Notifs.call.value?.copy(icon = icon) }
             }
             return
         }
+        // It was a call, and now isn't ("Missed call").
+        Notifs.callEnded(sbn.key)
         // Timers and stopwatches (Clock apps, cooking/workout timers…).
         val tm = timerOf(sbn, n)
         if (tm != null) {
@@ -235,10 +263,9 @@ class NotifListener : NotificationListenerService() {
             return
         }
         val prev = Notifs.progress.value
-        if (prev != null && prev.key == sbn.key) {
-            // Same notification, no bar any more: it finished.
-            Notifs.progress.value = prev.copy(done = true, progress = prev.max)
-        }
+        val finished = prev != null && prev.key == sbn.key
+        // Same notification, no bar any more: it finished.
+        if (finished && prev?.done == false) Notifs.progress.value = prev.copy(done = true, progress = prev.max)
         // New, real messages → a short alert in the island, and the history.
         val quiet = sbn.isOngoing || n.flags and Notification.FLAG_GROUP_SUMMARY != 0 ||
             n.category == Notification.CATEGORY_TRANSPORT || n.category == Notification.CATEGORY_SERVICE ||
@@ -247,17 +274,15 @@ class NotifListener : NotificationListenerService() {
         val t = title(n)
         val text = bodyOf(n)
         if (t.isBlank() && text.isBlank()) return
-        // New when its words are new: a chat's next message updates the same notification,
-        // and a message that arrives late (or a phone clock that's off) still counts. The same
-        // words posted again (an app refreshing its notification) don't.
-        val sig = t + "\u0001" + text
-        val fresh = said.put(sbn.key, sig) != sig
-        if (said.size > 300) said.keys.firstOrNull()?.let { said.remove(it) }
+        // A new message, or only an app refreshing the old one (see [NewWords])?
+        val (sent, mine) = lastMessage(n)
+        val fresh = words.isNew(sbn.key, sbn.packageName, t, text, sent, mine)
         // History: every app's notifications (quiet ones too), the last 100.
         val replyBtn = replyOf(n)
         val kept = if (Prefs.now.island.history) NotifHistory.add(sbn.key, sbn.packageName, t, text, n.contentIntent, replyBtn) else null
         var a: Alert? = null
-        if (fresh) {
+        // (A finished download already says "Done" in the island.)
+        if (fresh && !finished) {
             val ranking = Ranking()
             val always = Prefs.now.island.alertsAlways
             val important = try {
@@ -303,14 +328,34 @@ class NotifListener : NotificationListenerService() {
         }
     }
 
-    /** The words each notification last showed (key → title + text), to tell new messages apart. */
-    private val said = LinkedHashMap<String, String>()
+    private val words = NewWords { android.os.SystemClock.elapsedRealtime() }
+
+    /** When the last message in a chat's notification was sent (0 if the app doesn't say), and whether it's your own. */
+    private fun lastMessage(n: Notification): Pair<Long, Boolean> = try {
+        @Suppress("DEPRECATION")
+        val all = n.extras.getParcelableArray(Notification.EXTRA_MESSAGES)?.mapNotNull { it as? android.os.Bundle }.orEmpty()
+        fun from(b: android.os.Bundle) = b.getCharSequence("sender")?.toString()?.takeIf { it.isNotBlank() }
+        val last = all.lastOrNull()
+        // Your own have no sender — believed only when the others do have one.
+        (last?.getLong("time") ?: 0L) to (last != null && from(last) == null && all.any { from(it) != null })
+    } catch (_: Throwable) {
+        0L to false
+    }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn ?: return
-        said.remove(sbn.key)
+        words.removed(sbn.key)
+        val key = sbn.key
+        goneSoon.remove(key)?.let { main.removeCallbacks(it) }
+        // Taken away for good (read, or cleared), not just swapped for a newer one?
+        val r = Runnable {
+            goneSoon.remove(key)
+            Notifs.gone(key)
+        }
+        goneSoon[key] = r
+        main.postDelayed(r, 1500)
         recountSoon()
-        if (Notifs.call.value?.key == sbn.key) Notifs.call.value = null
+        Notifs.callEnded(key)
         if (Notifs.timer.value?.key == sbn.key) Notifs.timer.value = null
         lastLook.remove(sbn.key)
         textSeen.remove(sbn.key)
@@ -473,11 +518,43 @@ class NotifListener : NotificationListenerService() {
         return ""
     }
 
-    private fun isCall(n: Notification): Boolean {
-        if (n.category == Notification.CATEGORY_CALL) return true
-        if (Build.VERSION.SDK_INT >= 31 && n.extras.containsKey(Notification.EXTRA_CALL_TYPE)) return true
-        return n.extras.getString(Notification.EXTRA_TEMPLATE)?.contains("CallStyle") == true
+    /** Notifications just taken away, to see whether they come straight back. */
+    private val goneSoon = HashMap<String, Runnable>()
+
+    private val audio by lazy { getSystemService(AUDIO_SERVICE) as android.media.AudioManager }
+
+    /** The phone's sound is in call mode (a phone call, or an app's). */
+    private fun inCall() = try {
+        audio.mode == android.media.AudioManager.MODE_IN_CALL || audio.mode == android.media.AudioManager.MODE_IN_COMMUNICATION
+    } catch (_: Exception) {
+        false
     }
+
+    private val phoneApp: String by lazy {
+        try {
+            (getSystemService(TELECOM_SERVICE) as android.telecom.TelecomManager).defaultDialerPackage.orEmpty()
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    /** A clock counting up from when something started (a call, a stopwatch). */
+    private fun counting(n: Notification) = n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false) &&
+        !n.extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false)
+
+    private fun isCall(sbn: StatusBarNotification, n: Notification): Boolean = looksLikeCall(
+        CallSigns(
+            sbn.packageName,
+            tagged = n.category == Notification.CATEGORY_CALL ||
+                (Build.VERSION.SDK_INT >= 31 && n.extras.containsKey(Notification.EXTRA_CALL_TYPE)) ||
+                n.extras.getString(Notification.EXTRA_TEMPLATE)?.contains("CallStyle") == true,
+            ongoing = sbn.isOngoing,
+            counting = counting(n),
+            buttons = n.actions?.map { it.title?.toString()?.lowercase().orEmpty() } ?: emptyList(),
+            inCall = inCall(),
+            phoneApp = phoneApp,
+        )
+    )
 
     private val answerWords = listOf("answer", "accept", "pick up", "उठाएं", "ஏற்க", "பதில்")
     private val declineWords = listOf("decline", "reject", "hang up", "end", "dismiss", "अस्वीकार", "நிராகரி", "துண்டி")
@@ -492,10 +569,11 @@ class NotifListener : NotificationListenerService() {
         val incoming = when (type) {
             1, 3 -> true
             2 -> false
-            else -> answer != null || (!sbn.isOngoing && n.fullScreenIntent != null)
+            // (Its clock is running: answered, whatever else it offers.)
+            else -> !counting(n) && (answer != null || (n.fullScreenIntent != null && !inCall()))
         }
         if (incoming && answer == null && actions.size >= 2) answer = actions.last().actionIntent
-        if (decline == null && actions.isNotEmpty()) decline = actions.first().actionIntent
+        if (incoming && decline == null && actions.isNotEmpty()) decline = actions.first().actionIntent
         val name = when {
             Build.VERSION.SDK_INT >= 33 -> n.extras.getParcelable(Notification.EXTRA_CALL_PERSON, android.app.Person::class.java)?.name?.toString()
             Build.VERSION.SDK_INT >= 31 -> @Suppress("DEPRECATION") n.extras.getParcelable<android.app.Person>(Notification.EXTRA_CALL_PERSON)?.name?.toString()
@@ -503,7 +581,7 @@ class NotifListener : NotificationListenerService() {
         }
         return CallInfo(
             sbn.key, sbn.packageName, (name ?: title(n)).ifBlank { "Call" }, incoming,
-            if (n.`when` > 0) n.`when` else System.currentTimeMillis(), null,
+            callStart(n.`when`, counting(n), Notifs.call.value, sbn.key, sbn.packageName, System.currentTimeMillis()), null,
             if (incoming) answer else null, decline, n.contentIntent ?: n.fullScreenIntent,
         )
     }
