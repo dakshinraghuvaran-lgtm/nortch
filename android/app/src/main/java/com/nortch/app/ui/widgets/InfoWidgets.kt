@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nortch.app.data.Apps
 import com.nortch.app.data.Prefs
+import com.nortch.app.island.Notes
 import com.nortch.app.data.Weather
 import com.nortch.app.data.WeatherNow
 import com.nortch.app.data.WidgetItem
@@ -398,11 +399,29 @@ fun VolumeWidget(w: WidgetItem) {
 @OptIn(FlowPreview::class)
 @Composable
 fun NotesWidget(w: WidgetItem) {
-    val key = "note:${w.id}"
-    var text by remember { mutableStateOf(Prefs.str(key)) }
-    LaunchedEffect(Unit) {
-        androidx.compose.runtime.snapshotFlow { text }.drop(1).debounce(400).collect { Prefs.putStr(key, it) }
+    // One of your notes: the same ones as in the island's Notes tab.
+    val id = Notes.widgetId(w.id)
+    val notes by Notes.items.collectAsState()
+    val stored = remember(notes, id) { notes.firstOrNull { it.id == id }?.text.orEmpty() }
+    var text by remember { mutableStateOf(stored) }
+    // What was last read or saved here, to tell a change made elsewhere from our own.
+    var known by remember { mutableStateOf(stored) }
+    fun keep() {
+        if (text == known) return
+        known = text
+        Notes.put(id, text)
     }
+    LaunchedEffect(stored) {
+        if (stored != known) {
+            known = stored
+            text = stored
+        }
+    }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { text }.drop(1).debounce(400).collect { keep() }
+    }
+    // Leaving right after typing: the last letters are saved too.
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { keep() } }
     Column(Modifier.fillMaxSize().background(Color(0x22FFD60A)).padding(14.dp)) {
         Text("Notes", color = Ui.Yellow, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))

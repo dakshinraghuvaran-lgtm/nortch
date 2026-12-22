@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material3.Icon
@@ -114,6 +115,7 @@ internal fun SearchTab() {
     val all by Apps.list.collectAsState()
     val history by NotifHistory.items.collectAsState()
     val clips by Clips.items.collectAsState()
+    val mine by Notes.items.collectAsState()
     var q by remember { mutableStateOf(searchPreview) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -141,10 +143,10 @@ internal fun SearchTab() {
     // a moment after the typing pauses, with the app names simplified only once.
     val index = remember(all, s.hidden) { appIndex(all, s.hidden) }
     val inspect = androidx.compose.ui.platform.LocalInspectionMode.current
-    var found by remember { mutableStateOf(if (inspect) findAll(q, index, history, clips) else Found.NONE) }
-    LaunchedEffect(q, index, history, clips) {
+    var found by remember { mutableStateOf(if (inspect) findAll(q, index, history, clips, mine) else Found.NONE) }
+    LaunchedEffect(q, index, history, clips, mine) {
         if (q.isNotBlank() && found.q.isNotBlank()) delay(70)
-        found = withContext(Dispatchers.Default) { findAll(q, index, history, clips) }
+        found = withContext(Dispatchers.Default) { findAll(q, index, history, clips, mine) }
     }
     val nq = found.nq
     val apps = found.apps
@@ -209,7 +211,7 @@ internal fun SearchTab() {
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (q.isBlank()) item {
                 Text(
-                    "Type to find apps, do sums (12×8), convert (10 km in miles, 50 usd in inr), open a setting, or find a notification or something you copied.",
+                    "Type to find apps, do sums (12×8), convert (10 km in miles, 50 usd in inr), open a setting, or find a note, a notification or something you copied.",
                     color = Dim, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                 )
             }
@@ -234,6 +236,10 @@ internal fun SearchTab() {
             items(sets.size) { k ->
                 val (name, action, _) = sets[k]
                 ResultRow(Icons.Rounded.Settings, name, "Settings") { done(); Open.setting(ctx, action) }
+            }
+            items(found.mine.size, key = { "m" + found.mine[it].id }) { k ->
+                val n = found.mine[k]
+                ResultRow(Icons.Rounded.EditNote, n.short.replace('\n', ' '), if (n.task) "To-do" else "Note") { IslandEvents.openNote(n.id) }
             }
             items(notes.size, key = { "n" + notes[it].id }) { k ->
                 val e = notes[k]
@@ -260,13 +266,14 @@ private class Found(
     val sets: List<Triple<String, String, String>>,
     val notes: List<NotifEntry>,
     val clips: List<Clip>,
+    val mine: List<Note>,
 ) {
     companion object {
-        val NONE = Found("", "", emptyList(), null, null, emptyList(), emptyList(), emptyList())
+        val NONE = Found("", "", emptyList(), null, null, emptyList(), emptyList(), emptyList(), emptyList())
     }
 }
 
-private fun findAll(q: String, index: com.nortch.app.ui.search.AppIndex, history: List<NotifEntry>, clips: List<Clip>): Found {
+private fun findAll(q: String, index: com.nortch.app.ui.search.AppIndex, history: List<NotifEntry>, clips: List<Clip>, mine: List<Note>): Found {
     val nq = norm(q).trim()
     if (q.isBlank()) return Found.NONE
     return Found(
@@ -277,6 +284,7 @@ private fun findAll(q: String, index: com.nortch.app.ui.search.AppIndex, history
         matchSettings(nq, 3),
         if (nq.length < 2) emptyList() else history.asSequence().filter { it.find.contains(nq) }.take(5).toList(),
         if (nq.length < 2) emptyList() else clips.filter { norm(it.text).contains(nq) }.take(3),
+        if (nq.length < 2) emptyList() else mine.asSequence().filter { norm(it.text).contains(nq) }.take(4).toList(),
     )
 }
 
@@ -648,7 +656,7 @@ private fun ReplyBox(e: NotifEntry, onDone: () -> Unit) {
 }
 
 @Composable
-private fun RoundButton(icon: ImageVector, fill: Color, onClick: () -> Unit) {
+internal fun RoundButton(icon: ImageVector, fill: Color, onClick: () -> Unit) {
     val bg by androidx.compose.animation.animateColorAsState(fill, tween(180), label = "round")
     Box(Modifier.size(40.dp).clip(CircleShape).liquidGlass(20.dp).background(bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = Color.White, modifier = Modifier.size(19.dp))
@@ -726,7 +734,7 @@ private fun ScrollBar(state: androidx.compose.foundation.lazy.LazyListState, cou
 }
 
 @Composable
-private fun Empty(text: String) {
+internal fun Empty(text: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(text, color = Dim, fontSize = 13.sp, textAlign = TextAlign.Center, lineHeight = 18.sp)
     }

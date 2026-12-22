@@ -310,8 +310,9 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                     ToggleRow("Volume, brightness & ringer", i.hud) { v -> island { it.copy(hud = v) } }
                     ToggleRow("Replace Android's volume popup", i.replaceVolume, "Volume buttons show the island instead") { v -> island { it.copy(replaceVolume = v) } }
                     ToggleRow("Calls", i.calls, "Answer or decline in the island, then the call timer") { v -> island { it.copy(calls = v) } }
-                    ToggleRow("Timers & stopwatch", i.timers, "From your Clock app, ticking in the island") { v -> island { it.copy(timers = v) } }
-                    ToggleRow("Charging", i.charging) { v -> island { it.copy(charging = v) } }
+                    ToggleRow("Timers & stopwatch", i.timers, "The island's own timer (Controls) and your Clock app's, ticking in the island") { v -> island { it.copy(timers = v) } }
+                    ToggleRow("Earbuds & headphones", i.devices, "Their name when they connect or disconnect") { v -> island { it.copy(devices = v) } }
+                    ToggleRow("Charging & low battery", i.charging) { v -> island { it.copy(charging = v) } }
                     ToggleRow("Screenshot preview", i.screenshots) { v -> island { it.copy(screenshots = v) } }
                     ToggleRow("Messages & notifications", i.notifications) { v -> island { it.copy(notifications = v) } }
                     val kept by com.nortch.app.media.NotifHistory.items.collectAsState()

@@ -31,7 +31,19 @@ class NortchApp : Application() {
         Recents.init(this)
         Notifs.app = this
         NotifHistory.init(this)
+        com.nortch.app.island.Notes.init(this)
+        com.nortch.app.island.IslandTimer.init(this)
         // "Enable Nortch" is on: put the island back on screen.
         IslandOverlayService.startIfEnabled(this)
+    }
+
+    /** Android asks for memory back: give it, so it doesn't close Nortch (or your apps) instead. */
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // (UI_HIDDEN only means a Nortch screen closed; the home screen's icons are wanted right after.)
+        if (level == TRIM_MEMORY_UI_HIDDEN || level < TRIM_MEMORY_RUNNING_LOW) return
+        Apps.trim(all = level != TRIM_MEMORY_RUNNING_LOW)
+        MusicLibrary.trim()
     }
 }

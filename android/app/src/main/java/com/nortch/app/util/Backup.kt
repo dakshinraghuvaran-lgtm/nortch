@@ -19,6 +19,7 @@ object Backup {
             .put("savedAt", System.currentTimeMillis())
             .put("settings", Prefs.now.toJson())
             .put("extras", JSONObject(Prefs.extras() as Map<*, *>))
+            .put("notes", com.nortch.app.island.notesToJson(com.nortch.app.island.Notes.items.value))
         context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(o.toString(2).toByteArray()) }
         true
     } catch (_: Exception) {
@@ -31,7 +32,17 @@ object Backup {
             val o = JSONObject(text)
             if (o.optString("app") != "nortch-android") return false
             Prefs.replaceAll(o.getJSONObject("settings").toString())
-            o.optJSONObject("extras")?.let { e -> e.keys().forEach { k -> Prefs.putStr(k, e.optString(k)) } }
+            val notes = ArrayList(com.nortch.app.island.parseNotes(o.optJSONArray("notes")?.toString()))
+            o.optJSONObject("extras")?.let { e ->
+                e.keys().forEach { k ->
+                    // Backups from before 2.8 have the widgets' notes in here.
+                    if (k.startsWith("note:")) {
+                        val t = e.optString(k)
+                        if (t.isNotBlank()) notes += com.nortch.app.island.Note(com.nortch.app.island.Notes.widgetId(k.removePrefix("note:")), t, System.currentTimeMillis())
+                    } else Prefs.putStr(k, e.optString(k))
+                }
+            }
+            com.nortch.app.island.Notes.merge(notes)
             Apps.clearAllIcons()
             true
         } catch (_: Exception) {

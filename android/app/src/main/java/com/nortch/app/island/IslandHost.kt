@@ -42,6 +42,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.nortch.app.CrashLog
 import com.nortch.app.data.Prefs
+import com.nortch.app.media.Notifs
 import com.nortch.app.ui.theme.NortchTheme
 import com.nortch.app.ui.widgets.decodeScaled
 import com.nortch.app.util.Perms
@@ -112,6 +113,7 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
             CrashLog.line("island window: $e")
         }
         listen()
+        setAwake(interactive())
         watchdog()
         prewarm()
         // Say hello, so you can see where the island is.
@@ -134,6 +136,8 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
             status.value = "stopped"
         }
         main.removeCallbacks(check)
+        main.removeCallbacks(sleep)
+        com.nortch.app.util.Awake.set(true)
         registry.currentState = Lifecycle.State.DESTROYED
         scope.cancel()
         unlisten()
@@ -153,6 +157,50 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         island = null
         lyrics = null
     }
+
+    /* ---------------- screen on / off ---------------- */
+
+    private var awake = true
+
+    private fun interactive() = try {
+        (ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+    } catch (_: Exception) {
+        true
+    }
+
+    /** Puts the island's whole drawing to sleep (a moment after the screen goes off, so it closes first). */
+    private val sleep = Runnable {
+        if (started && !awake) registry.currentState = Lifecycle.State.CREATED
+    }
+
+    private fun setAwake(on: Boolean) {
+        if (awake == on) return
+        awake = on
+        main.removeCallbacks(sleep)
+        if (on) {
+            Notifs.forgetStale()
+            IslandEvents.forgetStale()
+            registry.currentState = Lifecycle.State.RESUMED
+        } else {
+            IslandEvents.close()
+            main.postDelayed(sleep, 500)
+        }
+        com.nortch.app.util.Awake.set(on)
+        com.nortch.app.media.Beat.sleep(ctx, !on)
+    }
+
+    /** The island can be seen right now (screen on, unlocked, not hidden by a full-screen app). */
+    val showing: Boolean
+        get() {
+            val i = Prefs.now.island
+            if (!started || !awake || island == null || !i.enabled) return false
+            if ((landscape && i.hideLandscape) || (fullscreen && i.hideFullscreen)) return false
+            return try {
+                !(ctx.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
+            } catch (_: Exception) {
+                true
+            }
+        }
 
     fun onConfigurationChanged(c: Configuration) {
         landscape = c.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -406,7 +454,7 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
             val px = (46 * ctx.resources.displayMetrics.density).toInt()
             val keys = (s.island.apps.ifEmpty { s.dock.apps }).mapNotNull { com.nortch.app.data.Apps.get(it) } +
                 Recents.pkgs.value.mapNotNull { p -> com.nortch.app.data.Apps.list.value.firstOrNull { it.pkg == p } }
-            keys.distinct().take(16).forEach { com.nortch.app.data.Apps.icon(it, px, s.iconShape) }
+            keys.distinct().take(if (com.nortch.app.util.Device.low) 8 else 16).forEach { com.nortch.app.data.Apps.icon(it, px, s.iconShape) }
         }
     }
 
@@ -414,6 +462,8 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
     private val check = object : Runnable {
         override fun run() {
             if (!started) return
+            // (In case a phone skips the screen on/off message.)
+            setAwake(interactive())
             val v = island
             if (v == null || !v.isAttachedToWindow) {
                 try {
@@ -579,12 +629,67 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
                 }
                 // Unlocked (face, finger or PIN): the little face-to-tick glyph.
                 Intent.ACTION_USER_PRESENT -> if (Prefs.now.island.unlockAnim && !IslandEvents.expanded.value) IslandEvents.show(Moment.Unlock())
-                Intent.ACTION_POWER_CONNECTED -> if (Prefs.now.island.charging) {
-                    val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-                    IslandEvents.show(Moment.Charging(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)))
+                Intent.ACTION_SCREEN_ON -> setAwake(true)
+                Intent.ACTION_SCREEN_OFF -> setAwake(false)
+                Intent.ACTION_POWER_CONNECTED -> if (Prefs.now.island.charging) IslandEvents.show(Moment.Charging(batteryLevel()))
+                Intent.ACTION_BATTERY_LOW -> if (Prefs.now.island.charging) IslandEvents.show(Moment.Charging(batteryLevel(), low = true))
+            }
+        }
+    }
+
+    private fun batteryLevel() = (ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+
+    /* ---------------- earbuds & headphones ---------------- */
+
+    /** Android lists what's already connected first: only what comes after that is news. */
+    private var devicesKnown = false
+    private var deviceJob: kotlinx.coroutines.Job? = null
+
+    private val devices = object : android.media.AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) {
+            if (!devicesKnown) {
+                devicesKnown = true
+                return
+            }
+            added.firstOrNull { it.isSink && listenedTo(it.type) }?.let { device(it, true) }
+        }
+
+        override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) {
+            removed.firstOrNull { it.isSink && listenedTo(it.type) }?.let { device(it, false) }
+        }
+    }
+
+    private fun device(d: android.media.AudioDeviceInfo, on: Boolean) {
+        if (!Prefs.now.island.devices || IslandEvents.expanded.value) return
+        // A plain cable has no name of its own: Android gives the phone's.
+        val name = d.productName?.toString()?.trim().orEmpty().takeIf { it.isNotEmpty() && it != Build.MODEL } ?: "Headphones"
+        deviceJob?.cancel()
+        IslandEvents.show(Moment.Device(name, on))
+        val wireless = d.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+        if (!on || !wireless || Build.VERSION.SDK_INT > 30) return
+        // Earbuds tell their battery a second or two after they connect.
+        deviceJob = scope.launch {
+            repeat(3) {
+                delay(1000)
+                if ((IslandEvents.moment.value as? Moment.Device)?.name != name) return@launch
+                val b = withContext(Dispatchers.IO) { earbudBattery(name) }
+                if (b >= 0) {
+                    IslandEvents.show(Moment.Device(name, true, b))
+                    return@launch
                 }
             }
         }
+    }
+
+    /** The battery of the connected Bluetooth device called [name] (Android 8–11), or -1. */
+    @SuppressLint("MissingPermission", "PrivateApi", "DiscouragedPrivateApi")
+    private fun earbudBattery(name: String): Int = try {
+        val bt = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter
+        val d = bt?.bondedDevices?.firstOrNull { it.name == name }
+        val b = d?.let { android.bluetooth.BluetoothDevice::class.java.getMethod("getBatteryLevel").invoke(it) as? Int }
+        b?.takeIf { it in 0..100 } ?: -1
+    } catch (_: Throwable) {
+        -1
     }
 
     private val maxBrightness: Int by lazy {
@@ -657,6 +762,9 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_BATTERY_LOW)
         }
         try {
             if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, f, Context.RECEIVER_EXPORTED) else ctx.registerReceiver(receiver, f)
@@ -666,10 +774,19 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
         } catch (e: Exception) {
             CrashLog.line("island listen: $e")
         }
+        devicesKnown = false
+        try {
+            am.registerAudioDeviceCallback(devices, main)
+        } catch (_: Exception) {
+        }
         lastVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
     }
 
     private fun unlisten() {
+        try {
+            am.unregisterAudioDeviceCallback(devices)
+        } catch (_: Exception) {
+        }
         try {
             ctx.unregisterReceiver(receiver)
         } catch (_: Exception) {
@@ -729,6 +846,14 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
     }
 
     companion object {
+        /** Things you listen through: headphones, earbuds, speakers (not the phone's own, or the call half of a headset). */
+        internal fun listenedTo(type: Int) = when (type) {
+            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
+            android.media.AudioDeviceInfo.TYPE_BLE_HEADSET, android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER -> true
+            else -> false
+        }
+
         /** The island that's showing now (whichever service hosts it). */
         @Volatile
         var current: IslandHost? = null

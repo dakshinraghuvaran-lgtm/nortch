@@ -40,7 +40,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Timer
@@ -112,13 +114,14 @@ import com.nortch.app.media.Progress
 import com.nortch.app.ui.common.Art
 import com.nortch.app.ui.widgets.KaraokeText
 import androidx.compose.ui.graphics.drawscope.scale
+import com.nortch.app.util.Awake
 import com.nortch.app.util.Haptics
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private enum class View { NONE, IDLE, MEDIA, DOWNLOAD, OPEN, ALERT, DONE, CHARGING, SHOT, HUD, SAVED, COPIED, HELLO, CALL_IN, CALL, TIMER, UNLOCK }
+private enum class View { NONE, IDLE, MEDIA, DOWNLOAD, OPEN, ALERT, DONE, CHARGING, SHOT, HUD, SAVED, COPIED, HELLO, CALL_IN, CALL, TIMER, UNLOCK, DEVICE, RING }
 
 /** Where the camera is (px, window coordinates), so the island can sit around it. */
 data class Camera(val centerX: Int, val centerY: Int, val width: Int, val height: Int, val screenWidth: Int)
@@ -200,6 +203,7 @@ fun rememberLyricLine(track: LyricTrack?): State<LineState?> = produceState(trac
         }
         if (!track.np.playing) break
         delay(track.untilNext(st))
+        Awake.hold()
     }
 }
 
@@ -214,6 +218,7 @@ fun rememberSongPosition(np: NowPlaying?): State<Long> = produceState(np?.positi
     value = np.position()
     while (np.playing) {
         delay(250)
+        Awake.hold()
         value = np.position()
     }
 }
@@ -238,7 +243,11 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val alert by Notifs.alert.collectAsState()
     val progress by Notifs.progress.collectAsState()
     val call by Notifs.call.collectAsState()
-    val timer by Notifs.timer.collectAsState()
+    // The island's own timer first, else the Clock app's.
+    val clockTimer by Notifs.timer.collectAsState()
+    val ownTimer by IslandTimer.now.collectAsState()
+    val timer = ownTimer ?: clockTimer
+    val ringing by IslandTimer.ringing.collectAsState()
     val waitingNow by Notifs.waiting.collectAsState()
     val density = LocalDensity.current
     val screenW = LocalConfiguration.current.screenWidthDp.dp
@@ -250,7 +259,8 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         delay(
             when (m) {
                 is Moment.Hud -> 1500
-                is Moment.Charging -> 3000
+                is Moment.Charging -> if (m.low) 5000 else 3000
+                is Moment.Device -> 3200
                 is Moment.Shot -> 6500
                 is Moment.Saved, is Moment.Copied -> 1800
                 is Moment.Hello -> 2600
@@ -290,6 +300,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val view = when {
         !i.enabled || hidden -> View.NONE
         call?.incoming == true && i.calls -> View.CALL_IN
+        ringing -> View.RING
         open -> View.OPEN
         moment is Moment.Hello -> View.HELLO
         moment is Moment.Unlock -> View.UNLOCK
@@ -298,6 +309,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         moment is Moment.Saved -> View.SAVED
         moment is Moment.Copied -> View.COPIED
         moment is Moment.Charging -> View.CHARGING
+        moment is Moment.Device -> View.DEVICE
         progress?.done == true && i.downloads -> View.DONE
         alert != null && i.notifications -> View.ALERT
         call != null && i.calls -> View.CALL
@@ -361,7 +373,9 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         }
         View.DOWNLOAD -> (w0 + 76.dp) to h0
         View.HUD -> (w0 + 140.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
-        View.CHARGING, View.SAVED, View.COPIED, View.HELLO -> (w0 + 150.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
+        // ("Low battery" is a longer word than "Charging".)
+        View.CHARGING -> (w0 + if ((moment as? Moment.Charging)?.low == true) 196.dp else 150.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
+        View.SAVED, View.COPIED, View.HELLO -> (w0 + 150.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
         // A long call needn't stay big: after 20 s it slims to the phone and the time.
         View.CALL -> (if (callMini) w0 + (if (callLong) 78.dp else 64.dp) else w0 + 96.dp).coerceAtMost(screenW - 24.dp) to h0
         View.TIMER -> (w0 + 96.dp).coerceAtMost(screenW - 24.dp) to h0
@@ -369,12 +383,15 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         View.UNLOCK -> (w0 + 40.dp).coerceAtMost(screenW - 24.dp) to (top + 48.dp)
         View.CALL_IN -> panelW to (top + 84.dp)
         View.DONE -> (w0 + 170.dp).coerceAtMost(screenW - 24.dp) to (top + 40.dp)
+        View.DEVICE -> (w0 + 160.dp).coerceAtMost(screenW - 24.dp) to (top + 44.dp)
+        View.RING -> (w0 + 180.dp).coerceAtMost(screenW - 24.dp) to (top + 50.dp)
         View.ALERT -> panelW to (top + 62.dp)
         View.SHOT -> 290.dp.coerceAtMost(screenW - 24.dp) to (top + 150.dp)
         // (+ the section's name on top and the tab bar along the bottom)
         View.OPEN -> panelW to (top - 12.dp + 50.dp) + when (t) {
             "alerts" -> 372.dp
-            "controls" -> 350.dp
+            "controls" -> 393.dp
+            "notes" -> 350.dp
             "clips", "search" -> 330.dp
             "apps" -> 336.dp
             "shelf" -> 214.dp
@@ -678,7 +695,9 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                         View.MEDIA -> np?.let { MediaCompact(it, lyric, track, if (lyricOn) mediaRow else h0, if (notch) 7.dp else 13.dp) }
                         View.OPEN -> IslandPanel(np, tabNow, top, track, lyric)
                         View.HUD -> (moment as? Moment.Hud)?.let { HudView(it) }
-                        View.CHARGING -> (moment as? Moment.Charging)?.let { ChargingView(it.level) }
+                        View.CHARGING -> (moment as? Moment.Charging)?.let { ChargingView(it.level, it.low) }
+                        View.DEVICE -> (moment as? Moment.Device)?.let { Box(Modifier.padding(top = (top - 6.dp).coerceAtLeast(0.dp))) { DeviceView(it) } }
+                        View.RING -> Box(Modifier.padding(top = (top - 6.dp).coerceAtLeast(0.dp))) { RingView() }
                         View.SHOT -> (moment as? Moment.Shot)?.let { Box(Modifier.padding(top = top - 8.dp)) { ShotView(it) } }
                         View.SAVED -> (moment as? Moment.Saved)?.let { SmallMoment(Icons.Rounded.Inventory2, if (it.count > 0) "Saved" else "Not saved", if (it.count > 0) "Shelf" else "") }
                         View.COPIED -> (moment as? Moment.Copied)?.let { m -> CopiedView(m) }
@@ -727,7 +746,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                     .then(if (i.outline) Modifier.border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(bubD / 2)) else Modifier)
                     .combinedClickable(onClick = {
                         Haptics.tick(view0)
-                        Notifs.send(tm.open)
+                        openTimer(tm)
                     }),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1006,6 +1025,7 @@ private fun Modifier.islandGestures(
                     View.MEDIA, View.TIMER, View.CALL, View.DOWNLOAD -> {}
                     View.ALERT -> Notifs.alert.value = null
                     View.DONE -> Notifs.progress.value = null
+                    View.RING -> IslandTimer.hush(ctx)
                     else -> IslandEvents.moment.value = null
                 }
                 return@awaitEachGesture
@@ -1039,10 +1059,64 @@ private fun Modifier.islandGestures(
                 }
                 View.SAVED -> IslandEvents.open("shelf")
                 View.CALL, View.CALL_IN -> Notifs.call.value?.let { Notifs.send(it.open) }
-                View.TIMER -> Notifs.timer.value?.let { Notifs.send(it.open) }
+                View.TIMER -> (IslandTimer.now.value ?: Notifs.timer.value)?.let { openTimer(it) }
+                View.RING -> {
+                    Haptics.tick(view0)
+                    IslandTimer.hush(ctx)
+                }
                 else -> {}
             }
         }
+    }
+}
+
+/** A timer tapped: its Clock app, or for the island's own, the Controls tab where it's set. */
+private fun openTimer(t: com.nortch.app.media.TimerInfo) {
+    if (t.open != null) Notifs.send(t.open) else if (t.pkg.isEmpty()) IslandEvents.open("controls")
+}
+
+/** Time's up: a swinging bell and a Stop button. */
+@Composable
+private fun RingView() {
+    val ctx = LocalContext.current
+    val swing = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        // A few swings, a rest, again (not a frame-by-frame loop for the whole ring).
+        while (true) {
+            Awake.hold()
+            repeat(3) {
+                swing.animateTo(16f, tween(90))
+                swing.animateTo(-16f, tween(150))
+            }
+            swing.animateTo(0f, tween(110))
+            delay(700)
+        }
+    }
+    Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.NotificationsActive, null, tint = TimerOrange, modifier = Modifier.size(24.dp).graphicsLayer {
+            rotationZ = swing.value
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.1f)
+        })
+        Spacer(Modifier.width(11.dp))
+        Text("Time's up", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+        Box(Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(TimerOrange).clickable { IslandTimer.hush(ctx) }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+            Text("Stop", color = Color.Black, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/** Earbuds, headphones or a speaker came or went. */
+@Composable
+private fun DeviceView(d: Moment.Device) {
+    val green = Color(0xFF30D158)
+    Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Headphones, null, tint = if (d.on) Color.White else Color.White.copy(alpha = 0.5f), modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(d.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (d.on) "Connected" else "Disconnected", color = if (d.on) green else Color.White.copy(alpha = 0.55f), fontSize = 12.sp, maxLines = 1)
+        }
+        if (d.on && d.battery >= 0) Text("${d.battery}%", color = if (d.battery <= 20) Color(0xFFFF453A) else green, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -1087,6 +1161,7 @@ private fun Ticking(text: (Long) -> String, phase: Long, color: Color, size: and
             val t = System.currentTimeMillis()
             value = t
             delay(1000L - (t - phase).mod(1000L) + 3)
+            Awake.hold()
         }
     }
     Text(text(now), color = color, fontSize = size, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -1192,11 +1267,11 @@ private fun TimerCompact(t: com.nortch.app.media.TimerInfo) {
     Split({ Icon(Icons.Rounded.Timer, null, tint = TimerOrange, modifier = Modifier.size(18.dp)) }, { TimerText(t) })
 }
 
-private val TimerOrange = Color(0xFFFF9F0A)
+internal val TimerOrange = Color(0xFFFF9F0A)
 
 /** The timer's time: ticking while it runs, fixed while paused. */
 @Composable
-private fun TimerText(t: com.nortch.app.media.TimerInfo) {
+internal fun TimerText(t: com.nortch.app.media.TimerInfo) {
     val fixed = t.fixed
     if (fixed != null) {
         if (fixed.isNotEmpty()) Text(fixed, color = TimerOrange.copy(alpha = 0.8f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -1209,16 +1284,11 @@ private fun TimerText(t: com.nortch.app.media.TimerInfo) {
 @Composable
 private fun MediaCompact(n: NowPlaying, lyric: State<LineState?>, track: LyricTrack?, rowH: Dp, inset: Dp) {
     val line = lyric.value
-    val timer by Notifs.timer.collectAsState()
-    val s by Prefs.settings.collectAsState()
-    val t = timer?.takeIf { s.island.timers }
     // Cover on the left of the camera, bars on the right; the lyric line below it.
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().height(rowH).padding(horizontal = inset), verticalAlignment = Alignment.CenterVertically) {
             Art(n.art, Modifier.size(rowH * 0.66f), RoundedCornerShape(8.dp))
             Spacer(Modifier.weight(1f))
-            // (A timer running too has its own bubble beside the island.)
-            @Suppress("UNUSED_EXPRESSION") t
             Bars(n.playing, Color(n.color))
         }
         if (line != null && (line.line.isNotEmpty() || line.gap != null)) {
@@ -1256,15 +1326,7 @@ fun Bars(playing: Boolean, color: Color, modifier: Modifier = Modifier) {
     val frame = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     val step = if (com.nortch.app.util.Device.low) 50L else 33L
     LaunchedEffect(playing) {
-        if (playing) {
-            var last = 0L
-            while (true) androidx.compose.runtime.withFrameMillis { t ->
-                if (t - last >= step) {
-                    last = t
-                    frame.longValue = t
-                }
-            }
-        }
+        if (playing) com.nortch.app.util.frames(step) { frame.longValue = it }
     }
     Canvas(modifier.size(width = 22.dp, height = 16.dp)) {
         val t = (frame.longValue % 1800L) / 900f
@@ -1344,13 +1406,13 @@ private fun HudView(h: Moment.Hud) {
 }
 
 @Composable
-private fun ChargingView(level: Int) {
-    val color = if (level < 20) Color(0xFFFF453A) else Color(0xFF30D158)
+private fun ChargingView(level: Int, low: Boolean = false) {
+    val color = if (low || level < 20) Color(0xFFFF453A) else Color(0xFF30D158)
     Split({
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Bolt, null, tint = color, modifier = Modifier.size(20.dp))
+            Icon(if (low) Icons.Rounded.BatteryAlert else Icons.Rounded.Bolt, null, tint = color, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Charging", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(if (low) "Low battery" else "Charging", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }, {
         Row(verticalAlignment = Alignment.CenterVertically) {

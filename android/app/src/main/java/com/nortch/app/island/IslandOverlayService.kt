@@ -165,6 +165,7 @@ class IslandOverlayService : Service() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
+            // (The timer and reminders set themselves again as Nortch starts.)
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> IslandOverlayService.startIfEnabled(context)
         }
     }

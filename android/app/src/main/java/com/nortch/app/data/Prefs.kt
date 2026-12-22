@@ -16,7 +16,9 @@ import kotlinx.coroutines.launch
  */
 object Prefs {
     private lateinit var sp: SharedPreferences
-    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** One at a time, so two quick changes can't be saved in the wrong order. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val state = MutableStateFlow(Settings())
     val settings: StateFlow<Settings> = state
     val now: Settings get() = state.value

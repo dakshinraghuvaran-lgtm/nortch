@@ -8,7 +8,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 sealed class Moment(val at: Long = System.currentTimeMillis()) {
     /** [kind]: "volume" | "brightness" | "ringer"; [level] 0–1; [label] e.g. "Vibrate". */
     class Hud(val kind: String, val level: Float, val label: String = "") : Moment()
-    class Charging(val level: Int) : Moment()
+    /** Plugged in, or ([low]) about to run out. */
+    class Charging(val level: Int, val low: Boolean = false) : Moment()
+    /** Earbuds, headphones or a speaker came ([on]) or went; [battery] 0–100, -1 = unknown. */
+    class Device(val name: String, val on: Boolean, val battery: Int = -1) : Moment()
     class Shot(val uri: Uri, val image: ImageBitmap?) : Moment()
     /** [count] things saved to the shelf (0 = couldn't save). */
     class Saved(val count: Int) : Moment()
@@ -24,7 +27,7 @@ object IslandEvents {
     val moment = MutableStateFlow<Moment?>(null)
     /** The island is open (the big panel: Music, Search, Alerts, Shelf, Clips, Apps). */
     val expanded = MutableStateFlow(false)
-    /** Which part of the open island: "music" | "controls" | "search" | "alerts" | "shelf" | "clips" | "apps". */
+    /** Which part of the open island: "music" | "controls" | "search" | "alerts" | "notes" | "shelf" | "clips" | "apps". */
     val tab = MutableStateFlow("music")
     /** Typing in the island (search, a reply): it takes the keyboard focus only then. */
     val typing = MutableStateFlow(false)
@@ -41,6 +44,17 @@ object IslandEvents {
 
     fun clear(m: Moment) {
         if (moment.value === m) moment.value = null
+    }
+
+    /** Moments nobody could see (the screen was off) don't pop up late. */
+    fun forgetStale() {
+        moment.value?.let { if (System.currentTimeMillis() - it.at > 6000) moment.value = null }
+    }
+
+    /** Opens the Notes tab, on [note] if given. */
+    fun openNote(note: String?) {
+        Notes.open.value = note
+        open("notes")
     }
 
     fun open(tab: String? = null) {

@@ -40,10 +40,20 @@ object Beat {
         if (users == 0) stop()
     }
 
+    private var asleep = false
+
+    /** Screen off: nobody sees the beat, so stop listening to it until it's back on. */
+    @Synchronized
+    fun sleep(context: Context, on: Boolean) {
+        if (asleep == on) return
+        asleep = on
+        if (on) stop() else restart(context)
+    }
+
     /** Re-attaches when the player changes (Nortch's player has its own sound session). */
     @Synchronized
     fun restart(context: Context) {
-        if (users == 0 || !Perms.mic(context)) return
+        if (users == 0 || asleep || !Perms.mic(context)) return
         val want = if (MediaHub.now.value?.local == true) LocalPlayer.audioSession else 0
         if (vis != null && want == sessionId) return
         stop()
@@ -78,18 +88,33 @@ object Beat {
         level.value = 0f
     }
 
-    private fun onFft(fft: ByteArray, samplingRateMilli: Int) {
-        val n = fft.size / 2
-        if (n < 8) return
-        val rate = samplingRateMilli / 1000.0
-        val binHz = rate / 2 / n
-        val out = FloatArray(BANDS)
+    /** Where each band starts and ends in the sound's spectrum: worked out once per format. */
+    private val from = IntArray(BANDS)
+    private val to = IntArray(BANDS)
+    private var mapped = 0L
+
+    private fun mapBands(n: Int, samplingRateMilli: Int) {
+        val key = n.toLong() * 1_000_000_000L + samplingRateMilli
+        if (key == mapped) return
+        mapped = key
+        val binHz = samplingRateMilli / 1000.0 / 2 / n
         // Log-spaced bands from 40 Hz to 14 kHz.
         for (b in 0 until BANDS) {
             val lo = 40.0 * (14000.0 / 40.0).pow(b.toDouble() / BANDS)
             val hi = 40.0 * (14000.0 / 40.0).pow((b + 1).toDouble() / BANDS)
-            val i0 = max(1, (lo / binHz).toInt())
-            val i1 = max(i0 + 1, min(n, (hi / binHz).toInt()))
+            from[b] = max(1, (lo / binHz).toInt()).coerceAtMost(n - 1)
+            to[b] = max(from[b] + 1, min(n, (hi / binHz).toInt()))
+        }
+    }
+
+    private fun onFft(fft: ByteArray, samplingRateMilli: Int) {
+        val n = fft.size / 2
+        if (n < 8) return
+        mapBands(n, samplingRateMilli)
+        val out = FloatArray(BANDS)
+        for (b in 0 until BANDS) {
+            val i0 = from[b]
+            val i1 = to[b]
             var sum = 0.0
             for (i in i0 until i1) {
                 val re = fft[2 * i].toDouble()

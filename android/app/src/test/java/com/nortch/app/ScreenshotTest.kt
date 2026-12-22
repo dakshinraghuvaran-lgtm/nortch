@@ -407,6 +407,74 @@ class ScreenshotTest {
         IslandEvents.moment.value = null
     }
 
+    private val someNotes get() = System.currentTimeMillis().let { now ->
+        listOf(
+            com.nortch.app.island.Note("a", "Wifi at the hostel: ask Karthik for the new password", now - 3 * 3600_000, pinned = true),
+            com.nortch.app.island.Note("b", "Pay the electricity bill", now - 60_000, task = true, remindAt = now + 40 * 60_000),
+            com.nortch.app.island.Note("c", "Buy milk, eggs and curd", now - 20 * 60_000, task = true),
+            com.nortch.app.island.Note("d", "Nortch ideas\nBigger lyrics, a dark theme for the player, and a widget for the shelf", now - 26 * 3600_000),
+            com.nortch.app.island.Note("e", "Call Amma", now - 5 * 3600_000, task = true, done = true),
+        )
+    }
+
+    @Test
+    fun islandNotesTab() {
+        com.nortch.app.island.Notes.preview(someNotes)
+        islandShot("notes")
+        com.nortch.app.island.Notes.preview(emptyList())
+    }
+
+    @Test
+    fun islandNotesEmpty() {
+        MediaHub.preview(null)
+        com.nortch.app.island.Notes.preview(emptyList())
+        islandShot("notes")
+    }
+
+    @Test
+    fun islandControlsTimer() {
+        com.nortch.app.island.SystemControls.preview = mapOf(-1 to 0.62f, 3 to 0.7f, 2 to 0.45f, 5 to 0.3f, 4 to 0.85f)
+        com.nortch.app.island.IslandTimer.preview(com.nortch.app.media.TimerInfo("own", "", "Timer", System.currentTimeMillis() + 272_900, 0, true, null))
+        islandShot("controls")
+        com.nortch.app.island.IslandTimer.preview(null)
+        com.nortch.app.island.SystemControls.preview = null
+    }
+
+    @Test
+    fun islandTimeUp() {
+        MediaHub.preview(null)
+        com.nortch.app.island.IslandTimer.ringing.value = true
+        islandShot(null)
+        com.nortch.app.island.IslandTimer.ringing.value = false
+    }
+
+    @Test
+    fun islandEarbuds() {
+        MediaHub.preview(null)
+        IslandEvents.show(Moment.Device("Airdopes 141 Pro", true, 84))
+        islandShot(null)
+        IslandEvents.moment.value = null
+    }
+
+    @Test
+    fun islandLowBattery() {
+        MediaHub.preview(null)
+        IslandEvents.show(Moment.Charging(14, low = true))
+        islandShot(null)
+        IslandEvents.moment.value = null
+    }
+
+    /** The lyrics as a 3 GB phone draws them (no off-screen layer). */
+    @Test
+    fun islandLightPhoneLyrics() {
+        com.nortch.app.util.Device.preview(true)
+        try {
+            islandShot("music")
+        } finally {
+            com.nortch.app.util.Device.preview(false)
+        }
+    }
+
     @Test
     fun islandTimer() {
         MediaHub.preview(null)

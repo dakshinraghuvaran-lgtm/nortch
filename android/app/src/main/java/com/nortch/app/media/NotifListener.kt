@@ -89,6 +89,13 @@ object Notifs {
         show(n)
     }
 
+    /** The screen was off: messages from back then don't pop up late (they're in Alerts). */
+    fun forgetStale() {
+        val now = System.currentTimeMillis()
+        queue.removeAll { now - it.at > 10_000 }
+        alert.value?.let { if (now - it.at > 10_000) alert.value = null }
+    }
+
     /** A picture decoded after the message was posted: fill it in, showing or waiting. */
     fun fillIcon(id: String, icon: ImageBitmap) {
         alert.value?.let { if (it.id == id && it.icon == null) alert.value = it.copy(icon = icon) }

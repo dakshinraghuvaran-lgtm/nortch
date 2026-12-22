@@ -9,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -38,6 +37,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nortch.app.util.Device
+import com.nortch.app.util.frames
+import androidx.compose.ui.graphics.drawscope.clipRect
 import kotlin.math.sin
 
 /**
@@ -67,15 +68,7 @@ fun KaraokeLine(
     // with little memory — the eye can't tell on a slow glide, the battery can.
     val step = if (Device.low) 30L else 15L
     LaunchedEffect(playing, text) {
-        if (playing) {
-            var last = 0L
-            while (true) withFrameMillis { t ->
-                if (t - last >= step) {
-                    last = t
-                    frame.longValue = t
-                }
-            }
-        }
+        if (playing) frames(step) { frame.longValue = it }
     }
     val measurer = rememberTextMeasurer(cacheSize = 6)
     val density = LocalDensity.current
@@ -117,7 +110,23 @@ fun KaraokeLine(
             val m = pad.toFloat()
             translate(dx, m) {
                 drawText(layout, color.copy(alpha = 0.36f))
-                if (p > 0f) {
+                if (p > 0f && !soft) {
+                    // Lighter phones: the bright words are drawn again, cut off where the singer
+                    // is, with a few fading slices for the soft edge. No off-screen layer.
+                    if (p >= 1f) drawText(layout, color)
+                    else {
+                        val edge = layout.layoutInput.style.fontSize.toPx() * 1.2f
+                        val top = if (line == 0) -m else layout.getLineTop(line)
+                        val bottom = if (line >= layout.lineCount - 1) h + m else layout.getLineBottom(line)
+                        if (line > 0) clipRect(-m, -m, w + m, top) { drawText(layout, color) }
+                        val from = x - edge * 0.5f
+                        clipRect(-m, top, from.coerceAtLeast(-m), bottom) { drawText(layout, color) }
+                        for (k in 0 until EdgeSlices) {
+                            val x0 = from + edge * k / EdgeSlices
+                            clipRect(x0, top, x0 + edge / EdgeSlices, bottom) { drawText(layout, color.copy(alpha = color.alpha * (1f - (k + 0.5f) / EdgeSlices))) }
+                        }
+                    }
+                } else if (p > 0f) {
                     val c = drawContext.canvas
                     c.saveLayer(Rect(-m, -m, w + m, h + m), Paint())
                     drawText(layout, color, shadow = if (soft) glow?.let { Shadow(it, Offset.Zero, 13f) } else null)
@@ -152,6 +161,9 @@ fun KaraokeLine(
     }
 }
 
+/** How many slices make the fill's soft edge on lighter phones. */
+private const val EdgeSlices = 4
+
 /** Lays the line out at [size], smaller (down to [minScale]) if it doesn't fit. */
 private fun fitLyric(m: TextMeasurer, text: String, size: TextUnit, weight: FontWeight, maxW: Int, maxLines: Int, center: Boolean, minScale: Float): TextLayoutResult {
     val one = maxLines == 1
@@ -175,7 +187,8 @@ private fun fitLyric(m: TextMeasurer, text: String, size: TextUnit, weight: Font
 fun GapDots(gap: () -> Float, playing: Boolean, color: Color, modifier: Modifier = Modifier, dot: Dp = 6.dp) {
     val frame = remember { mutableLongStateOf(0L) }
     LaunchedEffect(playing) {
-        if (playing) while (true) withFrameMillis { frame.longValue = it }
+        // A slow breath: 30 redraws a second is plenty.
+        if (playing) frames(if (Device.low) 50L else 33L) { frame.longValue = it }
     }
     Canvas(modifier.size(width = dot * 5, height = dot * 2)) {
         val t = frame.longValue

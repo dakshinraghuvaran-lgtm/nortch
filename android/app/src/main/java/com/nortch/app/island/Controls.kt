@@ -46,6 +46,9 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PhoneInTalk
+import androidx.compose.material.icons.rounded.FlashlightOff
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -398,6 +401,7 @@ internal fun ControlsTab() {
                 }
             }
         }
+        Appear(6) { ToolsRow() }
         if (refused) Text(
             "Android needs Do Not Disturb access for that — tap here",
             color = Color(0xFFFFD60A), fontSize = 11.sp,
@@ -407,6 +411,67 @@ internal fun ControlsTab() {
                 SystemControls.openRingerPermission(ctx)
             },
         )
+    }
+}
+
+/** The torch, and a timer: tap a time to start it, then add a minute, pause or stop it here. */
+@Composable
+private fun ToolsRow() {
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    val timer by IslandTimer.now.collectAsState()
+    val torch by Torch.on.collectAsState()
+    var noTorch by remember { mutableStateOf(false) }
+    LaunchedEffect(noTorch) {
+        if (noTorch) {
+            delay(2500)
+            noTorch = false
+        }
+    }
+    DisposableEffect(Unit) {
+        Torch.watch(ctx)
+        onDispose { Torch.unwatch(ctx) }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val lit by animateColorAsState(if (torch) Color.White else Color.Transparent, tween(200), label = "torch")
+        Box(
+            Modifier.width(48.dp).height(36.dp).clip(RoundedCornerShape(18.dp)).then(if (torch) Modifier else Modifier.liquidGlass(18.dp)).background(lit).clickable {
+                Haptics.tick(view)
+                if (!Torch.toggle(ctx)) noTorch = true
+            },
+            contentAlignment = Alignment.Center,
+        ) { Icon(if (torch) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff, "Flashlight", tint = if (torch) Color.Black else Color.White, modifier = Modifier.size(18.dp)) }
+        val t = timer
+        when {
+            noTorch -> Text("The light isn't available right now", color = Color(0xFFFFD60A), fontSize = 11.5.sp, modifier = Modifier.weight(1f))
+            t == null -> {
+                Icon(Icons.Rounded.Timer, "Timer", tint = TimerOrange, modifier = Modifier.padding(start = 4.dp).size(18.dp))
+                listOf(1, 5, 10, 25).forEach { m ->
+                    ToolChip("${m}m", Modifier.weight(1f)) {
+                        Haptics.tick(view)
+                        IslandTimer.start(ctx, m * 60_000L)
+                    }
+                }
+            }
+            else -> {
+                Row(Modifier.weight(1.1f).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Timer, null, tint = TimerOrange, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
+                    TimerText(t)
+                }
+                val paused = t.fixed != null
+                ToolChip("+1m", Modifier.weight(0.8f)) { IslandTimer.add(ctx, 60_000L) }
+                ToolChip(if (paused) "Resume" else "Pause", Modifier.weight(1.1f)) { if (paused) IslandTimer.resume(ctx) else IslandTimer.pause(ctx) }
+                ToolChip("Stop", Modifier.weight(0.9f), Color(0xFFFF6961)) { IslandTimer.stop(ctx) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolChip(label: String, modifier: Modifier, color: Color = Color.White, onClick: () -> Unit) {
+    Box(modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).liquidGlass(18.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(label, color = color, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

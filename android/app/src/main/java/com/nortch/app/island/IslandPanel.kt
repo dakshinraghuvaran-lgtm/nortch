@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.TextSnippet
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -111,7 +112,7 @@ private val Chip = Color(0x1FFFFFFF)
 private class TabDef(val key: String, val icon: ImageVector, val label: String)
 
 /**
- * The open island: Music · Controls · Search · Alerts · Shelf · Clips · Apps. Swipe left or
+ * The open island: Music · Controls · Search · Alerts · Notes · Shelf · Clips · Apps. Swipe left or
  * right anywhere in it to move between them (the next one slides in with the finger), or
  * tap a chip. A faint glow behind it all shows through the glass.
  */
@@ -133,6 +134,7 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
             add(TabDef("controls", Icons.Rounded.Tune, "Controls"))
             add(TabDef("search", Icons.Rounded.Search, "Search"))
             add(TabDef("alerts", Icons.Rounded.Notifications, "Alerts"))
+            add(TabDef("notes", Icons.Rounded.EditNote, "Notes"))
             add(TabDef("shelf", Icons.Rounded.Inventory2, "Shelf"))
             add(TabDef("clips", Icons.Rounded.ContentPaste, "Clips"))
             add(TabDef("apps", Icons.Rounded.Apps, "Apps"))
@@ -204,6 +206,7 @@ fun IslandPanel(np: NowPlaying?, tab: String, top: androidx.compose.ui.unit.Dp =
                     "controls" -> ControlsTab()
                     "search" -> SearchTab()
                     "alerts" -> AlertsTab()
+                    "notes" -> NotesTab()
                     "shelf" -> ShelfTab()
                     "clips" -> ClipsTab()
                     else -> AppsTab()
@@ -246,9 +249,10 @@ private fun TabBar(tabs: List<TabDef>, pager: androidx.compose.foundation.pager.
         },
     ) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            val pos = pager.currentPage + pager.currentPageOffsetFraction
+            // Changes only when the bubble reaches the next icon, not on every step of a swipe.
+            val at by remember(pager) { androidx.compose.runtime.derivedStateOf { kotlin.math.round(pager.currentPage + pager.currentPageOffsetFraction).toInt() } }
             tabs.forEachIndexed { k, t ->
-                val lit = kotlin.math.abs(pos - k) < 0.5f
+                val lit = at == k
                 val fg by androidx.compose.animation.animateColorAsState(if (lit) Color.Black else Color.White.copy(alpha = 0.85f), tween(150), label = "tab")
                 val sc by androidx.compose.animation.core.animateFloatAsState(if (lit) 1.12f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 500f), label = "tabScale")
                 Box(
@@ -349,22 +353,7 @@ private fun MusicTab(n: NowPlaying, track0: LyricTrack?, lyric0: androidx.compos
             }
         }
         Spacer(Modifier.weight(1f))
-        if (n.durationMs > 0) {
-            val pos = rememberSongPosition(n)
-            val p = pos.value
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(formatTime(p), color = Dim, fontSize = 10.sp)
-                Box(
-                    Modifier.weight(1f).padding(horizontal = 8.dp).height(18.dp).pointerInput(n.durationMs) {
-                        detectTapGestures { o -> MediaHub.seek((o.x / size.width * n.durationMs).toLong()) }
-                    },
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    SmoothBar(n, Modifier.fillMaxWidth().height(4.dp))
-                }
-                Text("-" + formatTime(n.durationMs - p), color = Dim, fontSize = 10.sp)
-            }
-        }
+        if (n.durationMs > 0) SeekRow(n)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             SmallIcon(Icons.Rounded.PictureInPicture, if (s.music.floating) Color(0xFF30D158) else Color.White) {
                 Prefs.update { it.copy(music = it.music.copy(floating = !it.music.floating, floatingLocked = false)) }
@@ -379,6 +368,26 @@ private fun MusicTab(n: NowPlaying, track0: LyricTrack?, lyric0: androidx.compos
                 ctx.startActivity(Intent(ctx, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
+    }
+}
+
+/** The song's bar and times. On its own, so its clock redraws two numbers and not the whole tab. */
+@Composable
+private fun SeekRow(n: NowPlaying) {
+    val pos = rememberSongPosition(n)
+    val now by remember(n) { androidx.compose.runtime.derivedStateOf { formatTime(pos.value) } }
+    val left by remember(n) { androidx.compose.runtime.derivedStateOf { "-" + formatTime(n.durationMs - pos.value) } }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(now, color = Dim, fontSize = 10.sp)
+        Box(
+            Modifier.weight(1f).padding(horizontal = 8.dp).height(18.dp).pointerInput(n.durationMs) {
+                detectTapGestures { o -> MediaHub.seek((o.x / size.width * n.durationMs).toLong()) }
+            },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            SmoothBar(n, Modifier.fillMaxWidth().height(4.dp))
+        }
+        Text(left, color = Dim, fontSize = 10.sp)
     }
 }
 
@@ -422,8 +431,10 @@ private fun SmoothBar(n: NowPlaying, modifier: Modifier) {
     // The bar moves under a pixel a second: ten redraws a second look just as smooth as sixty.
     LaunchedEffect(n) {
         if (n.playing) while (true) {
+            com.nortch.app.util.Awake.hold()
             frame.longValue = android.os.SystemClock.uptimeMillis()
-            delay(100)
+            // (Slower still on a light phone: a bar this long moves less than a pixel in between.)
+            delay(if (com.nortch.app.util.Device.low) 250 else 100)
         }
     }
     androidx.compose.foundation.Canvas(modifier.clip(RoundedCornerShape(2.dp))) {
@@ -570,7 +581,7 @@ private fun ClipsTab() {
     }
 }
 
-private fun ago(t: Long): String {
+internal fun ago(t: Long): String {
     val m = (System.currentTimeMillis() - t) / 60_000
     return when {
         m < 1 -> "Just now"

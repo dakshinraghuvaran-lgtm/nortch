@@ -102,6 +102,8 @@ data class IslandSettings(
     val alertsAlways: Boolean = true,
     /** Unlocking shows a face that turns into a tick. */
     val unlockAnim: Boolean = true,
+    /** Earbuds, headphones and speakers: a word when they connect or go. */
+    val devices: Boolean = true,
     /** See-through glass: the open island shows the screen behind it (needs screen capture). */
     val seeThrough: Boolean = false,
     /** Swipe down from the top to open it, in any app: "camera" (just there) | "middle" | "top" (the whole top). */
@@ -222,7 +224,7 @@ data class Settings(
             put("offsetY", i.offsetY); put("offsetX", i.offsetX); put("liveLyrics", i.liveLyrics); put("hud", i.hud)
             put("replaceVolume", i.replaceVolume); put("charging", i.charging); put("screenshots", i.screenshots)
             put("notifications", i.notifications); put("downloads", i.downloads); put("hideLandscape", i.hideLandscape)
-            put("beatGlow", i.beatGlow); put("history", i.history); put("realGlass", i.realGlass); put("alertsAlways", i.alertsAlways); put("unlockAnim", i.unlockAnim); put("seeThrough", i.seeThrough); put("pullArea", i.pullArea); put("pullEdges", i.pullEdges); put("pullOpens", i.pullOpens)
+            put("beatGlow", i.beatGlow); put("history", i.history); put("realGlass", i.realGlass); put("alertsAlways", i.alertsAlways); put("unlockAnim", i.unlockAnim); put("devices", i.devices); put("seeThrough", i.seeThrough); put("pullArea", i.pullArea); put("pullEdges", i.pullEdges); put("pullOpens", i.pullOpens)
         })
         put("music", JSONObject().apply {
             val m = music
@@ -350,6 +352,7 @@ data class Settings(
                         realGlass = i.optBoolean("realGlass", di.realGlass),
                         alertsAlways = i.optBoolean("alertsAlways", di.alertsAlways),
                         unlockAnim = i.optBoolean("unlockAnim", di.unlockAnim),
+                        devices = i.optBoolean("devices", di.devices),
                         seeThrough = i.optBoolean("seeThrough", di.seeThrough),
                         pullArea = i.optString("pullArea", di.pullArea),
                         pullEdges = i.optBoolean("pullEdges", di.pullEdges),

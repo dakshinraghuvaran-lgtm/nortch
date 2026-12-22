@@ -29,11 +29,13 @@ class NortchTile : TileService() {
     }
 }
 
-/** Closes the quick settings and opens the island's Search (or Nortch, if the island isn't on). */
+/** Closes the quick settings and opens the island's Search, or a note from its reminder (or Nortch, if the island isn't on). */
 class OpenIslandActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (IslandHost.current != null) IslandEvents.pullOpen(search = true)
+        if (IslandHost.current != null) {
+            if (intent?.action == "note") IslandEvents.openNote(intent?.data?.fragment) else IslandEvents.pullOpen(search = true)
+        }
         else startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)

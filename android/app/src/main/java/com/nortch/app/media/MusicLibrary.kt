@@ -42,6 +42,9 @@ object MusicLibrary {
     val loaded = MutableStateFlow(false)
     private var byId: Map<Long, Song> = emptyMap()
     private val thumbs = LruCache<String, ImageBitmap>(4 * 1024 * 1024)
+
+    /** Android is short of memory: the covers are read again when they're needed. */
+    fun trim() = thumbs.evictAll()
     private var watching = false
 
     fun get(id: Long): Song? = byId[id]

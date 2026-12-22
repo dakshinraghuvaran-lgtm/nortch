@@ -30,6 +30,12 @@
     <!-- Ring / Vibrate / Silent from the island (Do Not Disturb). -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
+    <!-- The island's timer and your notes' reminders ring on time. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <!-- Your earbuds' battery when they connect (Android 11 and older). -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+
     <!-- A launcher sees every app that has a launcher icon, and icon packs. -->
     <queries>
         <!-- Speaking a reply (speech to text) and reading a message aloud. -->
@@ -205,6 +211,10 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".island.AlarmReceiver"
+            android:exported="false" />
 
         <service
             android:name=".media.MusicService"

@@ -62,7 +62,7 @@ object Apps {
         if (::ctx.isInitialized) return
         ctx = context.applicationContext
         val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-        val budget = am.memoryClass * 1024 * 1024 / 12
+        val budget = am.memoryClass * 1024 * 1024 / (if (com.nortch.app.util.Device.low) 20 else 12)
         icons = object : LruCache<String, ImageBitmap>(budget) {
             override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
         }
@@ -80,6 +80,12 @@ object Apps {
                 reloadSoon()
             }
         }, filter)
+    }
+
+    /** Android is short of memory: let go of icons (the ones on screen stay, the rest are drawn again when needed). */
+    fun trim(all: Boolean) {
+        if (!::icons.isInitialized) return
+        if (all) icons.evictAll() else icons.trimToSize(icons.maxSize() / 3)
     }
 
     fun get(key: String): AppInfo? = synchronized(byKey) { byKey[key] }

@@ -23,6 +23,11 @@ object Device {
         }
     }
 
+    /** Screenshots/tests only: draw as a lighter phone would. */
+    internal fun preview(low: Boolean) {
+        this.low = low
+    }
+
     /** How many notification pictures (contact photos) stay in memory. */
     val senderPictures get() = if (low) 40 else 120
 }

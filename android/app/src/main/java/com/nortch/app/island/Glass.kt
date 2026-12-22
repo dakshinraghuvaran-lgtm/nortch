@@ -17,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -380,13 +379,7 @@ fun rememberGlassScene(on: Boolean, lead: Color, seeThrough: Boolean = false): G
         }
         // 30 frames a second is plenty for light this slow (20 on a phone with little memory).
         val step = if (com.nortch.app.util.Device.low) 50L else 33L
-        var last = 0L
-        while (true) withFrameMillis { t ->
-            if (t - last >= step) {
-                last = t
-                scene.time = t / 1000f
-            }
-        }
+        com.nortch.app.util.frames(step) { scene.time = it / 1000f }
     }
     return scene
 }
