@@ -63,11 +63,11 @@ object Clubs {
         val lead = if (light(a) < 0.03) b else a
         val shown = name.trim().ifEmpty { "My club" }
         return Club(
-            OWN, shown, initials(shown), a, b, if (light(b) > light(a)) b else c(0xFFFFFF), mix(calm(lead), 0x000000, 0.15), kit,
+            OWN, shown, if (name.isBlank()) "FC" else initials(shown), a, b, if (light(b) > light(a)) b else c(0xFFFFFF), mix(calm(lead), 0x000000, 0.15), kit,
             glow = lift(lead, 0.16),
             accent = calm(lift(lead, 0.06)),
             edge = listOf(lift(a, 0.18), lift(b, 0.18), lift(a, 0.18)),
-            cheer = "Come on $shown!",
+            cheer = "Come on ${if (shown.length <= 9) shown else initials(shown)}!",
         )
     }
 

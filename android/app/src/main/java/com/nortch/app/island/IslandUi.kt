@@ -389,7 +389,8 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         View.HUD -> (w0 + 140.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
         // ("Low battery" is a longer word than "Charging".)
         View.CHARGING -> (w0 + if ((moment as? Moment.Charging)?.low == true) 196.dp else 150.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
-        View.SAVED, View.COPIED, View.HELLO -> (w0 + 150.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
+        // (A club's cheer needs a little more room.)
+        View.SAVED, View.COPIED, View.HELLO -> (w0 + if (v == View.HELLO && club != null) 200.dp else 150.dp).coerceAtMost(screenW - 24.dp) to (h0 + 8.dp)
         // A long call needn't stay big: it slims to a little phone and the time, close around
         // the camera (whatever width the island is set to).
         View.CALL -> (if (callMini) camGap + (if (callLong) 104.dp else 80.dp) else w0 + 96.dp).coerceAtMost(screenW - 24.dp) to h0

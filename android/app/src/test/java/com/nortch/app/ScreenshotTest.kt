@@ -424,6 +424,20 @@ class ScreenshotTest {
     }
 
     @Test
+    fun clubHelloSmall() = club("barcelona") {
+        IslandEvents.show(Moment.Hello())
+        phoneShot(oldPhone, null, null, 50)
+        IslandEvents.moment.value = null
+    }
+
+    @Test
+    fun clubHelloOwn() = club("own") {
+        IslandEvents.show(Moment.Hello())
+        islandShot(null)
+        IslandEvents.moment.value = null
+    }
+
+    @Test
     fun clubSettings() = club("barcelona") { paparazzi.snapshot { Host { SettingsScreen(onBack = {}, startPage = "club") } } }
 
     @Test
