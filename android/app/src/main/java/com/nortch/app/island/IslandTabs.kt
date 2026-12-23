@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -117,6 +118,7 @@ internal fun SearchTab() {
     val history by NotifHistory.items.collectAsState()
     val clips by Clips.items.collectAsState()
     val mine by Notes.items.collectAsState()
+    val ink = cardInk()
     var q by remember { mutableStateOf(searchPreview) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -182,14 +184,14 @@ internal fun SearchTab() {
             Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(14.dp)).liquidGlass(14.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Rounded.Search, null, tint = Dim, modifier = Modifier.size(19.dp))
+            Icon(Icons.Rounded.Search, null, tint = ink.dim, modifier = Modifier.size(19.dp))
             Spacer(Modifier.width(9.dp))
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (q.isEmpty()) Text("Apps, 12×8, 5 km in miles, settings…", color = Color.White.copy(alpha = 0.35f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (q.isEmpty()) Text("Apps, 12×8, 5 km in miles, settings…", color = ink.faint, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicTextField(
                     q, { q = it }, singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
-                    cursorBrush = SolidColor(Color.White),
+                    textStyle = TextStyle(color = ink.main, fontSize = 15.sp),
+                    cursorBrush = SolidColor(ink.main),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = {
                         val first = apps.firstOrNull()
@@ -206,7 +208,7 @@ internal fun SearchTab() {
                 // Not typing yet: a tap on the box starts typing (and brings up the keyboard).
                 if (!typing) Box(Modifier.matchParentSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { IslandEvents.typing.value = true })
             }
-            if (q.isNotEmpty()) Icon(Icons.Rounded.Close, "Clear", tint = Dim, modifier = Modifier.size(28.dp).clip(CircleShape).clickable { q = "" }.padding(5.dp))
+            if (q.isNotEmpty()) Icon(Icons.Rounded.Close, "Clear", tint = ink.dim, modifier = Modifier.size(28.dp).clip(CircleShape).clickable { q = "" }.padding(5.dp))
         }
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -303,15 +305,16 @@ private fun appName(all: List<AppInfo>, pkg: String) = all.firstOrNull { it.pkg 
 @Composable
 private fun AnswerRow(icon: ImageVector, text: String, onClick: () -> Unit) {
     LiquidGlass(Modifier.fillMaxWidth(), radius = 16.dp, tint = Color(0xFFFFE9A8), onClick = onClick) {
+    val ink = LocalInk.current
     Row(
         Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = Color(0xFFFFD60A), modifier = Modifier.size(20.dp))
+        Icon(icon, null, tint = ink.accent, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(text, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("Tap to copy", color = Dim, fontSize = 10.5.sp)
+            Text(text, color = ink.main, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Tap to copy", color = ink.dim, fontSize = 10.5.sp)
         }
     }
     }
@@ -389,7 +392,7 @@ internal fun AlertsTab() {
                         val app = byPkg[pkg]
                         val on = only == pkg
                         Box(
-                            Modifier.size(30.dp).clip(CircleShape).then(if (on) Modifier.background(Color.White) else Modifier.liquidGlass(15.dp)).clickable { only = if (on) null else pkg },
+                            Modifier.size(30.dp).clip(CircleShape).then(if (on) Modifier.background(Color.White) else if (LocalKit.current != null) Modifier.background(Chip) else Modifier.liquidGlass(15.dp)).clickable { only = if (on) null else pkg },
                             contentAlignment = Alignment.Center,
                         ) {
                             if (app != null) AppIconImage(app, 22.dp, "circle") else Text(pkg.substringAfterLast('.').take(1).uppercase(), color = if (on) Color.Black else Color.White, fontSize = 12.sp)
@@ -559,6 +562,7 @@ private fun NotifRow(
         com.nortch.app.util.Haptics.press(view)
         onLongPress()
     }, onClick = { onOpen(e) }) {
+    val ink = LocalInk.current
     Column {
     Row(
         Modifier.padding(start = 10.dp, top = 9.dp, bottom = 9.dp, end = 4.dp),
@@ -568,8 +572,8 @@ private fun NotifRow(
             when {
                 picture != null -> Image(picture, null, Modifier.size(36.dp).clip(CircleShape), contentScale = ContentScale.Crop)
                 app != null -> AppIconImage(app, 36.dp, shape)
-                else -> Box(Modifier.size(36.dp).clip(CircleShape).background(Chip), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Notifications, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                else -> Box(Modifier.size(36.dp).clip(CircleShape).background(ink.chip), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Notifications, null, tint = ink.main, modifier = Modifier.size(18.dp))
                 }
             }
             // The app's own icon in the corner when the picture is someone's photo.
@@ -580,19 +584,19 @@ private fun NotifRow(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(e.title.ifBlank { app?.label ?: "" }, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(e.title.ifBlank { app?.label ?: "" }, color = ink.main, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.width(6.dp))
-                Text(listOfNotNull(app?.label?.takeIf { it != e.title }, hourTime(e.at, h24)).joinToString(" · "), color = Dim, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull(app?.label?.takeIf { it != e.title }, hourTime(e.at, h24)).joinToString(" · "), color = ink.dim, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (e.text.isNotBlank()) Text(e.text, color = Color.White.copy(alpha = 0.75f), fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (e.text.isNotBlank()) Text(e.text, color = ink.main.copy(alpha = 0.75f), fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         // One row per chat: how many it stands for, and a tap shows them.
         if (before.isNotEmpty()) Box(
-            Modifier.padding(start = 6.dp).height(24.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = if (more) 0.3f else 0.16f)).clickable { more = !more }.padding(horizontal = 9.dp),
+            Modifier.padding(start = 6.dp).height(24.dp).clip(RoundedCornerShape(12.dp)).background(ink.main.copy(alpha = if (more) 0.3f else 0.16f)).clickable { more = !more }.padding(horizontal = 9.dp),
             contentAlignment = Alignment.Center,
-        ) { Text("${before.size + 1}", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+        ) { Text("${before.size + 1}", color = ink.main, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
         Icon(
-            Icons.Rounded.Close, "Remove", tint = Dim,
+            Icons.Rounded.Close, "Remove", tint = ink.dim,
             modifier = Modifier.size(30.dp).clip(CircleShape).clickable {
                 if (before.isEmpty()) NotifHistory.remove(e.id) else NotifHistory.removeAll(before.mapTo(HashSet()) { it.id }.also { it += e.id })
             }.padding(7.dp),
@@ -600,11 +604,11 @@ private fun NotifRow(
     }
     if (more) Column(Modifier.fillMaxWidth().padding(start = 56.dp, end = 14.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         for (b in before.take(12)) Row {
-            Text(b.text.ifBlank { b.title }, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(b.text.ifBlank { b.title }, color = ink.main.copy(alpha = 0.7f), fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
-            Text(hourTime(b.at, h24), color = Dim, fontSize = 10.5.sp, maxLines = 1)
+            Text(hourTime(b.at, h24), color = ink.dim, fontSize = 10.5.sp, maxLines = 1)
         }
-        if (before.size > 12) Text("and ${before.size - 12} more", color = Dim, fontSize = 11.sp)
+        if (before.size > 12) Text("and ${before.size - 12} more", color = ink.dim, fontSize = 11.sp)
     }
     if (replying) ReplyBox(e, onReplyDone)
     }
@@ -619,6 +623,7 @@ private fun NotifRow(
 @Composable
 private fun ReplyBox(e: NotifEntry, onDone: () -> Unit) {
     val ctx = LocalContext.current
+    val ink = LocalInk.current
     val canReply = remember(e.id) { NotifHistory.canReply(e.id) }
     var text by remember(e.id) { mutableStateOf("") }
     var note by remember(e.id) { mutableStateOf("") }
@@ -661,11 +666,11 @@ private fun ReplyBox(e: NotifEntry, onDone: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         if (canReply) Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp)).liquidGlass(20.dp).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
-                if (text.isEmpty()) Text(if (listening) "Listening…" else "Reply to ${e.title.ifBlank { "them" }}", color = Color.White.copy(alpha = 0.4f), fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (text.isEmpty()) Text(if (listening) "Listening…" else "Reply to ${e.title.ifBlank { "them" }}", color = ink.faint, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicTextField(
                     text, { text = it }, singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 13.5.sp),
-                    cursorBrush = SolidColor(Color.White),
+                    textStyle = TextStyle(color = ink.main, fontSize = 13.5.sp),
+                    cursorBrush = SolidColor(ink.main),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { send() }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
@@ -685,7 +690,7 @@ private fun ReplyBox(e: NotifEntry, onDone: () -> Unit) {
                 }
             }
             Spacer(Modifier.width(6.dp))
-            RoundButton(Icons.Rounded.Send, if (text.isNotBlank()) Color(0xFF0A84FF) else Color.White.copy(alpha = 0f)) { send() }
+            RoundButton(Icons.Rounded.Send, if (text.isNotBlank()) goColor() else Color.White.copy(alpha = 0f)) { send() }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             val speaking by Voice.speaking.collectAsState()
@@ -695,9 +700,9 @@ private fun ReplyBox(e: NotifEntry, onDone: () -> Unit) {
                 }.padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(if (speaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                Icon(if (speaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp, null, tint = ink.main, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(5.dp))
-                Text(if (speaking) "Stop" else "Read aloud", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (speaking) "Stop" else "Read aloud", color = ink.main, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.width(8.dp))
             Text(
@@ -706,17 +711,27 @@ private fun ReplyBox(e: NotifEntry, onDone: () -> Unit) {
                     !canReply -> "This app doesn't allow replies from outside — tap to open it"
                     else -> ""
                 },
-                color = if (note.startsWith("Sent")) Color(0xFF30D158) else Dim, fontSize = 11.sp, maxLines = 2, lineHeight = 14.sp, modifier = Modifier.weight(1f),
+                color = if (note.startsWith("Sent")) ink.good else ink.dim, fontSize = 11.sp, maxLines = 2, lineHeight = 14.sp, modifier = Modifier.weight(1f),
             )
         }
     }
 }
 
+/** A button that does it: add, send. */
+@Composable
+internal fun goColor() = LocalKit.current?.fill ?: Color(0xFF0A84FF)
+
 @Composable
 internal fun RoundButton(icon: ImageVector, fill: Color, onClick: () -> Unit) {
     val bg by androidx.compose.animation.animateColorAsState(fill, tween(180), label = "round")
-    Box(Modifier.size(40.dp).clip(CircleShape).liquidGlass(20.dp).background(bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(19.dp))
+    val kit = LocalKit.current
+    val tint = if (fill.alpha < 0.1f) cardInk().main else if (kit != null && fill == kit.fill) kit.onFill else Color.White
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).liquidGlass(20.dp).background(bg)
+            .then(if (kit != null && fill == kit.fill) Modifier.border(1.2.dp, kit.fillEdge, CircleShape) else Modifier).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
     }
 }
 
@@ -785,7 +800,7 @@ private fun ScrollBar(state: androidx.compose.foundation.lazy.LazyListState, cou
                 Modifier.align(Alignment.TopEnd).offset { androidx.compose.ui.unit.IntOffset(-28.dp.roundToPx(), (dragFrac * (h - thumb) + thumb / 2 - 16.dp.toPx()).roundToInt()) }
                     .height(32.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xE6000000)).liquidGlass(16.dp).padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(day, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+            ) { Text(day, color = cardInk().main, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
         }
     }
 }

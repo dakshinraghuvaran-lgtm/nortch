@@ -97,16 +97,65 @@
 
         <!-- The Nortch app: the Dynamic Island's controls. -->
         <activity
-            android:name=".ui.settings.SettingsActivity"
+            android:name=".ui.settings.NortchActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.Nortch">
+            android:theme="@style/Theme.Nortch" />
+
+        <!-- Its icon in the app list: one of these is on at a time (Settings, Football club). The
+             first keeps the name the app has always had, so shortcuts to it go on working. -->
+        <activity-alias
+            android:name=".ui.settings.SettingsActivity"
+            android:targetActivity=".ui.settings.NortchActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher"
+            android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.MadridWhite"
+            android:targetActivity=".ui.settings.NortchActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_madrid_white"
+            android:roundIcon="@mipmap/ic_madrid_white"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.MadridBlack"
+            android:targetActivity=".ui.settings.NortchActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_madrid_black"
+            android:roundIcon="@mipmap/ic_madrid_black"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".icon.MadridGold"
+            android:targetActivity=".ui.settings.NortchActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_madrid_gold"
+            android:roundIcon="@mipmap/ic_madrid_gold"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- "Nortch Shelf" in every app's Share menu. -->
         <activity

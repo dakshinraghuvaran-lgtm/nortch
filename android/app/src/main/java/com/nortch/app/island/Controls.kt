@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -70,10 +69,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -360,9 +361,9 @@ internal fun ControlsTab() {
                 }
                 Spacer(Modifier.width(7.dp))
                 // Auto-brightness on/off.
-                val on by animateColorAsState(if (auto && canBright) Color.White else Color.Transparent, tween(220), label = "auto")
+                val on by animateColorAsState(chipBack(auto && canBright), tween(220), label = "auto")
                 Box(
-                    Modifier.size(42.dp).clip(RoundedCornerShape(21.dp)).then(if (auto && canBright) Modifier else Modifier.liquidGlass(21.dp)).background(on).clickable {
+                    Modifier.size(42.dp).clip(RoundedCornerShape(21.dp)).chipGlass(21.dp, auto && canBright).background(on).clickable {
                         if (canBright) {
                             SystemControls.setAutoBrightness(ctx, !auto)
                             tick++
@@ -372,7 +373,7 @@ internal fun ControlsTab() {
                         }
                     },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.BrightnessAuto, "Auto brightness", tint = if (auto && canBright) Color.Black else Color.White, modifier = Modifier.size(20.dp)) }
+                ) { Icon(Icons.Rounded.BrightnessAuto, "Auto brightness", tint = chipInk(auto && canBright), modifier = Modifier.size(20.dp)) }
             }
         }
         Volumes.forEachIndexed { k, c ->
@@ -437,19 +438,19 @@ private fun ToolsRow() {
         onDispose { Torch.unwatch(ctx) }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        val lit by animateColorAsState(if (torch) Color.White else Color.Transparent, tween(200), label = "torch")
+        val lit by animateColorAsState(chipBack(torch), tween(200), label = "torch")
         Box(
-            Modifier.width(48.dp).height(36.dp).clip(RoundedCornerShape(18.dp)).then(if (torch) Modifier else Modifier.liquidGlass(18.dp)).background(lit).clickable {
+            Modifier.width(48.dp).height(36.dp).clip(RoundedCornerShape(18.dp)).chipGlass(18.dp, torch).background(lit).clickable {
                 Haptics.tick(view)
                 if (!Torch.toggle(ctx)) noTorch = true
             },
             contentAlignment = Alignment.Center,
-        ) { Icon(if (torch) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff, "Flashlight", tint = if (torch) Color.Black else Color.White, modifier = Modifier.size(18.dp)) }
+        ) { Icon(if (torch) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff, "Flashlight", tint = chipInk(torch), modifier = Modifier.size(18.dp)) }
         val t = timer
         when {
             noTorch -> Text("The light isn't available right now", color = Color(0xFFFFD60A), fontSize = 11.5.sp, modifier = Modifier.weight(1f))
             t == null -> {
-                Icon(Icons.Rounded.Timer, "Timer", tint = TimerOrange, modifier = Modifier.padding(start = 4.dp).size(18.dp))
+                Icon(Icons.Rounded.Timer, "Timer", tint = if (LocalKit.current != null) Color.White else TimerOrange, modifier = Modifier.padding(start = 4.dp).size(18.dp))
                 listOf(1, 5, 10, 25).forEach { m ->
                     ToolChip("${m}m", Modifier.weight(1f)) {
                         Haptics.tick(view)
@@ -466,14 +467,14 @@ private fun ToolsRow() {
                 val paused = t.fixed != null
                 ToolChip("+1m", Modifier.weight(0.8f)) { IslandTimer.add(ctx, 60_000L) }
                 ToolChip(if (paused) "Resume" else "Pause", Modifier.weight(1.1f)) { if (paused) IslandTimer.resume(ctx) else IslandTimer.pause(ctx) }
-                ToolChip("Stop", Modifier.weight(0.9f), Color(0xFFFF6961)) { IslandTimer.stop(ctx) }
+                ToolChip("Stop", Modifier.weight(0.9f), cardInk().bad) { IslandTimer.stop(ctx) }
             }
         }
     }
 }
 
 @Composable
-private fun ToolChip(label: String, modifier: Modifier, color: Color = Color.White, onClick: () -> Unit) {
+private fun ToolChip(label: String, modifier: Modifier, color: Color = cardInk().main, onClick: () -> Unit) {
     Box(modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).liquidGlass(18.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Text(label, color = color, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
@@ -536,6 +537,7 @@ private fun LevelSlider(
     // While sliding the fill is the finger (no spring lag); after, it glides to the real level.
     val fill by animateFloatAsState(shown, if (dragging) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.85f, stiffness = 300f), label = "fill")
     val pressed by animateFloatAsState(if (dragging) 1f else 0f, tween(140), label = "press")
+    val kit = LocalKit.current
     Box(
         modifier
             .height(42.dp)
@@ -549,7 +551,8 @@ private fun LevelSlider(
             .drawBehind {
                 val w = (size.width * fill.coerceIn(0f, 1f)).coerceAtLeast(if (fill > 0f) size.height else 0f)
                 if (w > 0f) drawRoundRect(
-                    Brush.horizontalGradient(listOf(lerp(tint, Color.Black, 0.15f), lerp(tint, Color.White, 0.18f)), endX = w),
+                    if (kit != null) Brush.verticalGradient(listOf(lerp(kit.fill, Color.White, 0.12f), kit.fill))
+                    else Brush.horizontalGradient(listOf(lerp(tint, Color.Black, 0.15f), lerp(tint, Color.White, 0.18f)), endX = w),
                     size = Size(w, size.height), cornerRadius = CornerRadius(size.height / 2),
                 )
             }
@@ -591,21 +594,39 @@ private fun LevelSlider(
                 }
             },
     ) {
-        Row(Modifier.fillMaxHeight().padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon(if (dragging) landed else shown), null, tint = Color.White, modifier = Modifier.size(19.dp))
-            Spacer(Modifier.width(9.dp))
-            Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
-            Text("${((if (dragging) landed else shown) * 100).roundToInt()}%", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        val at = if (dragging) landed else shown
+        if (kit == null) SliderWords(icon(at), label, at, Color.White)
+        else {
+            // The same words twice, meeting where the level is: light on the filled part, dark past it.
+            val edge = remember { androidx.compose.ui.graphics.Path() }
+            fun level(s: Size): androidx.compose.ui.graphics.Path {
+                val w = (s.width * fill.coerceIn(0f, 1f)).coerceAtLeast(if (fill > 0f) s.height else 0f)
+                edge.reset()
+                edge.addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, w, s.height, CornerRadius(s.height / 2)))
+                return edge
+            }
+            SliderWords(icon(at), label, at, kit.ink.main, Modifier.drawWithContent { clipPath(level(size), androidx.compose.ui.graphics.ClipOp.Difference) { this@drawWithContent.drawContent() } })
+            SliderWords(icon(at), label, at, kit.onFill, Modifier.drawWithContent { clipPath(level(size)) { this@drawWithContent.drawContent() } })
         }
     }
 }
 
 @Composable
+private fun SliderWords(icon: ImageVector, label: String, at: Float, color: Color, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxSize().padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(19.dp))
+        Spacer(Modifier.width(9.dp))
+        Text(label, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+        Text("${(at * 100).roundToInt()}%", color = color.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
 private fun RingerChip(label: String, icon: ImageVector, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val bg by animateColorAsState(if (on) Color.White else Color.Transparent, tween(220), label = "rb")
-    val fg by animateColorAsState(if (on) Color.Black else Color.White, tween(220), label = "rf")
+    val bg by animateColorAsState(chipBack(on), tween(220), label = "rb")
+    val fg by animateColorAsState(chipInk(on), tween(220), label = "rf")
     Row(
-        modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).then(if (on) Modifier else Modifier.liquidGlass(18.dp)).background(bg).clickable(onClick = onClick),
+        modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).chipGlass(18.dp, on).background(bg).clickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = fg, modifier = Modifier.size(16.dp))

@@ -110,7 +110,11 @@ import com.nortch.app.util.Updater
 import java.io.File
 import kotlin.math.roundToInt
 
-class SettingsActivity : ComponentActivity() {
+/**
+ * The Nortch app's screen. (On the home screen it's found under other names, one per icon: the
+ * first is ".ui.settings.SettingsActivity", as it always was, so nobody's shortcut breaks.)
+ */
+class NortchActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))

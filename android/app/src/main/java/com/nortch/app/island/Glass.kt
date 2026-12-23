@@ -57,7 +57,14 @@ import kotlin.math.sin
  *  - a soft depth at the bottom edge.
  * [lit] (0–1) brightens it all, for a press.
  */
-fun Modifier.liquidGlass(radius: Dp, tint: Color = Color.White, lit: Float = 0f, body: Boolean = true): Modifier = drawWithCache {
+@Composable
+fun Modifier.liquidGlass(radius: Dp, tint: Color = Color.White, lit: Float = 0f, body: Boolean = true): Modifier {
+    // In the Real Madrid design it's a card of the shirt's cloth (or a shape set into one).
+    val kit = LocalKit.current ?: return glassy(radius, tint, lit, body)
+    return if (LocalInk.current === kit.ink) kitInset(kit.ink, radius) else kitCard(kit, radius, lit)
+}
+
+private fun Modifier.glassy(radius: Dp, tint: Color, lit: Float, body: Boolean): Modifier = drawWithCache {
     val r = radius.toPx().coerceAtMost(size.minDimension / 2)
     val rr = RoundRect(0f, 0f, size.width, size.height, CornerRadius(r))
     val shape = Path().apply { addRoundRect(rr) }
@@ -113,7 +120,8 @@ fun LiquidGlass(
     val pressed by source.collectIsPressedAsState()
     val p by animateFloatAsState(if (pressed) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 520f), label = "glass")
     val scene = LocalGlassScene.current
-    if (scene != null) {
+    val kit = LocalKit.current
+    if (scene != null && kit == null) {
         RealGlass(scene, modifier, radius, tint, p, source, onLongClick, onClick, content)
         return
     }
@@ -132,8 +140,13 @@ fun LiquidGlass(
                 ) else Modifier
             ),
         contentAlignment = Alignment.CenterStart,
-        content = content,
-    )
+    ) {
+        if (kit == null) content()
+        else androidx.compose.runtime.CompositionLocalProvider(
+            LocalInk provides kit.ink,
+            com.nortch.app.ui.common.LocalIconKit provides com.nortch.app.ui.common.LocalIconKit.current?.let { kit.cardIcons },
+        ) { content() }
+    }
 }
 
 /**
@@ -487,6 +500,11 @@ private fun RealGlass(
  */
 @Composable
 fun GlassIcon(app: com.nortch.app.data.AppInfo, size: Dp, shape: String, modifier: Modifier = Modifier) {
+    // (The kit's icons are tiles already.)
+    if (com.nortch.app.ui.common.LocalIconKit.current != null) {
+        com.nortch.app.ui.common.AppIconImage(app, size, "rounded", modifier)
+        return
+    }
     LiquidGlass(modifier.size(size), radius = size * 0.3f) {
         Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
             com.nortch.app.ui.common.AppIconImage(app, size * 0.74f, shape)

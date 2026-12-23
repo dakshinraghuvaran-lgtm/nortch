@@ -3,7 +3,6 @@ package com.nortch.app.ui.common
 import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
-import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +28,7 @@ import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -38,7 +38,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import com.nortch.app.data.Club
-import com.nortch.app.ui.widgets.decodeScaled
+import com.nortch.app.madrid.MadridArt
+import com.nortch.app.madrid.MadridLook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
@@ -53,14 +54,31 @@ import java.io.File
 object ClubBadges {
     val pictures = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     private const val SIDE = 256
+    /** Kept larger on disk, for wallpapers and widgets. */
+    const val BIG = 768
 
     private fun file(ctx: Context, club: String) = File(ctx.filesDir, "badge_$club.png")
+
+    /** The badge at its full size, or null. (Reads a file: not on the main thread.) */
+    fun big(ctx: Context, club: String): Bitmap? = try {
+        file(ctx, club).takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) }
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** Down to [side] px in halves, so thin lines stay clean. */
+    private fun shrink(src: Bitmap, side: Int): Bitmap {
+        var b = src
+        while (maxOf(b.width, b.height) >= side * 2) b = Bitmap.createScaledBitmap(b, (b.width / 2).coerceAtLeast(1), (b.height / 2).coerceAtLeast(1), true)
+        val k = side / maxOf(b.width, b.height).toFloat()
+        return if (k < 1f) Bitmap.createScaledBitmap(b, (b.width * k).toInt().coerceAtLeast(1), (b.height * k).toInt().coerceAtLeast(1), true) else b
+    }
 
     suspend fun load(ctx: Context, club: String) {
         if (club.isEmpty() || pictures.value.containsKey(club)) return
         val b = withContext(Dispatchers.IO) {
             try {
-                file(ctx, club).takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) }?.asImageBitmap()
+                big(ctx, club)?.let { shrink(it, SIDE) }?.asImageBitmap()
             } catch (_: Throwable) {
                 null
             }
@@ -68,14 +86,11 @@ object ClubBadges {
         pictures.value += club to b
     }
 
-    suspend fun set(ctx: Context, club: String, uri: Uri): Boolean {
+    suspend fun set(ctx: Context, club: String, img: Bitmap): Boolean {
         val b = withContext(Dispatchers.IO) {
             try {
-                val img = decodeScaled(ctx, uri, SIDE)?.asAndroidBitmap() ?: return@withContext null
-                val k = SIDE / maxOf(img.width, img.height).toFloat()
-                val small = if (k < 1f) Bitmap.createScaledBitmap(img, (img.width * k).toInt().coerceAtLeast(1), (img.height * k).toInt().coerceAtLeast(1), true) else img
-                file(ctx, club).outputStream().use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                small.asImageBitmap()
+                file(ctx, club).outputStream().use { shrink(img, BIG).compress(Bitmap.CompressFormat.PNG, 100, it) }
+                shrink(img, SIDE).asImageBitmap()
             } catch (_: Throwable) {
                 null
             }
@@ -90,13 +105,32 @@ object ClubBadges {
     }
 }
 
+/** The retro look's cloth: black, with the emblem woven faintly into it (or a white shirt, [white]). */
+private fun DrawScope.retroCloth(white: Boolean, strength: Float) {
+    val w = size.width
+    val h = size.height
+    if (white) {
+        drawRect(Brush.verticalGradient(listOf(Color.White, Color(0xFFEDEDEB))))
+        for ((x, a) in listOf(0.2f to 0.05f, 0.55f to 0.035f, 0.86f to 0.06f)) {
+            drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.5f to Color.Black.copy(alpha = a), 1f to Color.Transparent, startX = w * (x - 0.1f), endX = w * (x + 0.1f)))
+        }
+        return
+    }
+    drawRect(Color(0xFF0B0B0C), alpha = strength)
+    MadridLook.weave.value?.let { t ->
+        drawRect(androidx.compose.ui.graphics.ShaderBrush(androidx.compose.ui.graphics.ImageShader(t, androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated)), alpha = strength)
+    }
+    drawRect(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.1f * strength), Color.Transparent), Offset(w * 0.2f, h * 0.35f), maxOf(w, h) * 0.7f))
+}
+
 /** The shirt: its stripes, or its plain cloth with a soft light across it. [strength] 0–1. */
 private fun DrawScope.shirt(c: Club, strength: Float, stripes: Int) {
     val a = Color(c.main)
     val b = Color(c.second)
     val w = size.width
     val h = size.height
-    if (c.kit == "stripes") {
+    if (c.retro) retroCloth(false, strength)
+    else if (c.kit == "stripes") {
         val sw = w / stripes
         for (k in 0 until stripes) drawRect(if (k % 2 == 0) b else a, Offset(k * sw, 0f), Size(sw + 1f, h), alpha = strength)
     } else {
@@ -123,7 +157,7 @@ fun Modifier.clubStage(c: Club): Modifier = drawWithCache {
     val shade = Brush.verticalGradient(0f to Color.Black, 0.1f to Color.Black, 0.42f to Color.Black.copy(alpha = 0.5f), 1f to Color.Black.copy(alpha = 0.28f))
     val trim = Brush.horizontalGradient(listOf(Color.Transparent, Color(c.trim).copy(alpha = 0.8f), Color.Transparent))
     onDrawBehind {
-        shirt(c, 0.78f, 9)
+        shirt(c, if (c.retro) 1f else 0.78f, 9)
         drawRect(shade)
         drawRect(trim, Offset(0f, size.height - 2.5f * density), Size(size.width, 2.5f * density))
     }
@@ -154,13 +188,23 @@ private fun DrawScope.shield(c: Club, alpha: Float = 1f) {
     drawPath(p, Color(c.trim).copy(alpha = alpha), style = Stroke(size.width * 0.055f))
 }
 
-/** The club's badge: your own picture if you've added one, else Nortch's little shield. */
+/** The club's badge: your own picture if you've added one, else Nortch's little shield. [onWhite]: it sits on something light. */
 @Composable
-fun ClubBadge(c: Club, size: Dp, modifier: Modifier = Modifier) {
+fun ClubBadge(c: Club, size: Dp, modifier: Modifier = Modifier, onWhite: Boolean = false) {
     val pics by ClubBadges.pictures.collectAsState()
     val pic = pics[c.id]
     if (pic != null) {
         Image(pic, c.name, modifier.size(size), contentScale = ContentScale.Fit)
+        return
+    }
+    if (c.retro) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val art = androidx.compose.runtime.remember { MadridArt(ctx) }
+        val ink = if (onWhite) 0xFF0A0A0A.toInt() else 0xFFFFFFFF.toInt()
+        val paper = if (onWhite) 0xFFFFFFFF.toInt() else 0xFF0A0A0A.toInt()
+        androidx.compose.foundation.Canvas(modifier.size(size)) {
+            drawContext.canvas.nativeCanvas.let { art.emblem(it, this.size.width / 2, this.size.height / 2, this.size.height, ink, paper) }
+        }
         return
     }
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
@@ -181,9 +225,16 @@ private fun fixed(dp: Float): TextUnit = TextUnit(dp / androidx.compose.ui.platf
 /** A strip of the shirt, for the club's card in Settings. */
 fun Modifier.clubCloth(c: Club): Modifier = drawWithCache {
     val shade = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.12f), Color.Black.copy(alpha = 0.62f)))
+    // (The white shirt keeps its white: its words are black.)
     onDrawBehind {
-        shirt(c, 1f, 11)
-        drawRect(shade)
+        if (c.retro) {
+            retroCloth(true, 1f)
+            drawRect(Color(0xFF0A0A0A), Offset(0f, size.height * 0.86f), Size(size.width, size.height * 0.14f))
+            drawRect(Color(c.trim), Offset(0f, size.height * 0.81f), Size(size.width, size.height * 0.025f))
+        } else {
+            shirt(c, 1f, 11)
+            drawRect(shade)
+        }
     }
 }
 

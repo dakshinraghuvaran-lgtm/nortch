@@ -71,7 +71,7 @@ import androidx.compose.ui.unit.sp
 import com.nortch.app.data.Apps
 import com.nortch.app.data.Prefs
 import com.nortch.app.ui.search.SearchScreen
-import com.nortch.app.ui.settings.SettingsActivity
+import com.nortch.app.ui.settings.NortchActivity
 import com.nortch.app.ui.widgets.LibrarySheet
 import com.nortch.app.ui.widgets.PickAppsSheet
 import com.nortch.app.ui.widgets.WidgetGallery
@@ -354,7 +354,7 @@ private fun EditBar(state: HomeState) {
         EditButton(Icons.Rounded.Widgets, "Widgets", Modifier.weight(1f)) { state.gallery = true }
         EditButton(Icons.Rounded.Dock, "Dock", Modifier.weight(1f)) { state.dockSheet = true }
         EditButton(Icons.Rounded.Settings, "Settings", Modifier.weight(1f)) {
-            ctx.startActivity(Intent(ctx, SettingsActivity::class.java))
+            ctx.startActivity(Intent(ctx, NortchActivity::class.java))
         }
     }
 }

@@ -56,6 +56,8 @@ import com.nortch.app.data.Prefs
 import com.nortch.app.data.Settings
 import com.nortch.app.island.IslandEvents
 import com.nortch.app.island.Moment
+import com.nortch.app.madrid.MadridLook
+import com.nortch.app.madrid.PictureCrop
 import com.nortch.app.ui.common.Choice
 import com.nortch.app.ui.common.ClubBadge
 import com.nortch.app.ui.common.ClubBadges
@@ -71,9 +73,16 @@ private val Swatches = listOf(
     "#C8102E", "#7A0019", "#F2600C", "#FFC72C", "#006B3F", "#00A651", "#0A8FD8", "#034694", "#132257", "#6A2C91", "#000000", "#8A8D8F", "#FFFFFF",
 )
 
-private fun choose(ctx: android.content.Context, f: (Settings) -> Settings) {
+/** Words on a club's cloth: white with a shadow, or black on the white shirt. */
+private fun onCloth(c: Club?): TextStyle = if (c?.retro == true) TextStyle(color = Color(0xFF0A0A0A)) else Ui.OnWallpaper
+private fun clubFont(c: Club?) = if (c?.retro == true) com.nortch.app.madrid.MadridFont else null
+private fun clubName(c: Club?) = if (c?.retro == true) c.name.uppercase() else c?.name
+
+internal fun choose(ctx: android.content.Context, f: (Settings) -> Settings) {
     Prefs.update(f)
-    if (Prefs.now.iconTheme == "themed") Apps.clearAllIcons()
+    if (Prefs.now.iconTheme != "normal") Apps.clearAllIcons()
+    // Real Madrid has a section of its own: the Nortch opens there next.
+    if (Prefs.now.club == MadridLook.CLUB) IslandEvents.tab.value = "club"
     // The island shows it off right away.
     if (Prefs.now.island.enabled) IslandEvents.show(Moment.Hello())
 }
@@ -82,19 +91,22 @@ private fun choose(ctx: android.content.Context, f: (Settings) -> Settings) {
 @Composable
 internal fun ClubBanner(club: Club?, onClick: () -> Unit) {
     val ctx = LocalContext.current
-    LaunchedEffect(club?.id) { club?.let { ClubBadges.load(ctx, it.id) } }
+    LaunchedEffect(club?.id) {
+        club?.let { ClubBadges.load(ctx, it.id) }
+        if (club?.retro == true) com.nortch.app.madrid.MadridLook.prepare(ctx)
+    }
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().height(70.dp).clip(RoundedCornerShape(16.dp))
             .then(if (club != null) Modifier.clubCloth(club) else Modifier.background(Ui.Panel)).clickable(onClick = onClick).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (club != null) {
-            ClubBadge(club, 42.dp)
+            ClubBadge(club, 42.dp, onWhite = club.retro)
             Spacer(Modifier.width(13.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(club?.name ?: "Football club", style = Ui.OnWallpaper, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(if (club != null) "Your club's theme is on" else "Wear your club's colours", style = Ui.OnWallpaper, fontSize = 12.5.sp, maxLines = 1)
+            Text(clubName(club) ?: "Football club", style = onCloth(club), fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = clubFont(club), maxLines = 1)
+            Text(if (club?.retro == true) "Its kit, icons and shirt, on the Nortch" else if (club != null) "Your club's theme is on" else "Wear your club's colours", style = onCloth(club), fontSize = 12.5.sp, maxLines = 1)
         }
         if (club == null) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { Clubs.list.forEach { ClubBadge(it, 26.dp) } }
     }
@@ -109,17 +121,25 @@ internal fun ClubPage() {
     val scope = rememberCoroutineScope()
     val pics by ClubBadges.pictures.collectAsState()
     LaunchedEffect(Unit) { (Clubs.list.map { it.id } + Clubs.OWN).forEach { ClubBadges.load(ctx, it) } }
+    var crop by remember { mutableStateOf<android.net.Uri?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val id = Prefs.now.club
-        if (uri != null && id.isNotEmpty()) scope.launch {
-            val ok = ClubBadges.set(ctx, id, uri)
-            Toast.makeText(ctx, if (ok) "Badge added" else "Couldn't open that picture", Toast.LENGTH_SHORT).show()
-        }
+        if (Prefs.now.club.isNotEmpty()) crop = uri
+    }
+    crop?.let { uri ->
+        val id = club?.id ?: return@let
+        PictureCrop(uri, ClubBadges.BIG, onDone = { b ->
+            crop = null
+            scope.launch {
+                val ok = ClubBadges.set(ctx, id, b)
+                if (ok && id == MadridLook.CLUB) MadridLook.badgeChanged(ctx)
+                Toast.makeText(ctx, if (ok) "Badge added" else "Couldn't open that picture", Toast.LENGTH_SHORT).show()
+            }
+        }) { crop = null }
     }
     LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(bottom = 40.dp)) {
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Your club's colours on the island, the buttons, the dock and the wallpaper.", color = Ui.InkDim, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
+                Text("Your club's colours on the Nortch. Tap yours to put it on.", color = Ui.InkDim, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
                 Clubs.list.forEach { c -> ClubCard(c, s.club == c.id) { choose(ctx) { it.copy(club = if (it.club == c.id) "" else c.id) } } }
                 val own = Clubs.own(s.clubName, s.clubMain, s.clubSecond, s.clubKit)
                 ClubCard(own, s.club == Clubs.OWN, if (s.clubName.isBlank()) "Any other club" else null) { choose(ctx) { it.copy(club = if (it.club == Clubs.OWN) "" else Clubs.OWN) } }
@@ -133,6 +153,7 @@ internal fun ClubPage() {
                 Choice("Shirt", listOf("stripes" to "Stripes", "plain" to "Plain"), s.clubKit) { v -> Prefs.update { it.copy(clubKit = v) } }
             }
         }
+        if (club?.retro == true) madridPage()
         if (club != null) item {
             Section(club.name) {
                 RowItem(
@@ -146,8 +167,11 @@ internal fun ClubPage() {
                         }
                     },
                 )
-                if (pics[club.id] != null) RowItem("Remove the badge", "Back to Nortch's little shield", Icons.Rounded.Close, onClick = { ClubBadges.clear(ctx, club.id) })
-                RowItem("Set the wallpaper", "Replaces the wallpaper you have now", Icons.Rounded.Wallpaper, onClick = {
+                if (pics[club.id] != null) RowItem("Remove the badge", "Back to Nortch's little shield", Icons.Rounded.Close, onClick = {
+                    ClubBadges.clear(ctx, club.id)
+                    if (club.retro) scope.launch { MadridLook.badgeChanged(ctx) }
+                })
+                if (!club.retro) RowItem("Set the wallpaper", "Replaces the wallpaper you have now", Icons.Rounded.Wallpaper, onClick = {
                     scope.launch {
                         val ok = ClubWallpaper.set(ctx, club)
                         Toast.makeText(ctx, if (ok) "Wallpaper set" else "This phone didn't allow it", Toast.LENGTH_SHORT).show()
@@ -167,14 +191,14 @@ private fun ClubCard(c: Club, on: Boolean, title: String? = null, onClick: () ->
             .clickable(onClick = onClick).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ClubBadge(c, 46.dp)
+        ClubBadge(c, 46.dp, onWhite = c.retro)
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
-            Text(title ?: c.name, style = Ui.OnWallpaper, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(if (title != null) "Pick its name, colours and shirt" else c.cheer, style = Ui.OnWallpaper, fontSize = 12.5.sp, maxLines = 1)
+            Text(title ?: clubName(c)!!, style = onCloth(c), fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = clubFont(c), maxLines = 1)
+            Text(if (title != null) "Pick its name, colours and shirt" else c.cheer, style = onCloth(c), fontSize = 12.5.sp, maxLines = 1)
         }
-        if (on) Box(Modifier.size(26.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Check, "Chosen", tint = Color.Black, modifier = Modifier.size(18.dp))
+        if (on) Box(Modifier.size(26.dp).clip(CircleShape).background(if (c.retro) Color.Black else Color.White), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Check, "Chosen", tint = if (c.retro) Color.White else Color.Black, modifier = Modifier.size(18.dp))
         }
     }
 }

@@ -82,7 +82,6 @@ import java.util.Date
 
 private val Dim = Color.White.copy(alpha = 0.55f)
 private val Yellow = Color(0xFFFFD60A)
-private val Green = Color(0xFF30D158)
 
 /**
  * Notes and to-dos in the island: jot one down (typed or spoken), tick it off, pin it, or
@@ -134,6 +133,7 @@ private fun NoteList(notes: List<Note>, onOpen: (String) -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     val typing by IslandEvents.typing.collectAsState()
     val listening by Voice.listening.collectAsState()
+    val ink = cardInk()
     val focus = remember { FocusRequester() }
     Typing(focus)
     var draft by remember { mutableStateOf("") }
@@ -169,18 +169,18 @@ private fun NoteList(notes: List<Note>, onOpen: (String) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(36.dp).clip(CircleShape).clickable { task = !task }, contentAlignment = Alignment.Center) {
-                    Icon(if (task) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, if (task) "To-do" else "Make it a to-do", tint = if (task) Green else Dim, modifier = Modifier.size(20.dp))
+                    Icon(if (task) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, if (task) "To-do" else "Make it a to-do", tint = if (task) ink.good else ink.dim, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.width(2.dp))
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (draft.isEmpty()) Text(
                         if (listening) "Listening…" else if (task) "Add a to-do…" else "Write a note…",
-                        color = Color.White.copy(alpha = 0.38f), fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = ink.faint, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     BasicTextField(
                         draft, { draft = it }, singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 14.5.sp),
-                        cursorBrush = SolidColor(Yellow),
+                        textStyle = TextStyle(color = ink.main, fontSize = 14.5.sp),
+                        cursorBrush = SolidColor(ink.accent),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                         // Done adds it and stays ready for the next one (a shopping list, say).
                         keyboardActions = KeyboardActions(onDone = {
@@ -196,7 +196,7 @@ private fun NoteList(notes: List<Note>, onOpen: (String) -> Unit) {
             }
             Spacer(Modifier.width(7.dp))
             // Words written: add them. Nothing yet: say it.
-            if (draft.isNotBlank() && !listening) RoundButton(Icons.Rounded.Add, Color(0xFF0A84FF)) { add() }
+            if (draft.isNotBlank() && !listening) RoundButton(Icons.Rounded.Add, goColor()) { add() }
             else RoundButton(if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic, if (listening) Color(0xFFFF453A) else Color.Transparent) {
                 if (listening) Voice.stop()
                 else Voice.listen(ctx, { t, _ -> draft = t }) { why ->
@@ -249,6 +249,7 @@ private fun NoteRow(n: Note, menu: Boolean, onOpen: () -> Unit, onMenu: () -> Un
     val ctx = LocalContext.current
     val view = LocalView.current
     LiquidGlass(Modifier.fillMaxWidth(), radius = 16.dp, onLongClick = onMenu, onClick = onOpen) {
+        val ink = LocalInk.current
         Column {
             Row(Modifier.padding(start = if (n.task) 4.dp else 13.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (n.task) Box(
@@ -257,21 +258,21 @@ private fun NoteRow(n: Note, menu: Boolean, onOpen: () -> Unit, onMenu: () -> Un
                         Notes.toggleDone(n.id)
                     },
                     contentAlignment = Alignment.Center,
-                ) { Icon(if (n.done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, if (n.done) "Done" else "Tick off", tint = if (n.done) Green else Color.White.copy(alpha = 0.7f), modifier = Modifier.size(21.dp)) }
+                ) { Icon(if (n.done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, if (n.done) "Done" else "Tick off", tint = if (n.done) ink.good else ink.main.copy(alpha = 0.7f), modifier = Modifier.size(21.dp)) }
                 Column(Modifier.weight(1f).padding(vertical = 9.dp)) {
                     Text(
-                        n.short, color = Color.White.copy(alpha = if (n.done) 0.45f else 1f), fontSize = 13.5.sp, lineHeight = 18.sp,
+                        n.short, color = ink.main.copy(alpha = if (n.done) 0.45f else 1f), fontSize = 13.5.sp, lineHeight = 18.sp,
                         maxLines = if (n.task) 2 else 3, overflow = TextOverflow.Ellipsis,
                         textDecoration = if (n.done) TextDecoration.LineThrough else null,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (n.pinned) Icon(Icons.Rounded.PushPin, "Pinned", tint = Yellow, modifier = Modifier.padding(end = 4.dp).size(11.dp))
-                        if (n.remindAt > 0) Text("⏰ ${whenText(n.remindAt)}", color = Yellow, fontSize = 10.5.sp, maxLines = 1)
-                        else Text(ago(n.at), color = Dim, fontSize = 10.5.sp, maxLines = 1)
+                        if (n.pinned) Icon(Icons.Rounded.PushPin, "Pinned", tint = ink.accent, modifier = Modifier.padding(end = 4.dp).size(11.dp))
+                        if (n.remindAt > 0) Text("⏰ ${whenText(n.remindAt)}", color = ink.accent, fontSize = 10.5.sp, maxLines = 1)
+                        else Text(ago(n.at), color = ink.dim, fontSize = 10.5.sp, maxLines = 1)
                     }
                 }
                 Box(Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onMenu), contentAlignment = Alignment.Center) {
-                    Icon(if (menu) Icons.Rounded.Close else Icons.Rounded.MoreHoriz, if (menu) "Close" else "More", tint = Dim, modifier = Modifier.size(18.dp))
+                    Icon(if (menu) Icons.Rounded.Close else Icons.Rounded.MoreHoriz, if (menu) "Close" else "More", tint = ink.dim, modifier = Modifier.size(18.dp))
                 }
             }
             if (menu) NoteMenu(n, ctx, onMenu, onRemove)
@@ -288,7 +289,7 @@ private fun NoteMenu(n: Note, ctx: Context, onClose: () -> Unit, onRemove: () ->
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (times) reminderTimes(System.currentTimeMillis()).forEach { (label, at) ->
-            Pill(label, Yellow) {
+            Pill(label, LocalInk.current.accent) {
                 Notes.remind(n.id, at)
                 onClose()
             }
@@ -315,14 +316,14 @@ private fun NoteMenu(n: Note, ctx: Context, onClose: () -> Unit, onRemove: () ->
                 } catch (_: Exception) {
                 }
             }
-            Pill("Remove", Color(0xFFFF6961), onRemove)
+            Pill("Remove", LocalInk.current.bad, onRemove)
         }
     }
 }
 
 @Composable
-private fun Pill(label: String, color: Color = Color.White, onClick: () -> Unit) {
-    Box(Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(Color(0x24FFFFFF)).clickable(onClick = onClick).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+private fun Pill(label: String, color: Color = LocalInk.current.main, onClick: () -> Unit) {
+    Box(Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (LocalKit.current != null) LocalInk.current.chip else Color(0x24FFFFFF)).clickable(onClick = onClick).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
         Text(label, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
@@ -346,8 +347,8 @@ private fun NoteEditor(id: String, onDone: () -> Unit) {
         Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(18.dp)).liquidGlass(18.dp).padding(horizontal = 14.dp, vertical = 11.dp)) {
             BasicTextField(
                 value, { value = it },
-                textStyle = TextStyle(color = Color.White, fontSize = 15.sp, lineHeight = 21.sp),
-                cursorBrush = SolidColor(Yellow),
+                textStyle = TextStyle(color = cardInk().main, fontSize = 15.sp, lineHeight = 21.sp),
+                cursorBrush = SolidColor(cardInk().accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier.fillMaxSize().focusRequester(focus),
             )
@@ -356,13 +357,13 @@ private fun NoteEditor(id: String, onDone: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (typing) "Saved as you type" else "Tap to change it", color = Dim, fontSize = 11.sp, modifier = Modifier.weight(1f).padding(start = 4.dp))
             Box(
-                Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(Yellow).clickable {
+                Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(LocalKit.current?.paper ?: Yellow).clickable {
                     keyboard?.hide()
                     IslandEvents.typing.value = false
                     onDone()
                 }.padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text("Done", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+            ) { Text("Done", color = LocalKit.current?.ink?.main ?: Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
         }
     }
 }

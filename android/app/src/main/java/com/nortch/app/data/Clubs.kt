@@ -15,7 +15,7 @@ data class Club(
     val trim: Int,
     /** A plain shirt's cloth, as it looks in the shade of the open island. */
     val cloth: Int,
-    /** "stripes" | "plain" */
+    /** "stripes" | "plain" | "retro" (black and white, stencil letters: the full Real Madrid design) */
     val kit: String,
     /** Bright on black: the lit tab, the music bars, the beat glow. */
     val glow: Int,
@@ -24,15 +24,19 @@ data class Club(
     /** The island's thin edge, left to right. */
     val edge: List<Int>,
     val cheer: String,
-)
+    /** The light that moves behind real liquid glass. */
+    val light: Int = glow,
+) {
+    val retro get() = kit == "retro"
+}
 
 object Clubs {
     const val OWN = "own"
 
     val list = listOf(
         Club(
-            "realmadrid", "Real Madrid", "RM", c(0xFFFFFF), c(0x00529F), c(0xFEBE10), c(0x51648C), "plain",
-            glow = c(0xFEBE10), accent = c(0x2F74D0), edge = listOf(c(0xFFFFFF), c(0xFEBE10), c(0xFFFFFF)), cheer = "¡Hala Madrid!",
+            "realmadrid", "Real Madrid", "RM", c(0xFFFFFF), c(0x0A0A0A), c(0xC79A48), c(0x141414), "retro",
+            glow = c(0xFFFFFF), accent = c(0xA87B2A), edge = listOf(c(0xFFFFFF), c(0xD9AE5B), c(0xFFFFFF)), cheer = "¡Hala Madrid!", light = c(0x8A7A58),
         ),
         Club(
             "barcelona", "Barcelona", "FCB", c(0xA50044), c(0x004D98), c(0xEDBB00), c(0x004D98), "stripes",

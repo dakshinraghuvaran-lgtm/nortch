@@ -255,7 +255,10 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     val ringing by IslandTimer.ringing.collectAsState()
     val waitingNow by Notifs.waiting.collectAsState()
     val club = remember(s.club, s.clubName, s.clubMain, s.clubSecond, s.clubKit) { com.nortch.app.data.Clubs.of(s) }
-    LaunchedEffect(club?.id) { club?.let { com.nortch.app.ui.common.ClubBadges.load(ctx, it.id) } }
+    LaunchedEffect(club?.id) {
+        club?.let { com.nortch.app.ui.common.ClubBadges.load(ctx, it.id) }
+        if (club?.retro == true) com.nortch.app.madrid.MadridLook.prepare(ctx)
+    }
     val density = LocalDensity.current
     val screenW = LocalConfiguration.current.screenWidthDp.dp
     // (Older Androids leave the bars out of the first number.)
@@ -300,7 +303,9 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         }
     }
     val mediaOn = np != null && np!!.title.isNotBlank() && (np!!.playing || lingering)
-    val tabNow = if (tab == "music" && np == null) "apps" else tab
+    // Where it opens with no music on and nowhere to go back to: your club's own section, if it has one.
+    val homeTab = if (club?.retro == true) "club" else "apps"
+    val tabNow = if (tab == "music" && np == null) homeTab else if (tab == "club" && club?.retro != true) "apps" else tab
     val view = when {
         !i.enabled || hidden -> View.NONE
         call?.incoming == true && i.calls -> View.CALL_IN
@@ -385,7 +390,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
     }
     // The tab a pull-down (or a tap) opens: the music, else where you were — but never
     // straight into Search, so the keyboard doesn't jump up by surprise.
-    val pullTab = if (np != null) "music" else if (tabNow == "search") "apps" else tabNow
+    val pullTab = if (np != null) "music" else if (tabNow == "search") homeTab else tabNow
 
     /** The notch's side curves into the top edge: gentle on small views, fuller on big ones. */
     fun earOf(h: Dp) = if (!notch) 0.dp else if (h <= 60.dp) 9.dp else 15.dp
@@ -427,6 +432,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
             "notes" -> 350.dp
             "clips", "search" -> 330.dp
             "apps" -> 336.dp
+            "club" -> 334.dp
             "shelf" -> 214.dp
             else -> 252.dp
         })
@@ -665,6 +671,9 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         }
     }
 
+    // The Real Madrid design: its cards and app icons, for everything inside the island.
+    val kitLook = if (club?.retro == true) KitLook.of(s.kit) else null
+    androidx.compose.runtime.CompositionLocalProvider(LocalKit provides kitLook, com.nortch.app.ui.common.LocalIconKit provides kitLook?.icons?.takeIf { s.kitIcons }) {
     Box(
         Modifier.fillMaxSize().islandGestures(ctl, press, side, feelScope, with(density) { 4.dp.toPx() }),
         contentAlignment = Alignment.TopCenter,
@@ -695,13 +704,19 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                     spotShadowColor = tint
                 }
                 .then(
-                    if (notch) Modifier.drawBehind {
+                    if (notch) Modifier.drawWithContent {
                         val path = notchPath(size.width, size.height, ar.value, ae.value)
                         drawPath(path, Color.Black)
                         val l = if (glowOn) level.value else 0f
                         if (l > 0.05f) drawPath(path, tint.copy(alpha = 0.25f + 0.6f * l), style = Stroke((1.5f + 2.5f * l).dp.toPx()))
-                        else if (edge != null) drawPath(path, edge, style = Stroke(1.5.dp.toPx()))
-                        else if (i.outline) drawPath(path, Color.White.copy(alpha = 0.2f), style = Stroke(1.1.dp.toPx()))
+                        drawContent()
+                        // Over what's inside, so the edge runs unbroken round the corners (but not along the screen's own edge).
+                        if (l <= 0.05f && (edge != null || i.outline)) {
+                            val wide = (if (edge != null) 1.5.dp else 1.1.dp).toPx()
+                            clipRect(left = -wide, top = wide, right = size.width + wide, bottom = size.height + wide) {
+                                if (edge != null) drawPath(path, edge, style = Stroke(wide)) else drawPath(path, Color.White.copy(alpha = 0.2f), style = Stroke(wide))
+                            }
+                        }
                     } else Modifier.background(Color.Black).drawWithContent {
                         drawContent()
                         val r = androidx.compose.ui.geometry.CornerRadius(ar.value)
@@ -763,6 +778,11 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
                         View.DONE -> progress?.let { Box(Modifier.padding(top = top - 6.dp)) { DoneView(it) } }
                         View.IDLE -> Box(Modifier.fillMaxSize().padding(horizontal = if (notch) 7.dp else 12.dp), contentAlignment = Alignment.CenterStart) {
                             if (club != null) com.nortch.app.ui.common.ClubBadge(club, h0 * 0.5f)
+                            // (On the camera's other side: how many European Cups.)
+                            if (club?.retro == true) Text(
+                                "${com.nortch.app.madrid.HONOURS[0].count}", color = Color.White, fontSize = with(density) { (h0 * 0.42f).toSp() }, fontWeight = FontWeight.Bold,
+                                fontFamily = com.nortch.app.madrid.MadridFont, maxLines = 1, modifier = Modifier.align(Alignment.CenterEnd),
+                            )
                         }
                         else -> Box(Modifier.fillMaxSize())
                     }
@@ -858,6 +878,7 @@ fun IslandUi(hidden: Boolean, camera: Camera?, statusBar: Int = 0, onWindow: (Wi
         }
     }
     @Suppress("UNUSED_EXPRESSION") abs(0)
+    }
 }
 
 private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
@@ -1122,7 +1143,7 @@ private fun Modifier.islandGestures(
 private fun ClubHello(c: com.nortch.app.data.Club) {
     Split(
         { com.nortch.app.ui.common.ClubBadge(c, 22.dp) },
-        { Text(c.cheer, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        { Text(if (c.retro) c.cheer.uppercase() else c.cheer, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, fontFamily = if (c.retro) com.nortch.app.madrid.MadridFont else null, maxLines = 1, overflow = TextOverflow.Ellipsis) },
     )
 }
 

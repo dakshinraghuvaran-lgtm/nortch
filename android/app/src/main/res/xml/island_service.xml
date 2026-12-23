@@ -6,5 +6,5 @@
     android:canRequestFilterKeyEvents="true"
     android:canRetrieveWindowContent="true"
     android:notificationTimeout="300"
-    android:settingsActivity="com.nortch.app.ui.settings.SettingsActivity"
+    android:settingsActivity="com.nortch.app.ui.settings.NortchActivity"
     android:description="@string/island_service_description" />

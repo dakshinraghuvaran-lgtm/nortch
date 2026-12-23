@@ -20,7 +20,7 @@ import android.view.WindowManager
 import com.nortch.app.CrashLog
 import com.nortch.app.R
 import com.nortch.app.data.Prefs
-import com.nortch.app.ui.settings.SettingsActivity
+import com.nortch.app.ui.settings.NortchActivity
 
 /**
  * The always-on island: when "Enable Nortch" is on, this keeps the island on screen
@@ -107,7 +107,7 @@ class IslandOverlayService : Service() {
                 description = "Keeps the island on screen. You can hide this notification in Android's settings."
             })
         }
-        val open = PendingIntent.getActivity(this, 0, Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 0, Intent(this, NortchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
         val n = b.setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Nortch island is on")

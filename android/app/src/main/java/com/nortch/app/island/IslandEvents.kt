@@ -27,7 +27,7 @@ object IslandEvents {
     val moment = MutableStateFlow<Moment?>(null)
     /** The island is open (the big panel: Music, Search, Alerts, Shelf, Clips, Apps). */
     val expanded = MutableStateFlow(false)
-    /** Which part of the open island: "music" | "controls" | "search" | "alerts" | "notes" | "shelf" | "clips" | "apps". */
+    /** Which part of the open island: "club" (Real Madrid's own) | "music" | "controls" | "search" | "alerts" | "notes" | "shelf" | "clips" | "apps". */
     val tab = MutableStateFlow("music")
     /** Typing in the island (search, a reply): it takes the keyboard focus only then. */
     val typing = MutableStateFlow(false)

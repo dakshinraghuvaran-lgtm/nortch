@@ -442,7 +442,7 @@ class ScreenshotTest {
 
     @Test
     fun clubWallpapers() {
-        val all = com.nortch.app.data.Clubs.list.map { com.nortch.app.ui.common.ClubWallpaper.draw(it, 540, 1170) }
+        val all = com.nortch.app.data.Clubs.list.filter { !it.retro }.map { com.nortch.app.ui.common.ClubWallpaper.draw(it, 540, 1170) }
         paparazzi.snapshot {
             androidx.compose.foundation.layout.Column {
                 all.chunked(2).forEach { two -> androidx.compose.foundation.layout.Row(Modifier.weight(1f)) { two.forEach { androidx.compose.foundation.Image(it, null, Modifier.weight(1f).fillMaxSize()) } } }

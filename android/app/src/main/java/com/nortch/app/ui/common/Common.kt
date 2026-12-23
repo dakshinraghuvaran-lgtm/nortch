@@ -26,6 +26,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,17 +96,41 @@ fun RoundButton(icon: ImageVector, desc: String, modifier: Modifier = Modifier, 
     ) { Icon(icon, desc, tint = tint, modifier = Modifier.size(size * 0.5f)) }
 }
 
+/** The black and white app icons around here ("kit", "kitblack"…, see KitIcons), or null for the apps' own. Only the island sets it. */
+val LocalIconKit = androidx.compose.runtime.compositionLocalOf<String?> { null }
+
 /** An app's icon in the chosen shape (drawn off the main thread, then cached). */
 @Composable
 fun AppIconImage(app: AppInfo, size: Dp, shape: String, modifier: Modifier = Modifier, version: Int = 0, quality: Float = 1f) {
     val px = with(LocalDensity.current) { (size * quality).roundToPx() }
-    var bmp by remember(app.key, px, shape, version) { mutableStateOf(Apps.cached(app, px, shape)) }
-    LaunchedEffect(app.key, px, shape, version) {
+    val kit = LocalIconKit.current
+    if (kit != null) {
+        KitIcon(app, size, px, if (shape == "circle") "circle" else "rounded", kit, modifier)
+        return
+    }
+    // (Drawn again when an app changes its icon or you change how icons look.)
+    val look by Apps.version.collectAsState()
+    var bmp by remember(app.key, px, shape, version, look) { mutableStateOf(Apps.cached(app, px, shape)) }
+    LaunchedEffect(app.key, px, shape, version, look) {
         if (bmp == null) bmp = Apps.icon(app, px, shape)
     }
     val b = bmp
     if (b != null) Image(b, app.label, modifier.size(size), contentScale = ContentScale.Fit)
     else Box(modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(Color(0x33FFFFFF)))
+}
+
+@Composable
+private fun KitIcon(app: AppInfo, size: Dp, px: Int, shape: String, kit: String, modifier: Modifier) {
+    val look by Apps.version.collectAsState()
+    val inspect = androidx.compose.ui.platform.LocalInspectionMode.current
+    var bmp by remember(app.key, px, shape, kit, look) { mutableStateOf(if (inspect) Apps.kitIcon(app, px, shape, kit) else Apps.kitCached(app, px, shape, kit)) }
+    LaunchedEffect(app.key, px, shape, kit, look) {
+        if (bmp == null) bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Apps.kitIcon(app, px, shape, kit) }
+    }
+    val b = bmp
+    if (b != null) Image(b, app.label, modifier.size(size), contentScale = ContentScale.Fit)
+    // (Its plain tile for a moment, the first time: nothing jumps when the drawing comes.)
+    else Box(modifier.size(size).clip(if (shape == "circle") CircleShape else RoundedCornerShape(size * 0.24f)).background(Color(com.nortch.app.madrid.KitIcons.paper(kit))))
 }
 
 @Composable

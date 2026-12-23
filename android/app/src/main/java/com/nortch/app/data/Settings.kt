@@ -162,6 +162,13 @@ data class Settings(
     val clubMain: String = "#C8102E",
     val clubSecond: String = "#FFFFFF",
     val clubKit: String = "stripes",
+    /** The Real Madrid design: "home" (white) | "away" (black) | "gold". */
+    val kit: String = "home",
+    /** Your name and number on its shirts. */
+    val shirtName: String = "Cris",
+    val shirtNumber: String = "7",
+    /** The design's black and white app icons, inside the island. */
+    val kitIcons: Boolean = true,
     /** "clear" | "normal" | "frosted" */
     val glass: String = "normal",
     /** "system" | "circle" | "squircle" | "rounded" | "square" | "teardrop" */
@@ -202,7 +209,7 @@ data class Settings(
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("theme", theme); put("accent", accent); put("glass", glass)
-        put("club", club); put("clubName", clubName); put("clubMain", clubMain); put("clubSecond", clubSecond); put("clubKit", clubKit); put("iconShape", iconShape); put("iconTheme", iconTheme)
+        put("club", club); put("clubName", clubName); put("clubMain", clubMain); put("clubSecond", clubSecond); put("clubKit", clubKit); put("kit", kit); put("shirtName", shirtName); put("shirtNumber", shirtNumber); put("kitIcons", kitIcons); put("iconShape", iconShape); put("iconTheme", iconTheme)
         put("iconPack", iconPack); put("homeIconSize", homeIconSize); put("homeColumns", homeColumns); put("homeRows", homeRows)
         put("homeLabels", homeLabels); put("homeApps", JSONArray(homeApps)); put("hidden", JSONArray(hidden)); put("widgetsPage", widgetsPage)
         put("folders", JSONArray().apply {
@@ -277,6 +284,10 @@ data class Settings(
                     clubMain = o.optString("clubMain", def.clubMain),
                     clubSecond = o.optString("clubSecond", def.clubSecond),
                     clubKit = o.optString("clubKit", def.clubKit),
+                    kit = o.optString("kit", def.kit),
+                    shirtName = o.optString("shirtName", def.shirtName),
+                    shirtNumber = o.optString("shirtNumber", def.shirtNumber),
+                    kitIcons = o.optBoolean("kitIcons", def.kitIcons),
                     glass = o.optString("glass", def.glass),
                     iconShape = o.optString("iconShape", def.iconShape),
                     iconTheme = o.optString("iconTheme", def.iconTheme),

@@ -102,11 +102,14 @@ fun Dock(state: HomeState, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
     val apps = if (state.dragging) state.dockWork.toList() else d.apps.filter { it.startsWith("folder:") || Apps.get(it) != null }
     val shape = if (d.iconShape == "same") settings.iconShape else d.iconShape
-    val size = d.iconSize.dp
     val gap = d.gap.dp
+    // All of one size, small enough to fit a narrow screen.
+    val cells = minOf(apps.size, d.perPage) + (if (d.searchButton) 1 else 0) + (if (d.drawerButton) 1 else 0)
+    val room = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - (d.sideMargin.dp + d.padding.dp + 2.dp) * 2 - gap * (cells - 1).coerceAtLeast(0)
+    val size = d.iconSize.dp.coerceAtMost((room / cells.coerceAtLeast(1)).coerceAtLeast(24.dp))
     val pages = maxOf(1, ceil(apps.size / d.perPage.toFloat()).toInt())
     val magnify = d.magnify && pages == 1 && !state.dragging
-    val tint = if (d.albumTint && now?.playing == true) Color(now!!.color) else com.nortch.app.data.Clubs.of(settings)?.let { Color(it.accent) }
+    val tint = if (d.albumTint && now?.playing == true) Color(now!!.color) else com.nortch.app.data.Clubs.of(settings)?.takeIf { !it.retro }?.let { Color(it.accent) }
 
     // Finger position along the dock (for magnification), root px; NaN = not touching.
     var fingerX by remember { mutableFloatStateOf(Float.NaN) }

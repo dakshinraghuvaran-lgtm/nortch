@@ -167,7 +167,7 @@ object Apps {
     private fun cacheKey(app: AppInfo, sizePx: Int, shape: String) = "${app.key}|$sizePx|$shape|$packName|${themeTint()}"
 
     /** The accent colour when icons are "themed" (one colour), else 0. */
-    private fun themeTint(): Int = Prefs.now.let { if (it.iconTheme == "themed" && Build.VERSION.SDK_INT >= 33) Clubs.of(it)?.accent ?: Accents.argb(it.accent) else 0 }
+    private fun themeTint(): Int = Prefs.now.let { if (it.iconTheme == "themed" && Build.VERSION.SDK_INT >= 33) Clubs.of(it)?.takeIf { c -> !c.retro }?.accent ?: Accents.argb(it.accent) else 0 }
 
     /** The icon if it's already been drawn (no waiting). */
     fun cached(app: AppInfo, sizePx: Int, shape: String): ImageBitmap? = icons.get(cacheKey(app, sizePx, shape))
@@ -194,6 +194,20 @@ object Apps {
                 null
             }
         }
+    }
+
+    /* The island's own icons in the Real Madrid design ([theme]: a KitIcons tile). Only the island shows them. */
+
+    private fun kitKey(app: AppInfo, sizePx: Int, shape: String, theme: String) = "${app.key}|$sizePx|$shape|$theme"
+
+    fun kitCached(app: AppInfo, sizePx: Int, shape: String, theme: String): ImageBitmap? = if (::icons.isInitialized) icons.get(kitKey(app, sizePx, shape, theme)) else null
+
+    /** Draws it and keeps it with the other icons. (Not on the main thread.) */
+    fun kitIcon(app: AppInfo, sizePx: Int, shape: String, theme: String): ImageBitmap? = kitCached(app, sizePx, shape, theme) ?: try {
+        val own = previewIcon?.let { android.graphics.drawable.BitmapDrawable(null as Resources?, it(app, 192)) } ?: ctx.packageManager.getActivityIcon(ComponentName(app.pkg, app.cls))
+        com.nortch.app.madrid.KitIcons.render(app.pkg, app.cls, own, sizePx, shape, theme).asImageBitmap().also { icons.put(kitKey(app, sizePx, shape, theme), it) }
+    } catch (_: Throwable) {
+        null
     }
 
     private fun currentPack(): IconPack? {
