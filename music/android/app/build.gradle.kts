@@ -22,6 +22,8 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         cloud.forEach { (k, v) -> buildConfigField("String", k.uppercase(), "\"$v\"") }
+        // (The test cloud on this computer has no https.)
+        manifestPlaceholders["clear"] = "${project.hasProperty("testCloud")}"
         buildConfigField("boolean", "TEST_CLOUD", "${project.hasProperty("testCloud")}")
     }
 
@@ -76,6 +78,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
+    // (Firebase brings an old one.)
+    implementation("androidx.fragment:fragment:1.8.5")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")

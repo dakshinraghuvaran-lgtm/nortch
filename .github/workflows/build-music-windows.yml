@@ -54,6 +54,12 @@ jobs:
           $b = New-Object System.Drawing.Bitmap $r.Width, $r.Height
           [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
           $b.Save("$pwd\screen.png")
+          # A page that didn't load is one flat color.
+          $seen = @{}
+          for ($x = 0; $x -lt $r.Width; $x += 7) { for ($y = 0; $y -lt $r.Height; $y += 7) { $seen[$b.GetPixel($x, $y).ToArgb()] = 1 } }
+          $mid = 0
+          for ($x = [int]($r.Width * .35); $x -lt $r.Width * .65; $x += 2) { for ($y = [int]($r.Height * .3); $y -lt $r.Height * .7; $y += 2) { if ($b.GetPixel($x, $y).GetBrightness() -gt .8) { $mid++ } } }
+          "Screen $($r.Width)x$($r.Height): $($seen.Count) colors, $mid light points in the middle (text)"
           $app.Refresh()
           if ($app.HasExited) { throw "It closed by itself (code $($app.ExitCode))" }
           "Window: $($app.MainWindowTitle), memory $([int]($app.WorkingSet64 / 1MB)) MB"

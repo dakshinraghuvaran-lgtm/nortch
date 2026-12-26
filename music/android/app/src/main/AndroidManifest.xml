@@ -14,7 +14,8 @@
         android:icon="@mipmap/ic_launcher"
         android:label="Nortch Music"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Music">
+        android:theme="@style/Theme.Music"
+        android:usesCleartextTraffic="${clear}">
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
