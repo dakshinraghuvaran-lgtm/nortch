@@ -1621,7 +1621,7 @@ function SongLyrics() {
     : data.status === "loading"
       ? "Looking…"
       : best
-        ? `${best.synced ? "Timed lyrics" : "Words only, no timings yet"} · ${best.source === "You" ? "pasted by you" : best.source}`
+        ? `${best.rough ? "Timed for another version of the song, may be a bit early or late" : best.synced ? "Timed lyrics" : "Words only, no timings yet"} · ${best.source === "You" ? "pasted by you" : best.source}`
         : data.status === "instrumental"
           ? "Instrumental"
           : "No lyrics found yet. Nortch looks again when you play it later, or paste them yourself.";

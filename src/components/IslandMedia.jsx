@@ -3,6 +3,8 @@ import { AnimatePresence, motion, useAnimationControls } from "framer-motion";
 import { MicVocal, PictureInPicture2 } from "lucide-react";
 import { mmss } from "../hooks/useNowPlaying";
 import { setHitPinned } from "../hooks/useHitArea";
+import { invoke } from "../lib/tauri";
+import { stamp } from "../lib/lyricsPick";
 import { scriptInfo } from "../hooks/useLyrics";
 
 const SPRING = { type: "spring", stiffness: 420, damping: 32 };
@@ -71,6 +73,16 @@ export function CompactLyrics({ media, lyrics }) {
  * Click a line to jump there.
  */
 export function LyricsPanel({ media, lyrics, onHold, onClassic, onScript, onFloat, floating = false, look = "nortch" }) {
+  // "" | "match" (click the line being sung) | "tap" (time the words yourself)
+  const [mode, setMode] = useState("");
+  const key = trackKey(media);
+  useEffect(() => setMode(""), [key, lyrics.synced]);
+  useEffect(() => {
+    if (mode !== "tap") return;
+    onHold?.(true); // stays open until every line is timed
+    return () => onHold?.(false);
+  }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (mode === "tap") return <TapTimings media={media} lyrics={lyrics} onDone={() => setMode("")} />;
   return (
     <div className="flex h-full flex-col px-5 pt-4 text-white">
       <div className="flex items-center gap-3">
@@ -126,20 +138,163 @@ export function LyricsPanel({ media, lyrics, onHold, onClassic, onScript, onFloa
         </div>
       </div>
 
-      {lyrics.synced ? (
-        <SyncedLines media={media} lyrics={lyrics} look={look} />
-      ) : (
-        <div
-          onWheel={(e) => e.stopPropagation()}
-          className="mt-2 h-[136px] overflow-y-auto pr-1 text-[14px] font-semibold leading-relaxed text-white/85 [mask-image:linear-gradient(transparent,#000_10%,#000_88%,transparent)] [scrollbar-width:none]"
-        >
-          <div dir="auto" className="whitespace-pre-line py-2">
-            {lyrics.plain}
-          </div>
-        </div>
-      )}
+      <div className="group relative">
+        {lyrics.synced ? (
+          <SyncedLines
+            media={media}
+            lyrics={lyrics}
+            look={look}
+            onPick={
+              mode === "match"
+                ? (l) => {
+                    lyrics.match(l.t);
+                    setMode("");
+                  }
+                : null
+            }
+          />
+        ) : (
+          <PlainLines media={media} text={lyrics.plain} />
+        )}
+        <LyricsTiming lyrics={lyrics} matching={mode === "match"} onMatch={() => setMode((m) => (m ? "" : "match"))} onTap={() => setMode("tap")} />
+      </div>
 
       <Scrubber media={media} fill="#ffffff" onHold={onHold} onDark compact wavy={look === "echo"} />
+    </div>
+  );
+}
+
+/** Words without timings: they move along with the song (until you scroll them yourself). */
+function PlainLines({ media, text }) {
+  const box = useRef(null);
+  const byHand = useRef(false);
+  const f = media.durationMs > 0 ? Math.min(1, media.positionMs / media.durationMs) : 0;
+  useEffect(() => {
+    byHand.current = false;
+  }, [text]);
+  useEffect(() => {
+    const b = box.current;
+    if (b && !byHand.current) b.scrollTo({ top: f * b.scrollHeight - b.clientHeight / 2, behavior: "smooth" });
+  }, [Math.round(f * 100), text]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div
+      ref={box}
+      onWheel={(e) => {
+        e.stopPropagation();
+        byHand.current = true;
+      }}
+      className="mt-2 h-[136px] overflow-y-auto pr-1 text-[14px] font-semibold leading-relaxed text-white/85 [mask-image:linear-gradient(transparent,#000_10%,#000_88%,transparent)] [scrollbar-width:none]"
+    >
+      <div dir="auto" className="whitespace-pre-line py-2">
+        {text}
+      </div>
+    </div>
+  );
+}
+
+/** In the corner of the lyrics: move them earlier or later, line them up, or time them yourself. */
+function LyricsTiming({ lyrics, matching, onMatch, onTap }) {
+  const b = "rounded-full px-2 py-[3px] hover:bg-white/20";
+  const pill = "absolute bottom-0 right-0 flex items-center gap-0.5 rounded-full bg-black/45 p-0.5 text-[11px] font-semibold text-white/90 backdrop-blur-md transition-opacity";
+  if (!lyrics.synced) {
+    return lyrics.rows.length > 1 ? (
+      <div className={pill}>
+        <button className={b} onClick={onTap} title="Nobody has timings for this song yet. Make them once by tapping along.">
+          Add timings
+        </button>
+      </div>
+    ) : null;
+  }
+  if (matching) {
+    return (
+      <div className={pill}>
+        <span className="pl-2">Click the line you hear now</span>
+        <button className={b} onClick={onMatch}>
+          Cancel
+        </button>
+      </div>
+    );
+  }
+  const o = lyrics.offset ?? 0;
+  return (
+    <div className={`${pill} ${lyrics.rough ? "" : "opacity-0 focus-within:opacity-100 group-hover:opacity-100"}`}>
+      <button className={b} onClick={() => lyrics.nudge(-500)} title="Lyrics are early: show them later">
+        ‹
+      </button>
+      <button className={`${b} tabular-nums`} onClick={lyrics.resetOffset} title="Lyrics timing for this song (click to reset)">
+        {o ? `${o > 0 ? "+" : "−"}${(Math.abs(o) / 1000).toFixed(1)}s` : "Timing"}
+      </button>
+      <button className={b} onClick={() => lyrics.nudge(500)} title="Lyrics are late: show them earlier">
+        ›
+      </button>
+      <button className={b} onClick={onMatch} title="Line the words up with the song: click the line you hear">
+        Match
+      </button>
+    </div>
+  );
+}
+
+/** Time the words yourself: click when each line starts. Saved for this song on this PC. */
+function TapTimings({ media, lyrics, onDone }) {
+  // (The words as they are now: they don't change while you're at it.)
+  const [rows] = useState(lyrics.rows);
+  const [times, setTimes] = useState([]);
+  const [problem, setProblem] = useState("");
+  const n = times.length;
+  const tap = () => {
+    if (!media.playing || n >= rows.length) return;
+    const t = Math.max(media.positionNow?.() ?? media.positionMs, n ? times[n - 1] + 10 : 0);
+    const next = [...times, t];
+    setTimes(next);
+    if (next.length === rows.length) {
+      lyrics.resetOffset();
+      invoke("lyrics_fix", { action: "paste", text: rows.map((r, i) => `[${stamp(next[i])}]${r.text}`).join("\n") }, "Couldn't save the timings.").then((p) =>
+        p ? setProblem(p) : onDone()
+      );
+    }
+  };
+  const back = () => {
+    const left = times.slice(0, -1);
+    setTimes(left);
+    setProblem("");
+    if (media.canSeek) media.seek(Math.max(0, (left.at(-1) ?? 0) - 1500));
+  };
+  const b = "h-8 shrink-0 rounded-full bg-white/20 px-3 text-[12px] font-semibold hover:bg-white/30 disabled:opacity-40";
+  return (
+    <div className="flex h-full flex-col px-5 pb-[50px] pt-4 text-white">
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[14px] font-bold">Click when each line starts</div>
+          <div className="truncate text-[12px] text-white/70">{problem || (media.playing ? `${n} of ${rows.length} lines` : "Play the song first")}</div>
+        </div>
+        {media.canSeek && n === 0 && (
+          <button className={b} onClick={() => media.seek(0)}>
+            From the start
+          </button>
+        )}
+        {!media.playing && (
+          <button className={b} onClick={media.toggle}>
+            Play
+          </button>
+        )}
+        <button className={b} disabled={!n} onClick={back}>
+          Undo
+        </button>
+        <button className={b} onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+      <button onPointerDown={(e) => e.button === 0 && tap()} className="mt-3 min-h-0 flex-1 overflow-hidden rounded-[18px] bg-white/10 px-4 text-left transition-colors active:bg-white/25">
+        <div dir="auto" className="truncate text-[13px] font-semibold text-white/45">
+          {n ? rows[n - 1].show : " "}
+        </div>
+        <div dir="auto" className="my-1.5 line-clamp-2 text-[19px] font-bold leading-snug">
+          {rows[n]?.show ?? "Done"}
+        </div>
+        <div dir="auto" className="truncate text-[13px] font-semibold text-white/45">
+          {rows[n + 1]?.show ?? " "}
+        </div>
+      </button>
     </div>
   );
 }
@@ -176,7 +331,7 @@ export function ScriptButton({ lyrics, onScript, className = "ml-1 h-8 min-w-8 b
  * The lyrics, scrolling with the song. `look`: "nortch" (Apple Music-like, the line
  * being sung a little larger) or "echo" (big bold words, the rest dim and soft).
  */
-export function SyncedLines({ media, lyrics, look = "nortch", className = "mt-2 h-[136px]", large = false, small = false }) {
+export function SyncedLines({ media, lyrics, look = "nortch", className = "mt-2 h-[136px]", large = false, small = false, onPick = null }) {
   const echo = look === "echo";
   const box = useRef(null);
   const refs = useRef([]);
@@ -239,9 +394,9 @@ export function SyncedLines({ media, lyrics, look = "nortch", className = "mt-2 
               key={i}
               ref={(el) => (refs.current[i] = el)}
               dir="auto"
-              onClick={() => media.canSeek && !l.intro && media.seek(l.t)}
+              onClick={() => !l.intro && (onPick ? onPick(l) : media.canSeek && media.seek(l.t))}
               className={`origin-left leading-snug ${small ? "py-[4px] font-extrabold" : echo ? "py-[7px] font-extrabold tracking-[-0.01em]" : "py-[5px] font-bold"} ${
-                media.canSeek ? "cursor-pointer" : ""
+                media.canSeek || onPick ? "cursor-pointer" : ""
               } ${size}`}
               animate={
                 echo

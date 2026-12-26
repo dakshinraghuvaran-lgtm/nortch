@@ -34,6 +34,9 @@ pub struct Variant {
     /// `plain` in English letters, for scripts the page can't convert itself.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plain_en: Option<String>,
+    /// Timings of another version of the song (longer or shorter): they can be a bit off.
+    #[serde(default)]
+    pub rough: bool,
     /// Where it's from, e.g. "LRCLIB".
     pub source: String,
 }
@@ -71,7 +74,22 @@ struct Saved {
     /// When they were looked up (unix seconds).
     #[serde(default)]
     at: u64,
+    /// How long the player said the song is, then. (0: saved before 2.4.2, or it didn't say.)
+    #[serde(default)]
+    ms: f64,
 }
+
+impl Saved {
+    /// Looked up with about this length. Lyrics are picked by it, and players often give the
+    /// last song's (or an ad's) length first: what was found with that one doesn't count.
+    fn same_length(&self, ms: f64) -> bool {
+        (self.ms - ms).abs() < 1500.0
+    }
+}
+
+/// How often a song is looked up on the web while it plays, when its length keeps changing
+/// (ads before it, or a live stream that only gets longer).
+const MOST_LOOKUPS: u32 = 6;
 
 /// The song playing now, as media.rs reports it.
 #[derive(Clone, Debug, Default)]
@@ -81,6 +99,10 @@ struct Playing {
     artist: String,
     album: String,
     ms: f64,
+    /// Goes up with every new search; an older one still running then stops.
+    run: u64,
+    /// Web searches so far for this song.
+    lookups: u32,
 }
 
 #[derive(Default)]
@@ -88,7 +110,7 @@ pub struct LyricsState {
     current: Mutex<Option<Lyrics>>,
     cache: Mutex<HashMap<String, Saved>>,
     /// Songs nobody had lyrics for, and when that was.
-    missing: Mutex<HashMap<String, Instant>>,
+    missing: Mutex<HashMap<String, (Instant, f64)>>,
     /// The song playing (so a slow answer for an old one is dropped).
     playing: Mutex<Playing>,
 }
@@ -115,7 +137,12 @@ fn publish(app: &AppHandle, lyrics: Lyrics) {
 pub fn track_changed(app: &AppHandle, title: &str, artist: &str, album: &str, duration_ms: f64) {
     let key = format!("{title}\u{1}{artist}");
     let state = app.state::<LyricsState>();
-    *lock(&state.playing) = Playing { key: key.clone(), title: title.into(), artist: artist.into(), album: album.into(), ms: duration_ms };
+    let run = {
+        let mut p = lock(&state.playing);
+        let run = p.run + 1;
+        *p = Playing { key: key.clone(), title: title.into(), artist: artist.into(), album: album.into(), ms: duration_ms, run, lookups: 0 };
+        run
+    };
     if title.trim().is_empty() {
         *lock(&state.current) = None;
         let _ = app.emit("lyrics://update", Option::<Lyrics>::None);
@@ -127,42 +154,47 @@ pub fn track_changed(app: &AppHandle, title: &str, artist: &str, album: &str, du
     }
     publish(app, Lyrics::status(&key, "loading"));
     let app = app.clone();
-    std::thread::spawn(move || look_up(&app, key, false));
+    std::thread::spawn(move || look_up(&app, key, run, false));
 }
 
 /// Players often say how long a song is only a moment after it starts (browsers send the
 /// last song's length first). The length decides which lyrics fit, so look again.
 pub fn length_changed(app: &AppHandle, key: &str, duration_ms: f64) {
     let state = app.state::<LyricsState>();
-    {
+    let run = {
         let mut p = lock(&state.playing);
         if p.key != key || (p.ms - duration_ms).abs() < 1500.0 {
             return;
         }
         p.ms = duration_ms;
-    }
-    if !app.state::<crate::config::ConfigState>().get().island.lyrics || lock(&state.current).as_ref().is_some_and(|l| l.status == "loading") {
-        return; // off, or the search running now takes the new length
+        p.run += 1;
+        p.run
+    };
+    if !app.state::<crate::config::ConfigState>().get().island.lyrics {
+        return;
     }
     let (app, key) = (app.clone(), key.to_string());
-    std::thread::spawn(move || look_up(&app, key, false));
+    std::thread::spawn(move || look_up(&app, key, run, false));
 }
 
-fn song_now(app: &AppHandle, key: &str) -> Option<(Song, f64)> {
+/// The song `key` and its length, unless another song or a newer search took over.
+fn song_now(app: &AppHandle, key: &str, run: Option<u64>) -> Option<(Song, f64)> {
     let p = lock(&app.state::<LyricsState>().playing).clone();
-    (p.key == key).then(|| (lyric_find::song_of(&p.title, &p.artist, &p.album, p.ms / 1000.0), p.ms))
+    (p.key == key && run.map_or(true, |r| r == p.run)).then(|| (lyric_find::song_of(&p.title, &p.artist, &p.album, p.ms / 1000.0), p.ms))
 }
 
 /// Finds and shows the lyrics of the song `key`: the saved ones, or from the web.
-fn look_up(app: &AppHandle, key: String, again: bool) {
+fn look_up(app: &AppHandle, key: String, run: u64, again: bool) {
     let state = app.state::<LyricsState>();
     let saved = load(app, &key);
-    let Some((song, _)) = song_now(app, &key) else { return };
+    let Some((song, ms)) = song_now(app, &key, Some(run)) else { return };
     if let Some(s) = saved.as_ref().filter(|_| !again) {
         let l = lyrics_of(s, &song);
         // Words without timings are looked up again after some days: timed ones may be out by then.
-        let timed = l.variants.iter().any(|v| v.synced) || l.status == "instrumental" || !s.mine.is_empty();
-        if l.status != "none" && (timed || now().saturating_sub(s.at) < 3 * 86_400) {
+        // (Or right away, when they were looked up with another length.)
+        let timed = l.variants.iter().any(|v| v.synced && !v.rough) || l.status == "instrumental" || !s.mine.is_empty();
+        let fresh = now().saturating_sub(s.at) < 3 * 86_400 && s.same_length(ms);
+        if l.status != "none" && (timed || fresh) {
             publish(app, l);
             return;
         }
@@ -170,20 +202,30 @@ fn look_up(app: &AppHandle, key: String, again: bool) {
             publish(app, l);
         }
     }
-    if !again && lock(&state.missing).get(&key).is_some_and(|t| t.elapsed() < Duration::from_secs(600)) {
-        publish(app, Lyrics::status(&key, "none"));
+    let known = || saved.as_ref().map(|s| lyrics_of(s, &song)).filter(|l| l.status != "none");
+    if !again && lock(&state.missing).get(&key).is_some_and(|(t, m)| t.elapsed() < Duration::from_secs(600) && (m - ms).abs() < 1500.0) {
+        publish(app, known().unwrap_or_else(|| Lyrics::status(&key, "none")));
         return;
     }
     // Offline (or every service down): try again a little later while the song plays.
     for wait in [0, 12, 40] {
         // (A moment for the player to say how long the song is.)
         std::thread::sleep(if wait == 0 { Duration::from_millis(700) } else { Duration::from_secs(wait) });
-        let Some((song, ms)) = song_now(app, &key) else { return };
+        let Some((song, ms)) = song_now(app, &key, Some(run)) else { return };
+        {
+            let mut p = lock(&state.playing);
+            if p.lookups >= MOST_LOOKUPS && !again {
+                drop(p);
+                publish(app, known().unwrap_or_else(|| Lyrics::status(&key, "none")));
+                return;
+            }
+            p.lookups += 1;
+        }
         let old = saved.clone().unwrap_or_default();
-        let keep = |hits: &[Hit], at: u64| Saved { key: key.clone(), hits: hits.to_vec(), skip: old.skip.clone(), mine: old.mine.clone(), at };
+        let keep = |hits: &[Hit], at: u64| Saved { key: key.clone(), hits: hits.to_vec(), skip: old.skip.clone(), mine: old.mine.clone(), at, ms };
         let early = |hits: &[Hit]| {
             let l = lyrics_of(&keep(hits, 0), &song);
-            if l.status == "found" {
+            if l.status == "found" && song_now(app, &key, Some(run)).is_some() {
                 publish(app, l);
             }
         };
@@ -193,13 +235,12 @@ fn look_up(app: &AppHandle, key: String, again: bool) {
         if !got.online {
             continue;
         }
+        // Another song, or its real length came in while looking: that search is running now.
+        // (What this one found was picked for the wrong length.)
+        if song_now(app, &key, Some(run)).is_none() {
+            return;
+        }
         let s = keep(&got.hits, now());
-        // The length came in while looking: pick with that one.
-        let song = match song_now(app, &key) {
-            Some((s, new)) if (new - ms).abs() > 1500.0 => s,
-            Some(_) => song,
-            None => song,
-        };
         let l = lyrics_of(&s, &song);
         crate::log::line(format!("lyrics: {} ({} found, from {})", l.status, s.hits.len(), l.variants.first().map_or("-", |v| v.source.as_str())));
         if s.hits.is_empty() && old.hits.is_empty() && old.mine.is_empty() {
@@ -207,7 +248,7 @@ fn look_up(app: &AppHandle, key: String, again: bool) {
             if m.len() > 500 {
                 m.clear();
             }
-            m.insert(key.clone(), Instant::now());
+            m.insert(key.clone(), (Instant::now(), ms));
         } else if !s.hits.is_empty() {
             save(app, &s);
         }
@@ -220,8 +261,9 @@ fn look_up(app: &AppHandle, key: String, again: bool) {
         return;
     }
     crate::log::line("lyrics: couldn't reach the lyrics services");
-    let shown = saved.map(|s| lyrics_of(&s, &song)).filter(|l| l.status != "none");
-    publish(app, shown.unwrap_or_else(|| Lyrics::status(&key, "none")));
+    if song_now(app, &key, Some(run)).is_some() {
+        publish(app, known().unwrap_or_else(|| Lyrics::status(&key, "none")));
+    }
 }
 
 /// The best version of each kind: English letters or the song's own script, synced or not.
@@ -249,6 +291,13 @@ fn lyrics_of(s: &Saved, song: &Song) -> Lyrics {
             variants.push(v);
         }
     }
+    // Nobody has timings for this exact recording: those of a longer or shorter one still follow
+    // the song (one click in the island lines them up).
+    if !variants.iter().any(|v| v.synced) {
+        if let Some(h) = hits.iter().find(|h| lyric_find::timing_near(song, h)) {
+            variants.push(Variant { rough: true, ..variant(h.lines.clone(), String::new(), h.source()) });
+        }
+    }
     let others = hits.len().saturating_sub(1);
     let status = if !variants.is_empty() {
         "found"
@@ -273,7 +322,7 @@ fn variant(mut lines: Vec<Line>, plain: String, source: &str) -> Variant {
             plain_en = Some(plain.lines().map(|l| crate::romanize::line(l, ja).unwrap_or_else(|| l.to_string())).collect::<Vec<_>>().join("\n"));
         }
     }
-    Variant { script: script_of(&all).into(), synced, lines, plain, plain_en, source: source.into() }
+    Variant { script: script_of(&all).into(), synced, lines, plain, plain_en, source: source.into(), rough: false }
 }
 
 /// Settings → Lyrics, for the song playing: "next" (not the right lyrics, try others),
@@ -283,7 +332,7 @@ fn variant(mut lines: Vec<Line>, plain: String, source: &str) -> Variant {
 pub fn lyrics_fix(app: AppHandle, action: String, text: Option<String>) -> Option<String> {
     let state = app.state::<LyricsState>();
     let key = lock(&state.playing).key.clone();
-    let Some((song, _)) = song_now(&app, &key).filter(|_| !key.trim_matches('\u{1}').is_empty()) else { return Some("Play the song first.".into()) };
+    let Some((song, _)) = song_now(&app, &key, None).filter(|_| !key.trim_matches('\u{1}').is_empty()) else { return Some("Play the song first.".into()) };
     let mut s = load(&app, &key).unwrap_or(Saved { key: key.clone(), ..Default::default() });
     match action.as_str() {
         "next" => {
@@ -291,7 +340,7 @@ pub fn lyrics_fix(app: AppHandle, action: String, text: Option<String>) -> Optio
             s.mine.clear();
             let mut left: Vec<Hit> = s.hits.iter().filter(|h| !s.skip.contains(&h.id) && lyric_find::cost(&song, h).is_some()).cloned().collect();
             lyric_find::sort(&song, &mut left);
-            if let Some(h) = left.iter().find(|h| h.synced() && lyric_find::timing_fits(&song, h)).or(left.first()) {
+            if let Some(h) = left.iter().find(|h| h.synced() && lyric_find::timing_fits(&song, h)).or(left.iter().find(|h| lyric_find::timing_near(&song, h))).or(left.first()) {
                 s.skip.push(h.id.clone());
             }
             save(&app, &s);
@@ -309,8 +358,13 @@ pub fn lyrics_fix(app: AppHandle, action: String, text: Option<String>) -> Optio
         _ => {
             forget(&app, &key);
             lock(&state.missing).remove(&key);
+            let run = {
+                let mut p = lock(&state.playing);
+                p.run += 1;
+                p.run
+            };
             publish(&app, Lyrics::status(&key, "loading"));
-            std::thread::spawn(move || look_up(&app, key, true));
+            std::thread::spawn(move || look_up(&app, key, run, true));
         }
     }
     None

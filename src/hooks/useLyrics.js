@@ -14,7 +14,9 @@ import { pickLyrics } from "../lib/lyricsPick";
  * `index` is the line being sung at `media.positionMs` (-1 before the first),
  * `progress` (0–1) how far through it the song is, for the karaoke fill,
  * `span` how long (ms) the line lasts, `offset` / `nudge(ms)` / `resetOffset()` the
- * song's timing adjustment (saved per song, shared by every window).
+ * song's timing adjustment (saved per song, shared by every window), `match(t)` "the line
+ * at `t` is being sung now". `rough`: timings of another version of the song, maybe a bit
+ * off. `rows`: words without timings as { text, show }, to time by tapping along.
  */
 
 const OFFSETS = "nortch.lyricsOffset";
@@ -42,7 +44,7 @@ export function useLyricsOffset(key) {
   const set = (ms) => {
     const next = readOffsets();
     if (Math.abs(ms) < 1) delete next[key];
-    else next[key] = Math.max(-15000, Math.min(15000, Math.round(ms)));
+    else next[key] = Math.max(-120000, Math.min(120000, Math.round(ms)));
     // Keep the list short: the 300 most recent songs.
     const keys = Object.keys(next);
     if (keys.length > 300) keys.slice(0, keys.length - 300).forEach((k) => delete next[k]);
@@ -54,7 +56,7 @@ export function useLyricsOffset(key) {
     setAll(next);
     window.dispatchEvent(new Event("nortch-lyrics-offset"));
   };
-  return { offset, nudge: (d) => set(offset + d), resetOffset: () => set(0) };
+  return { offset, setOffset: set, nudge: (d) => set(offset + d), resetOffset: () => set(0) };
 }
 
 export function useLyrics(media, enabled = true, script = "auto") {
@@ -122,6 +124,9 @@ export function useLyrics(media, enabled = true, script = "auto") {
   return {
     status: current.status,
     synced: shown.synced && lines.length > 0,
+    rough: !!shown.rough && !timing.offset,
+    rows: shown.rows ?? [],
+    match: (t) => timing.setOffset(t - (media.positionNow?.() ?? media.positionMs)),
     lines,
     plain: shown.synced ? "" : shown.plain,
     index,

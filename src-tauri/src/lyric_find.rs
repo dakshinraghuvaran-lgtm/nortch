@@ -517,6 +517,14 @@ pub fn timing_fits(song: &Song, hit: &Hit) -> bool {
     fits && (song.dur <= 1.0 || hit.lines.last().map_or(true, |l| l.t / 1000.0 <= song.dur + 8.0))
 }
 
+/// Timings of a longer or shorter version of this song: not exact, but better than none.
+pub fn timing_near(song: &Song, hit: &Hit) -> bool {
+    let raw = hit.title.to_lowercase();
+    // (A slowed or live version is sung at another pace.)
+    let same_take = TAKES.iter().all(|w| word_at(&raw, w).is_some() == word_at(&song.raw, w).is_some());
+    hit.synced() && same_take && off(song, hit).map_or(true, |d| d <= 60.0) && (song.dur <= 1.0 || hit.lines.last().map_or(true, |l| l.t / 1000.0 <= song.dur + 8.0))
+}
+
 /// What an unasked-for other Indian language costs: it may be a dubbed version.
 const DUB: f64 = 5.0;
 
@@ -1215,6 +1223,19 @@ mod tests {
         let s = song_of("Hello", "", "", 180.0);
         assert!(cost(&s, &hit("Hello", "Adele", 295.0)).is_none());
         assert!(cost(&s, &hit("Hello", "Someone", 181.0)).is_some());
+    }
+
+    #[test]
+    fn near_timings() {
+        let timed = |title: &str, dur: f64| Hit { lines: (0..6).map(|i| Line { t: i as f64 * 30_000.0, text: "la".into(), ..Default::default() }).collect(), ..hit(title, "Anirudh Ravichander", dur) };
+        let s = song_of("Hukum", "Anirudh Ravichander", "", 240.0);
+        let h = timed("Hukum", 206.0);
+        assert!(!timing_fits(&s, &h) && timing_near(&s, &h));
+        assert!(!timing_near(&s, &timed("Hukum (Slowed)", 240.0)));
+        assert!(!timing_near(&s, &timed("Hukum", 330.0)));
+        // Lines after the end: not this one.
+        assert!(!timing_near(&song_of("Hukum", "Anirudh Ravichander", "", 100.0), &h));
+        assert!(!timing_near(&s, &hit("Hukum", "Anirudh Ravichander", 240.0)));
     }
 
     #[test]

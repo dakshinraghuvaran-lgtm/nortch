@@ -42,14 +42,17 @@ function useSystemMedia() {
   const control = useCallback((action, extra) => invoke("media_control", { action, ...extra }), []);
 
   if (!np) return null;
-  let positionMs = np.positionMs;
-  if (np.playing && np.updatedAtMs > 0) positionMs += Date.now() - np.updatedAtMs;
-  if (np.durationMs > 0) positionMs = Math.min(np.durationMs, Math.max(0, positionMs));
+  const positionNow = () => {
+    let ms = np.positionMs;
+    if (np.playing && np.updatedAtMs > 0) ms += Date.now() - np.updatedAtMs;
+    return np.durationMs > 0 ? Math.min(np.durationMs, Math.max(0, ms)) : ms;
+  };
 
   return {
     ...np,
     playing,
-    positionMs,
+    positionMs: positionNow(),
+    positionNow, // to the millisecond, for a click (positionMs moves 4×/s)
     artUrl: np.artVersion ? assetUrl(`/media/art?v=${np.artVersion}`) : null,
     // Pause stops every app that's playing; play resumes this song (media.rs).
     toggle: () => {

@@ -24,6 +24,10 @@ function plainLines(v) {
   return v.plain.split("\n").map((text, i) => ({ text, en: en?.[i] }));
 }
 
+/** Words without timings as { text, show }: a line as it's saved, and in the letters shown. */
+const rowsOf = (v, f = (l) => l.text) =>
+  v.synced ? [] : plainLines(v).filter((l) => l.text.trim()).map((l) => ({ text: l.text.trim(), show: f(l) }));
+
 /** { shown, tamil, modes } for the variants of a song. `shown` is null when there are none. */
 export function pickLyrics(variants, script) {
   const native = variants.filter((v) => v.script === "native");
@@ -47,7 +51,7 @@ export function pickLyrics(variants, script) {
   if (!chosen) return { shown: null, tamil, modes };
   // A mostly-English song can still have a few words in other letters.
   const some = chosen.script === "latin" && (hasIndic(wordsOf(chosen)) || chosen.plainEn || chosen.lines.some((l) => l.en));
-  if ((chosen.script !== "native" && !some) || as === "native") return { shown: { ...chosen, script }, tamil, modes };
+  if ((chosen.script !== "native" && !some) || as === "native") return { shown: { ...chosen, script, rows: rowsOf(chosen) }, tamil, modes };
   if (as === "both") {
     const under = (l) => {
       const en = latinLine(l);
@@ -57,6 +61,7 @@ export function pickLyrics(variants, script) {
       shown: {
         ...chosen,
         script,
+        rows: rowsOf(chosen),
         lines: chosen.lines.map((l) => ({ t: l.t, text: l.text, ws: l.ws, sub: under(l) })),
         plain: plainLines(chosen).map((l) => (under(l) ? `${l.text}\n${under(l)}` : l.text)).join("\n"),
       },
@@ -66,8 +71,15 @@ export function pickLyrics(variants, script) {
   }
   const f = as === "mixed" ? (l) => (hasTamil(l.text) ? toMixed(l.text) : latinLine(l)) : latinLine;
   return {
-    shown: { ...chosen, script, lines: chosen.lines.map((l) => ({ t: l.t, text: f(l), ws: l.ws })), plain: plainLines(chosen).map(f).join("\n") },
+    shown: { ...chosen, script, rows: rowsOf(chosen, f), lines: chosen.lines.map((l) => ({ t: l.t, text: f(l), ws: l.ws })), plain: plainLines(chosen).map(f).join("\n") },
     tamil,
     modes,
   };
+}
+
+/** ms → "01:02.34", as in timed lyrics files. */
+export function stamp(ms) {
+  const c = Math.max(0, Math.round(ms / 10));
+  const two = (n) => String(n).padStart(2, "0");
+  return `${two(Math.floor(c / 6000))}:${two(Math.floor(c / 100) % 60)}.${two(c % 100)}`;
 }
