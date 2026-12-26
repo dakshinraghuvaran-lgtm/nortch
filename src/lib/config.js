@@ -25,7 +25,7 @@ export const DEFAULT_CONFIG = {
     lyrics: true,
     liveLyrics: true,
     clipboard: true,
-    lyricsScript: "latin",
+    lyricsScript: "auto",
     lyricsLook: "nortch",
     showAllApps: true,
     clockBg: "none",

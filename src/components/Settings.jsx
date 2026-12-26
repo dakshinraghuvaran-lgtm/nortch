@@ -100,7 +100,7 @@ export default function Settings({ theme }) {
             <span className="relative font-medium">{label}</span>
           </button>
         ))}
-        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 2.3.0</div>
+        <div className="mt-auto px-2 text-[11px] text-black/35 dark:text-white/35">Version 2.4.0</div>
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
@@ -456,7 +456,7 @@ function IslandPage({ cfg, update }) {
       <MusicGroup cfg={cfg} update={update} />
       <IslandAppsGroup cfg={cfg} update={update} />
       <IslandClockGroup cfg={cfg} update={update} />
-      <Group label="Lyrics" hint="From LRCLIB, a free lyrics library — only the song name and artist are sent. Lyrics show in the song's own language (Tamil, Hindi, English, Spanish…); a few songs have none.">
+      <Group label="Lyrics" hint="Looked up on LRCLIB, YouTube Music, KuGou, NetEase and JioSaavn. Only the song's name, singer, album and length are sent. Lyrics are kept on this PC, so a song you've played before has them at once, also offline.">
         <Row label="Show lyrics" hint="The open Music panel shows the words with the album art and song name">
           <Toggle on={isl.lyrics !== false} onChange={(v) => update((c) => (c.island.lyrics = v))} />
         </Row>
@@ -486,14 +486,15 @@ function IslandPage({ cfg, update }) {
         </Row>
         <Row
           label="Letters"
-          hint="Tanglish shows Tamil songs in English letters (Hindi, Telugu… too), like Spotify. Tamil + English keeps the Tamil in Tamil letters and writes the English words (love, baby, friends…) in English. Both shows each line in Tamil with the Tanglish under it. Also the A / அ button in the open island."
+          hint="Automatic keeps Tamil songs in Tamil, and writes other languages (Hindi, Korean, Japanese, Arabic…) in English letters so you can sing along. Also the A / அ button in the open island."
         >
           <select
             value={lyricsScriptOf(cfg)}
             onChange={(e) => update((c) => (c.island.lyricsScript = e.target.value))}
             className="h-7 w-52 rounded-md bg-black/[0.05] px-1.5 outline-none dark:bg-white/[0.08]"
           >
-            <option value="latin">English letters (Tanglish)</option>
+            <option value="auto">Automatic (தமிழ் stays தமிழ்)</option>
+            <option value="latin">All in English letters (Tanglish)</option>
             <option value="mixed">Tamil + English words (தமிழ் + English)</option>
             <option value="native">Song's own letters (தமிழ்)</option>
             <option value="both">Both lines (தமிழ் with Tanglish under)</option>
@@ -505,6 +506,7 @@ function IslandPage({ cfg, update }) {
         >
           <Toggle on={isl.lyricsLook === "echo"} onChange={(v) => update((c) => (c.island.lyricsLook = v ? "echo" : "nortch"))} />
         </Row>
+        {isl.lyrics !== false && <SongLyrics />}
       </Group>
       <Group label="Clipboard">
         <Row label="Clipboard history" hint="Keep the last 20 texts you copy on the Shelf. Click one to paste it, × to remove. Passwords from password managers are skipped.">
@@ -1592,6 +1594,77 @@ function Group({ label, hint, children }) {
       </div>
       {hint && <div className="mt-1.5 px-1 text-[11.5px] text-black/45 dark:text-white/45">{hint}</div>}
     </section>
+  );
+}
+
+/** The lyrics of the song playing: where they're from, and what to do when they're wrong or missing. */
+function SongLyrics() {
+  const [data, setData] = useState(isTauri ? null : { key: "Midnight City Lights\u0001Nortch", status: "found", others: 2, variants: [{ synced: true, source: "LRCLIB" }] });
+  const [pasting, setPasting] = useState(false);
+  const [text, setText] = useState("");
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    if (!isTauri) return;
+    invoke("lyrics_now").then((v) => setData(v ?? null));
+    return listenHere("lyrics://update", (v) => setData(v ?? null));
+  }, []);
+  const key = data?.key ?? "";
+  useEffect(() => {
+    setPasting(false);
+    setText("");
+    setNote("");
+  }, [key]);
+  const [title, artist] = key.split("\u0001");
+  const best = data?.variants?.find((v) => v.synced) ?? data?.variants?.[0];
+  const what = !title
+    ? "Play a song to see its lyrics here"
+    : data.status === "loading"
+      ? "Looking…"
+      : best
+        ? `${best.synced ? "Timed lyrics" : "Words only, no timings yet"} · ${best.source === "You" ? "pasted by you" : best.source}`
+        : data.status === "instrumental"
+          ? "Instrumental"
+          : "No lyrics found yet. Nortch looks again when you play it later, or paste them yourself.";
+  const fix = (action, words) =>
+    invoke("lyrics_fix", { action, text: words ?? null }).then((problem) => {
+      setNote(problem ?? "");
+      if (!problem) setPasting(false);
+    });
+  const button = "h-7 shrink-0 rounded-md bg-black/[0.05] px-2.5 text-[12px] font-medium hover:bg-black/[0.09] disabled:opacity-40 dark:bg-white/[0.08] dark:hover:bg-white/[0.14]";
+  return (
+    <div className="border-b border-black/[0.06] px-4 py-2.5 last:border-b-0 dark:border-white/[0.06]">
+      <div className="truncate font-medium">{title ? `Playing now: ${title}${artist ? ` · ${artist}` : ""}` : "Playing now"}</div>
+      <div className="text-[11.5px] text-black/45 dark:text-white/45">{what}</div>
+      {title && data.status !== "loading" && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {best && (
+            <button className={button} disabled={!data.others && best.source !== "You"} title={data.others ? "" : "There are no others for this song"} onClick={() => fix("next")}>
+              Not right, try another
+            </button>
+          )}
+          <button className={button} onClick={() => fix("reset")}>
+            Look again
+          </button>
+          <button className={button} onClick={() => setPasting((p) => !p)}>
+            Paste my own
+          </button>
+        </div>
+      )}
+      {pasting && (
+        <div className="mt-2">
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Paste the words here. With timings like [00:12.50] they follow the song."
+            className="h-28 w-full resize-none rounded-md bg-black/[0.05] p-2 text-[12px] outline-none dark:bg-white/[0.08]"
+          />
+          <button className={`${button} mt-1`} disabled={text.trim().length < 10} onClick={() => fix("paste", text)}>
+            Save for this song
+          </button>
+        </div>
+      )}
+      {note && <div className="mt-1.5 text-[11.5px] text-red-500">{note}</div>}
+    </div>
   );
 }
 

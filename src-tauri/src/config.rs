@@ -213,13 +213,14 @@ pub struct IslandConfig {
     pub shelf_drop: bool,
     /// The open island's panels, in order: media, apps, shortcuts, clock, timer, shelf.
     pub panels: Vec<String>,
-    /// Look up and show song lyrics (LRCLIB).
+    /// Look up and show song lyrics.
     pub lyrics: bool,
     /// Show the line being sung in the small island while music plays.
     pub live_lyrics: bool,
     /// Keep the last 20 copied texts on the Shelf.
     pub clipboard: bool,
-    /// Lyrics letters: "latin" (English letters / Tanglish, like Spotify) or "native".
+    /// Lyrics letters: "auto" (Tamil in Tamil, other languages in English letters), "latin"
+    /// (all in English letters / Tanglish), "mixed", "native" or "both".
     pub lyrics_script: String,
     /// Lyrics view: "nortch" (default) or "echo" (big words over moving album colours).
     pub lyrics_look: String,
@@ -329,7 +330,7 @@ impl Default for IslandConfig {
             lyrics: true,
             live_lyrics: true,
             clipboard: true,
-            lyrics_script: "latin".into(),
+            lyrics_script: "auto".into(),
             lyrics_look: "nortch".into(),
             apps: None,
             show_all_apps: true,
@@ -431,7 +432,7 @@ fn app_library() -> DockApp {
     app("library", "App Library", "nortch:library", None, "library")
 }
 
-const CONFIG_VERSION: u32 = 11;
+const CONFIG_VERSION: u32 = 12;
 
 impl Config {
     /// One-time updates to an existing config.json when the defaults change.
@@ -520,6 +521,10 @@ impl Config {
             if self.music.source.is_empty() {
                 self.music = MusicConfig::default();
             }
+        }
+        if self.config_version < 12 && matches!(self.island.lyrics_script.as_str(), "" | "latin" | "native") {
+            // v12: Tamil songs stay in Tamil, other foreign languages in English letters.
+            self.island.lyrics_script = "auto".into();
         }
         if self.config_version < 10 {
             // v10: starting with Windows is a saved setting, re-applied at every start

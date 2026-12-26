@@ -1,21 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke, isTauri, listenHere } from "../lib/tauri";
-import { hasIndic, hasTamil, toLatin, toMixed } from "../lib/translit";
+import { pickLyrics } from "../lib/lyricsPick";
 
 /*
- * Lyrics for the song that's playing, from Rust's lyrics.rs (LRCLIB).
+ * Lyrics for the song that's playing, from Rust's lyrics.rs.
  *
- * The library can hold several versions of a song: Tamil script and Tanglish,
- * synced or not. `script` chooses which to show:
- *   "latin"  English letters, like Spotify (Tanglish for Tamil songs). If only the
- *            Tamil/Hindi/Telugu… script version exists, it's converted in the app.
- *   "mixed"  Tamil letters, with the English words in English (half Tamil, half English).
- *   "native" the song's own script when the library has it.
- *   "both"   the song's own script with the English-letter version under each line.
+ * A song can have several versions: Tamil script and Tanglish, synced or not. Which one
+ * shows, and in which letters (`script`), is worked out in lib/lyricsPick.js.
  *
  * Returns null when there's nothing to show, else
  * { status, synced, lines: [{ t, text, sub? }], plain, index, line, sub, next, progress, gap,
- *   intro, canSwitch, modes, script }
+ *   intro, tamil, modes, script }
  * `index` is the line being sung at `media.positionMs` (-1 before the first),
  * `progress` (0–1) how far through it the song is, for the karaoke fill,
  * `span` how long (ms) the line lasts, `offset` / `nudge(ms)` / `resetOffset()` the
@@ -62,7 +57,7 @@ export function useLyricsOffset(key) {
   return { offset, nudge: (d) => set(offset + d), resetOffset: () => set(0) };
 }
 
-export function useLyrics(media, enabled = true, script = "latin") {
+export function useLyrics(media, enabled = true, script = "auto") {
   const [data, setData] = useState(isTauri ? null : DEMO_DATA);
   const timing = useLyricsOffset(`${media?.title ?? ""}\u0001${media?.artist ?? ""}`);
 
@@ -73,51 +68,12 @@ export function useLyrics(media, enabled = true, script = "latin") {
   }, []);
 
   const key = `${media?.title ?? ""}\u0001${media?.artist ?? ""}`;
-  const current = !data ? null : isTauri ? (data.key === key ? data : null) : demoFor(media);
-  const variants = current?.variants ?? [];
+  const demo = useMemo(() => (isTauri ? null : demoFor(media)), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const current = !data ? null : isTauri ? (data.key === key ? data : null) : demo;
 
-  // Which version to show, in order of preference.
-  const order =
-    script !== "latin"
-      ? [["native", true], ["latin", true], ["native", false], ["latin", false]]
-      : [["latin", true], ["native", true], ["latin", false], ["native", false]];
-  let chosen = null;
-  for (const [s, synced] of order) {
-    chosen = variants.find((v) => v.script === s && v.synced === synced);
-    if (chosen) break;
-  }
-
-  const shown = useMemo(() => {
-    if (!chosen || chosen.script !== "native" || script === "native") return chosen;
-    if (script === "both") {
-      return {
-        ...chosen,
-        script: "both",
-        lines: chosen.lines.map((l) => ({ t: l.t, text: l.text, ws: l.ws, sub: hasIndic(l.text) ? toLatin(l.text) : "" })),
-        plain: chosen.plain
-          .split("\n")
-          .map((l) => (hasIndic(l) ? `${l}\n${toLatin(l)}` : l))
-          .join("\n"),
-      };
-    }
-    const f = script === "mixed" ? toMixed : toLatin;
-    return {
-      ...chosen,
-      script,
-      lines: chosen.lines.map((l) => ({ t: l.t, text: f(l.text), ws: l.ws })),
-      plain: chosen.plain.split("\n").map(f).join("\n"),
-    };
-  }, [chosen, script]);
+  const { shown, tamil, modes } = useMemo(() => pickLyrics(current?.variants ?? [], script), [current, script]);
 
   if (!media || !enabled || !current || !shown) return null;
-
-  const nativeText = variants
-    .filter((v) => v.script === "native")
-    .map((v) => (v.synced ? v.lines.map((l) => l.text).join(" ") : v.plain))
-    .join(" ");
-  const canSwitch = hasIndic(nativeText);
-  // The letter choices that make a difference for this song.
-  const modes = !canSwitch ? [] : hasTamil(nativeText) ? ["latin", "mixed", "native", "both"] : ["latin", "native", "both"];
 
   const lines = shown.synced ? shown.lines : [];
   // A little ahead, so a line shows as it starts being sung; plus your adjustment.
@@ -177,18 +133,18 @@ export function useLyrics(media, enabled = true, script = "latin") {
     gap,
     intro,
     ...timing,
-    canSwitch,
+    tamil,
     modes,
     script: shown.script,
   };
 }
 
-export const SCRIPTS = ["latin", "mixed", "native", "both"];
+export const SCRIPTS = ["auto", "latin", "mixed", "native", "both"];
 
 /** The lyrics letters chosen in Settings. */
 export function lyricsScriptOf(config) {
   const s = config?.island?.lyricsScript;
-  return SCRIPTS.includes(s) ? s : "latin";
+  return SCRIPTS.includes(s) ? s : "auto";
 }
 
 /** Short label and description of each choice, for buttons and menus. */
@@ -198,6 +154,9 @@ export const SCRIPT_INFO = {
   native: { short: "அ", name: "Song's own letters" },
   both: { short: "அ/A", name: "Both lines" },
 };
+
+/** The same for the song playing: "auto" is Tamil letters for a Tamil song, else English ones. */
+export const scriptInfo = (mode, tamil) => SCRIPT_INFO[mode === "auto" ? (tamil ? "native" : "latin") : mode];
 
 /* ---------------- browser preview ---------------- */
 

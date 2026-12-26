@@ -1,33 +1,26 @@
 //! Song lyrics for the island and the Now Playing widget.
 //!
-//! When the track changes, media.rs calls `track_changed`. The lyrics are looked
-//! up on LRCLIB (lrclib.net, a free open lyrics database, no account needed),
-//! preferring time-synced lyrics so the island can show the line being sung.
-//! Lyrics come in whatever language and script the song is written in (Tamil,
-//! Hindi, English, Spanish…), exactly as stored in the database.
+//! When the track changes, media.rs calls `track_changed`. The lyrics come from several
+//! free services (lyric_find.rs), preferring time-synced ones so the island can show the
+//! line being sung, and are kept on this PC: the next time the song plays they're there at
+//! once, also offline. A song without lyrics is looked up again when it plays later (new
+//! songs get theirs after some days), and you can paste your own.
 //!
 //! Every window gets `lyrics://update`; `lyrics_now` returns the latest.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
-use std::time::Duration;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-#[derive(Clone, Debug, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Line {
-    /// When the line starts, in ms from the start of the song.
-    pub t: f64,
-    pub text: String,
-    /// When each word starts (ms), for word-timed lyrics; empty for most songs.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub ws: Vec<f64>,
-}
+use crate::lrc::{parse_lrc, script_of, Line};
+use crate::lyric_find::{self, Hit, Song};
 
-/// One version of a song's lyrics. A song can have several in the library, e.g.
-/// Tamil script and Tanglish (English letters), synced or not.
+/// One version of a song's lyrics. A song can have several, e.g. Tamil script and
+/// Tanglish (English letters), synced or not.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Variant {
@@ -38,6 +31,11 @@ pub struct Variant {
     pub lines: Vec<Line>,
     /// Untimed lyrics (when not `synced`).
     pub plain: String,
+    /// `plain` in English letters, for scripts the page can't convert itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plain_en: Option<String>,
+    /// Where it's from, e.g. "LRCLIB".
+    pub source: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -49,33 +47,67 @@ pub struct Lyrics {
     pub status: String,
     /// The best version of each kind (latin/native × synced/plain); the page picks one.
     pub variants: Vec<Variant>,
+    /// How many other lyrics there are to try, if these aren't right.
+    pub others: usize,
 }
 
 impl Lyrics {
     fn status(key: &str, status: &str) -> Self {
-        Self { key: key.into(), status: status.into(), variants: Vec::new() }
+        Self { key: key.into(), status: status.into(), variants: Vec::new(), others: 0 }
     }
+}
+
+/// What's kept for a song, in memory and in the lyrics folder.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Saved {
+    key: String,
+    hits: Vec<Hit>,
+    /// "Not the right lyrics": these are left out.
+    #[serde(default)]
+    skip: Vec<String>,
+    /// Lyrics you pasted yourself.
+    #[serde(default)]
+    mine: String,
+    /// When they were looked up (unix seconds).
+    #[serde(default)]
+    at: u64,
+}
+
+/// The song playing now, as media.rs reports it.
+#[derive(Clone, Debug, Default)]
+struct Playing {
+    key: String,
+    title: String,
+    artist: String,
+    album: String,
+    ms: f64,
 }
 
 #[derive(Default)]
 pub struct LyricsState {
     current: Mutex<Option<Lyrics>>,
-    cache: Mutex<HashMap<String, Lyrics>>,
-    /// The track being looked up right now (so a slow answer for an old track is dropped).
-    wanted: Mutex<String>,
+    cache: Mutex<HashMap<String, Saved>>,
+    /// Songs nobody had lyrics for, and when that was.
+    missing: Mutex<HashMap<String, Instant>>,
+    /// The song playing (so a slow answer for an old one is dropped).
+    playing: Mutex<Playing>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[tauri::command]
 pub fn lyrics_now(state: tauri::State<'_, LyricsState>) -> Option<Lyrics> {
-    state.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    lock(&state.current).clone()
 }
 
 fn publish(app: &AppHandle, lyrics: Lyrics) {
     let state = app.state::<LyricsState>();
-    if *state.wanted.lock().unwrap_or_else(std::sync::PoisonError::into_inner) != lyrics.key {
+    if lock(&state.playing).key != lyrics.key {
         return; // the song changed while we were looking
     }
-    *state.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(lyrics.clone());
+    *lock(&state.current) = Some(lyrics.clone());
     let _ = app.emit("lyrics://update", lyrics);
 }
 
@@ -83,9 +115,9 @@ fn publish(app: &AppHandle, lyrics: Lyrics) {
 pub fn track_changed(app: &AppHandle, title: &str, artist: &str, album: &str, duration_ms: f64) {
     let key = format!("{title}\u{1}{artist}");
     let state = app.state::<LyricsState>();
-    *state.wanted.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = key.clone();
+    *lock(&state.playing) = Playing { key: key.clone(), title: title.into(), artist: artist.into(), album: album.into(), ms: duration_ms };
     if title.trim().is_empty() {
-        *state.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        *lock(&state.current) = None;
         let _ = app.emit("lyrics://update", Option::<Lyrics>::None);
         return;
     }
@@ -93,382 +125,254 @@ pub fn track_changed(app: &AppHandle, title: &str, artist: &str, album: &str, du
         publish(app, Lyrics::status(&key, "off"));
         return;
     }
-    if let Some(hit) = state.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).cloned() {
-        publish(app, hit);
+    publish(app, Lyrics::status(&key, "loading"));
+    let app = app.clone();
+    std::thread::spawn(move || look_up(&app, key, false));
+}
+
+/// Players often say how long a song is only a moment after it starts (browsers send the
+/// last song's length first). The length decides which lyrics fit, so look again.
+pub fn length_changed(app: &AppHandle, key: &str, duration_ms: f64) {
+    let state = app.state::<LyricsState>();
+    {
+        let mut p = lock(&state.playing);
+        if p.key != key || (p.ms - duration_ms).abs() < 1500.0 {
+            return;
+        }
+        p.ms = duration_ms;
+    }
+    if !app.state::<crate::config::ConfigState>().get().island.lyrics || lock(&state.current).as_ref().is_some_and(|l| l.status == "loading") {
+        return; // off, or the search running now takes the new length
+    }
+    let (app, key) = (app.clone(), key.to_string());
+    std::thread::spawn(move || look_up(&app, key, false));
+}
+
+fn song_now(app: &AppHandle, key: &str) -> Option<(Song, f64)> {
+    let p = lock(&app.state::<LyricsState>().playing).clone();
+    (p.key == key).then(|| (lyric_find::song_of(&p.title, &p.artist, &p.album, p.ms / 1000.0), p.ms))
+}
+
+/// Finds and shows the lyrics of the song `key`: the saved ones, or from the web.
+fn look_up(app: &AppHandle, key: String, again: bool) {
+    let state = app.state::<LyricsState>();
+    let saved = load(app, &key);
+    let Some((song, _)) = song_now(app, &key) else { return };
+    if let Some(s) = saved.as_ref().filter(|_| !again) {
+        let l = lyrics_of(s, &song);
+        // Words without timings are looked up again after some days: timed ones may be out by then.
+        let timed = l.variants.iter().any(|v| v.synced) || l.status == "instrumental" || !s.mine.is_empty();
+        if l.status != "none" && (timed || now().saturating_sub(s.at) < 3 * 86_400) {
+            publish(app, l);
+            return;
+        }
+        if l.status != "none" {
+            publish(app, l);
+        }
+    }
+    if !again && lock(&state.missing).get(&key).is_some_and(|t| t.elapsed() < Duration::from_secs(600)) {
+        publish(app, Lyrics::status(&key, "none"));
         return;
     }
-    publish(app, Lyrics::status(&key, "loading"));
-
-    let app = app.clone();
-    let (title, artist, album) = (title.to_string(), artist.to_string(), album.to_string());
-    std::thread::spawn(move || {
-        // An error while reading the answer counts as "couldn't look it up".
-        let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| find(&title, &artist, &album, duration_ms))).unwrap_or(Lookup::Failed);
-        let lyrics = match found {
-            Lookup::Found(mut l) => {
-                l.key = key.clone();
-                l
-            }
-            Lookup::NotFound => Lyrics::status(&key, "none"),
-            // Offline or the site is down: don't remember the miss, try again next time.
-            Lookup::Failed => {
-                publish(&app, Lyrics::status(&key, "none"));
-                return;
+    // Offline (or every service down): try again a little later while the song plays.
+    for wait in [0, 12, 40] {
+        // (A moment for the player to say how long the song is.)
+        std::thread::sleep(if wait == 0 { Duration::from_millis(700) } else { Duration::from_secs(wait) });
+        let Some((song, ms)) = song_now(app, &key) else { return };
+        let old = saved.clone().unwrap_or_default();
+        let keep = |hits: &[Hit], at: u64| Saved { key: key.clone(), hits: hits.to_vec(), skip: old.skip.clone(), mine: old.mine.clone(), at };
+        let early = |hits: &[Hit]| {
+            let l = lyrics_of(&keep(hits, 0), &song);
+            if l.status == "found" {
+                publish(app, l);
             }
         };
-        {
-            let state = app.state::<LyricsState>();
-            let mut cache = state.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if cache.len() > 200 {
-                cache.clear();
+        // (An error while reading an answer counts as "couldn't look it up".)
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lyric_find::find(&song, &early)));
+        let Ok(got) = got else { continue };
+        if !got.online {
+            continue;
+        }
+        let s = keep(&got.hits, now());
+        // The length came in while looking: pick with that one.
+        let song = match song_now(app, &key) {
+            Some((s, new)) if (new - ms).abs() > 1500.0 => s,
+            Some(_) => song,
+            None => song,
+        };
+        let l = lyrics_of(&s, &song);
+        crate::log::line(format!("lyrics: {} ({} found, from {})", l.status, s.hits.len(), l.variants.first().map_or("-", |v| v.source.as_str())));
+        if s.hits.is_empty() && old.hits.is_empty() && old.mine.is_empty() {
+            let mut m = lock(&state.missing);
+            if m.len() > 500 {
+                m.clear();
             }
-            cache.insert(key, lyrics.clone());
+            m.insert(key.clone(), Instant::now());
+        } else if !s.hits.is_empty() {
+            save(app, &s);
         }
-        publish(&app, lyrics);
-    });
-}
-
-enum Lookup {
-    Found(Lyrics),
-    NotFound,
-    Failed,
-}
-
-/* ---------------- lookup ---------------- */
-
-fn find(title: &str, artist: &str, album: &str, duration_ms: f64) -> Lookup {
-    let dur = duration_ms / 1000.0;
-    let clean = clean_title(title);
-    let first = first_artist(artist);
-
-    let mut queries: Vec<String> = Vec::new();
-    let mut push = |q: String| {
-        if !queries.contains(&q) {
-            queries.push(q);
-        }
-    };
-    if !artist.is_empty() {
-        push(format!("track_name={}&artist_name={}", enc(title), enc(artist)));
-        push(format!("track_name={}&artist_name={}", enc(&clean), enc(&first)));
-    }
-    push(format!("q={}", enc(&format!("{clean} {first}").trim().to_string())));
-    let _ = album; // the album name often differs between services; matching on duration is safer
-
-    // Results from every search are pooled: the first search may only find the Tamil-script
-    // version, a broader one the Tanglish one (or the other way round).
-    let mut any_answer = false;
-    let mut pool: Vec<serde_json::Value> = Vec::new();
-    let mut found: Option<Lyrics> = None;
-    for q in queries {
-        let url = format!("https://lrclib.net/api/search?{q}");
-        let Some(body) = http_get(&url) else { continue };
-        any_answer = true;
-        let Ok(serde_json::Value::Array(results)) = serde_json::from_str::<serde_json::Value>(&body) else { continue };
-        for r in results {
-            let id = r.get("id").and_then(|v| v.as_i64());
-            if id.is_none() || !pool.iter().any(|p| p.get("id").and_then(|v| v.as_i64()) == id) {
-                pool.push(r);
-            }
-        }
-        found = best(&pool, &clean, dur);
-        // Synced lyrics in both scripts (or synced English letters for a song in a Latin-script
-        // language): nothing better to find.
-        let has = |script: &str| found.as_ref().is_some_and(|l| l.variants.iter().any(|v| v.synced && v.script == script));
-        if has("latin") && (has("native") || !found.as_ref().unwrap().variants.iter().any(|v| v.script == "native")) {
-            break;
-        }
-    }
-    match found {
-        Some(l) => Lookup::Found(l),
-        None if any_answer => Lookup::NotFound,
-        None => {
-            crate::log::line("lyrics: couldn't reach lrclib.net");
-            Lookup::Failed
-        }
-    }
-}
-
-/// Keeps results whose length matches the song (so we don't show another song's
-/// words), and returns the best of each kind: English letters or the song's own
-/// script, synced or not.
-fn best(results: &[serde_json::Value], clean: &str, dur: f64) -> Option<Lyrics> {
-    let wanted = norm(clean);
-    let mut scored: Vec<(f64, &serde_json::Value)> = results
-        .iter()
-        .filter_map(|r| {
-            let d = r.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let diff = if dur > 1.0 && d > 1.0 { (d - dur).abs() } else { 0.0 };
-            if dur > 1.0 && d > 1.0 && diff > 6.0 {
-                return None;
-            }
-            let name = norm(r.get("trackName").and_then(|v| v.as_str()).unwrap_or(""));
-            let title_ok = name == wanted || name.contains(&wanted) || wanted.contains(&name);
-            if dur <= 1.0 && !title_ok {
-                return None; // no length to check against: insist on the title
-            }
-            Some((diff + if title_ok { 0.0 } else { 3.0 }, r))
-        })
-        .collect();
-    scored.sort_by(|a, b| a.0.total_cmp(&b.0));
-
-    let mut variants: Vec<Variant> = Vec::new();
-    let mut instrumental = false;
-    for (_, r) in &scored {
-        let text = |k: &str| r.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-        let synced = text("syncedLyrics");
-        let plain = text("plainLyrics");
-        let v = if let lines @ [_, ..] = parse_lrc(&synced).as_slice() {
-            let all: String = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
-            Variant { script: script_of(&all).into(), synced: true, lines: lines.to_vec(), plain: String::new() }
-        } else if !plain.is_empty() {
-            Variant { script: script_of(&plain).into(), synced: false, lines: Vec::new(), plain }
+        // Nothing new: what was saved stays.
+        if l.status == "none" && !old.hits.is_empty() {
+            publish(app, lyrics_of(&old, &song));
         } else {
-            instrumental |= r.get("instrumental").and_then(|v| v.as_bool()).unwrap_or(false);
+            publish(app, l);
+        }
+        return;
+    }
+    crate::log::line("lyrics: couldn't reach the lyrics services");
+    let shown = saved.map(|s| lyrics_of(&s, &song)).filter(|l| l.status != "none");
+    publish(app, shown.unwrap_or_else(|| Lyrics::status(&key, "none")));
+}
+
+/// The best version of each kind: English letters or the song's own script, synced or not.
+fn lyrics_of(s: &Saved, song: &Song) -> Lyrics {
+    if !s.mine.trim().is_empty() {
+        let lines = parse_lrc(&s.mine);
+        let v = if lines.iter().filter(|l| !l.text.is_empty()).count() > 1 { variant(lines, String::new(), "You") } else { variant(Vec::new(), s.mine.trim().to_string(), "You") };
+        return Lyrics { key: s.key.clone(), status: "found".into(), variants: vec![v], others: 0 };
+    }
+    let mut hits: Vec<Hit> = s.hits.iter().filter(|h| !s.skip.contains(&h.id) && lyric_find::cost(song, h).is_some()).cloned().collect();
+    lyric_find::sort(song, &mut hits);
+    let mut variants: Vec<Variant> = Vec::new();
+    for h in &hits {
+        let v = if h.synced() && lyric_find::timing_fits(song, h) {
+            variant(h.lines.clone(), String::new(), h.source())
+        } else if h.synced() {
+            // Another recording: the words are right, the timings aren't.
+            variant(Vec::new(), h.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n"), h.source())
+        } else if !h.plain.is_empty() {
+            variant(Vec::new(), h.plain.clone(), h.source())
+        } else {
             continue;
         };
         if !variants.iter().any(|x| x.script == v.script && x.synced == v.synced) {
             variants.push(v);
         }
     }
-    if !variants.is_empty() {
-        Some(Lyrics { key: String::new(), status: "found".into(), variants })
-    } else if instrumental {
-        Some(Lyrics::status("", "instrumental"))
+    let others = hits.len().saturating_sub(1);
+    let status = if !variants.is_empty() {
+        "found"
+    } else if hits.iter().any(|h| h.instrumental) {
+        "instrumental"
     } else {
-        None
-    }
+        "none"
+    };
+    Lyrics { key: s.key.clone(), status: status.into(), variants, others }
 }
 
-/// "latin" if the words are mostly in English letters (Tanglish, English, Spanish…),
-/// otherwise "native" (Tamil, Hindi, Japanese… script).
-pub fn script_of(text: &str) -> &'static str {
-    let (mut latin, mut other) = (0usize, 0usize);
-    for c in text.chars().filter(|c| c.is_alphabetic()) {
-        if c.is_ascii_alphabetic() || ('\u{C0}'..='\u{24F}').contains(&c) {
-            latin += 1;
-        } else {
-            other += 1;
+fn variant(mut lines: Vec<Line>, plain: String, source: &str) -> Variant {
+    let synced = !lines.is_empty();
+    let all = if synced { lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ") } else { plain.clone() };
+    let mut plain_en = None;
+    if crate::romanize::can(&all) {
+        let ja = crate::romanize::is_japanese(&all);
+        for l in &mut lines {
+            l.en = crate::romanize::line(&l.text, ja);
+        }
+        if !synced {
+            plain_en = Some(plain.lines().map(|l| crate::romanize::line(l, ja).unwrap_or_else(|| l.to_string())).collect::<Vec<_>>().join("\n"));
         }
     }
-    if other * 10 > (latin + other) * 3 {
-        "native"
-    } else {
-        "latin"
-    }
+    Variant { script: script_of(&all).into(), synced, lines, plain, plain_en, source: source.into() }
 }
 
-/// "[01:02.34] words" (a line can carry several stamps: "[00:12.00][01:12.00] words").
-pub fn parse_lrc(src: &str) -> Vec<Line> {
-    let mut out = Vec::new();
-    for raw in src.lines() {
-        let mut rest = raw.trim();
-        let mut stamps = Vec::new();
-        while let Some(stripped) = rest.strip_prefix('[') {
-            let Some(end) = stripped.find(']') else { break };
-            let tag = &stripped[..end];
-            rest = stripped[end + 1..].trim_start();
-            if let Some(t) = stamp(tag) {
-                stamps.push(t);
+/// Settings → Lyrics, for the song playing: "next" (not the right lyrics, try others),
+/// "reset" (look it up again from scratch), "paste" (use `text`: plain words or LRC).
+/// Returns what to tell you when it couldn't.
+#[tauri::command(async)]
+pub fn lyrics_fix(app: AppHandle, action: String, text: Option<String>) -> Option<String> {
+    let state = app.state::<LyricsState>();
+    let key = lock(&state.playing).key.clone();
+    let Some((song, _)) = song_now(&app, &key).filter(|_| !key.trim_matches('\u{1}').is_empty()) else { return Some("Play the song first.".into()) };
+    let mut s = load(&app, &key).unwrap_or(Saved { key: key.clone(), ..Default::default() });
+    match action.as_str() {
+        "next" => {
+            // What's showing is left out from now on.
+            s.mine.clear();
+            let mut left: Vec<Hit> = s.hits.iter().filter(|h| !s.skip.contains(&h.id) && lyric_find::cost(&song, h).is_some()).cloned().collect();
+            lyric_find::sort(&song, &mut left);
+            if let Some(h) = left.iter().find(|h| h.synced() && lyric_find::timing_fits(&song, h)).or(left.first()) {
+                s.skip.push(h.id.clone());
             }
+            save(&app, &s);
+            publish(&app, lyrics_of(&s, &song));
         }
-        // Word-timed ("enhanced") LRC: the <00:12.34> marks before each word give exact
-        // karaoke timing; the shown text drops them.
-        let text = strip_word_stamps(rest).trim().to_string();
-        let mut ws = word_times(rest);
-        let words = text.split_whitespace().count();
-        if ws.len() < words || words == 0 {
-            ws.clear();
-        } else {
-            ws.truncate(words);
-        }
-        for t in stamps {
-            out.push(Line { t, text: text.clone(), ws: ws.clone() });
-        }
-    }
-    out.sort_by(|a, b| a.t.total_cmp(&b.t));
-    out
-}
-
-fn stamp(tag: &str) -> Option<f64> {
-    let (m, s) = tag.split_once(':')?;
-    let m: f64 = m.trim().parse().ok()?;
-    let s: f64 = s.trim().replace(',', ".").parse().ok()?;
-    Some((m * 60.0 + s) * 1000.0)
-}
-
-/// The <mm:ss.xx> marks in a line, in order (ms).
-fn word_times(s: &str) -> Vec<f64> {
-    let mut out = Vec::new();
-    let mut rest = s;
-    while let Some(a) = rest.find('<') {
-        let after = &rest[a + 1..];
-        let Some(b) = after.find('>') else { break };
-        if let Some(t) = stamp(&after[..b]) {
-            out.push(t);
-        }
-        rest = &after[b + 1..];
-    }
-    out
-}
-
-fn strip_word_stamps(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '<' {
-            let tail: String = chars.clone().take_while(|&x| x != '>').collect();
-            if stamp(&tail).is_some() {
-                for _ in 0..=tail.chars().count() {
-                    chars.next();
-                }
-                continue;
+        "paste" => {
+            let text = text.unwrap_or_default();
+            if text.trim().chars().count() < 10 {
+                return Some("Paste the song's words first.".into());
             }
+            s.mine = text.chars().take(40_000).collect();
+            save(&app, &s);
+            publish(&app, lyrics_of(&s, &song));
         }
-        out.push(c);
+        _ => {
+            forget(&app, &key);
+            lock(&state.missing).remove(&key);
+            publish(&app, Lyrics::status(&key, "loading"));
+            std::thread::spawn(move || look_up(&app, key, true));
+        }
     }
-    out
+    None
 }
 
-/// "Hukum (From \"Jailer\")" → "Hukum"; "Song - Remastered 2011" → "Song"; drops "feat. …".
-pub fn clean_title(title: &str) -> String {
-    let mut t = title.to_string();
-    for (open, close) in [('(', ')'), ('[', ']')] {
-        while let Some(a) = t.find(open) {
-            let Some(len) = t[a..].find(close) else { break };
-            t.replace_range(a..=a + len, " ");
-        }
-    }
-    if let Some(i) = t.find(" - ") {
-        t.truncate(i);
-    }
-    for marker in [" feat.", " ft.", " feat ", " featuring "] {
-        if let Some(i) = find_ascii_ci(&t, marker) {
-            t.truncate(i);
-            break;
-        }
-    }
-    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-    if t.is_empty() {
-        title.trim().to_string()
-    } else {
-        t
-    }
+/* ---------------- kept on this PC ---------------- */
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// "A. R. Rahman, Shreya Ghoshal" → "A. R. Rahman".
-pub fn first_artist(artist: &str) -> String {
-    let mut cut = artist.len();
-    for sep in [",", " & ", " x ", " feat", " ft.", ";", " and "] {
-        if let Some(i) = find_ascii_ci(artist, sep) {
-            cut = cut.min(i);
-        }
-    }
-    artist[..cut].trim().to_string()
+fn file_of(app: &AppHandle, key: &str) -> Option<PathBuf> {
+    // FNV-1a: a short file name for any title.
+    let h = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
+    Some(app.path().app_local_data_dir().ok()?.join("lyrics").join(format!("{h:016x}.json")))
 }
 
-/// Where `needle` (plain ASCII) first appears in `hay`, ignoring letter case — as a
-/// byte index into `hay` itself. (Searching a lowercased copy instead can give an
-/// index that falls inside a letter of the original, e.g. with "İ".)
-fn find_ascii_ci(hay: &str, needle: &str) -> Option<usize> {
-    let (h, n) = (hay.as_bytes(), needle.as_bytes());
-    if n.is_empty() || n.len() > h.len() {
+fn load(app: &AppHandle, key: &str) -> Option<Saved> {
+    let state = app.state::<LyricsState>();
+    if let Some(s) = lock(&state.cache).get(key) {
+        return Some(s.clone());
+    }
+    let s: Saved = serde_json::from_str(&std::fs::read_to_string(file_of(app, key)?).ok()?).ok()?;
+    if s.key != key {
         return None;
     }
-    (0..=h.len() - n.len()).find(|&i| hay.is_char_boundary(i) && h[i..i + n.len()].eq_ignore_ascii_case(n))
+    remember(&state, &s);
+    Some(s)
 }
 
-fn norm(s: &str) -> String {
-    s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
+fn remember(state: &LyricsState, s: &Saved) {
+    let mut c = lock(&state.cache);
+    if c.len() > 100 {
+        c.clear();
+    }
+    c.insert(s.key.clone(), s.clone());
 }
 
-/// Percent-encoding for a query value.
-fn enc(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
-            _ => out.push_str(&format!("%{b:02X}")),
+fn save(app: &AppHandle, s: &Saved) {
+    remember(&app.state::<LyricsState>(), s);
+    let Some(path) = file_of(app, &s.key) else { return };
+    let new = !path.exists();
+    if let Ok(text) = serde_json::to_string(s) {
+        let _ = crate::log::write_atomic(&path, text.as_bytes());
+    }
+    // Keep the 3,000 most recent songs (looked at now and then).
+    if new && s.at % 50 == 0 {
+        if let Some(rd) = path.parent().and_then(|d| std::fs::read_dir(d).ok()) {
+            let mut files: Vec<_> = rd.flatten().filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
+            if files.len() > 3000 {
+                files.sort();
+                for (_, p) in files.iter().take(files.len() - 3000) {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
         }
     }
-    out
 }
 
-/* ---------------- HTTP ---------------- */
-
-/// GET a URL as text (None on any error, a 404, or after 10 s).
-fn http_get(url: &str) -> Option<String> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let url = url.to_string();
-    std::thread::spawn(move || {
-        let _ = tx.send(imp::get(&url));
-    });
-    rx.recv_timeout(Duration::from_secs(10)).ok().flatten()
-}
-
-#[cfg(windows)]
-mod imp {
-    use windows::core::HSTRING;
-    use windows::Foundation::Uri;
-    use windows::Web::Http::HttpClient;
-    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-
-    pub fn get(url: &str) -> Option<String> {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
-        let run = || -> windows::core::Result<String> {
-            let client = HttpClient::new()?;
-            let headers = client.DefaultRequestHeaders()?;
-            // LRCLIB asks apps to say who they are.
-            let _ = headers.UserAgent()?.TryParseAdd(&HSTRING::from(concat!("Nortch/", env!("CARGO_PKG_VERSION"))));
-            let uri = Uri::CreateUri(&HSTRING::from(url))?;
-            Ok(client.GetStringAsync(&uri)?.join()?.to_string())
-        };
-        run().ok()
-    }
-}
-
-#[cfg(not(windows))]
-mod imp {
-    pub fn get(_url: &str) -> Option<String> {
-        None
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_lrc() {
-        let l = parse_lrc("[ar:Someone]\n[00:12.50] வணக்கம்\n[00:15.00][01:15.00] Hola <00:15.20>amigo\n[00:20.00]\n");
-        assert_eq!(l.len(), 4);
-        assert_eq!(l[0], Line { t: 12_500.0, text: "வணக்கம்".into(), ws: vec![] });
-        assert_eq!(l[1].text, "Hola amigo");
-        assert_eq!(l[2].text, "");
-        assert_eq!(l[3].t, 75_000.0);
-    }
-
-    #[test]
-    fn cleans_titles() {
-        assert_eq!(clean_title("Hukum (From \"Jailer\")"), "Hukum");
-        assert_eq!(clean_title("Let It Be - Remastered 2009"), "Let It Be");
-        assert_eq!(clean_title("Despacito feat. Justin Bieber"), "Despacito");
-        assert_eq!(first_artist("A. R. Rahman, Shreya Ghoshal"), "A. R. Rahman");
-        assert_eq!(first_artist("Anirudh Ravichander"), "Anirudh Ravichander");
-    }
-
-    #[test]
-    fn tells_scripts_apart() {
-        assert_eq!(script_of("Nilave nee enge"), "latin");
-        assert_eq!(script_of("நிலவே நீ எங்கே"), "native");
-        assert_eq!(script_of("Hey baby உன்னோடு வாழ்ந்தால் போதும்"), "native");
-        assert_eq!(script_of("Bajo las estrellas, bailamos sin parar"), "latin");
-    }
-
-    #[test]
-    fn encodes() {
-        assert_eq!(enc("a b&c"), "a%20b%26c");
-        assert_eq!(enc("வ"), "%E0%AE%B5");
+fn forget(app: &AppHandle, key: &str) {
+    lock(&app.state::<LyricsState>().cache).remove(key);
+    if let Some(p) = file_of(app, key) {
+        let _ = std::fs::remove_file(p);
     }
 }

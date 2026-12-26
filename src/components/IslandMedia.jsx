@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useAnimationControls } from "framer-motion";
 import { MicVocal, PictureInPicture2 } from "lucide-react";
 import { mmss } from "../hooks/useNowPlaying";
 import { setHitPinned } from "../hooks/useHitArea";
-import { SCRIPT_INFO } from "../hooks/useLyrics";
+import { scriptInfo } from "../hooks/useLyrics";
 
 const SPRING = { type: "spring", stiffness: 420, damping: 32 };
 
@@ -154,7 +154,7 @@ export function ScriptButton({ lyrics, onScript, className = "ml-1 h-8 min-w-8 b
       onClick={() => onScript(next)}
       whileHover={{ scale: 1.08 }}
       whileTap={{ scale: 0.9 }}
-      title={`Letters: ${SCRIPT_INFO[lyrics.script]?.name ?? ""}. Click for ${SCRIPT_INFO[next]?.name ?? ""}`}
+      title={`Letters: ${scriptInfo(lyrics.script, lyrics.tamil)?.name ?? ""}. Click for ${scriptInfo(next, lyrics.tamil)?.name ?? ""}`}
       className={`grid place-items-center rounded-full px-1.5 font-bold ${className}`}
     >
       <AnimatePresence mode="popLayout" initial={false}>
@@ -165,7 +165,7 @@ export function ScriptButton({ lyrics, onScript, className = "ml-1 h-8 min-w-8 b
           exit={{ opacity: 0, y: -6, scale: 0.8 }}
           transition={SPRING}
         >
-          {SCRIPT_INFO[lyrics.script]?.short ?? "A"}
+          {scriptInfo(lyrics.script, lyrics.tamil)?.short ?? "A"}
         </motion.span>
       </AnimatePresence>
     </motion.button>

@@ -98,6 +98,8 @@ fn publish(app: &AppHandle, next: Option<NowPlaying>, read_art: &dyn Fn() -> Opt
             Some(n) => crate::lyrics::track_changed(app, &n.title, &n.artist, &n.album, n.duration_ms),
             None => crate::lyrics::track_changed(app, "", "", "", 0.0),
         }
+    } else if let Some(n) = &next {
+        crate::lyrics::length_changed(app, &p.song_key, n.duration_ms);
     }
     if next != p.last {
         *state.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = next.clone();

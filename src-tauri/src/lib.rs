@@ -27,6 +27,8 @@ mod hud;
 mod icons;
 mod launcher;
 mod log;
+mod lrc;
+mod lyric_find;
 mod lyrics;
 mod media;
 mod music;
@@ -35,6 +37,7 @@ mod spectrum;
 mod netclock;
 mod placement;
 mod preview;
+mod romanize;
 mod search;
 mod shelf;
 mod system;
@@ -1170,6 +1173,7 @@ pub fn run() {
             shelf::shelf_drag,
             shelf::shelf_reorder,
             lyrics::lyrics_now,
+            lyrics::lyrics_fix,
             clipboard::clip_list,
             clipboard::clip_remove,
             clipboard::clip_clear,

@@ -12,3 +12,4 @@ android/local.properties
 android/.kotlin/
 *.jks
 *.keystore
+src-tauri/lyrics-check/target/
