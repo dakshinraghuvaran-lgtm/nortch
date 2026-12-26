@@ -1,0 +1,63 @@
+rules_version = '2';
+// Nortch Music. The app is a public download, so without the invite code an account can't see
+// or do anything. (The code itself isn't here: only its SHA-256, filled in when pasting this.)
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function me() { return request.auth.uid; }
+    function member() { return request.auth != null && exists(/databases/$(db)/documents/members/$(me())); }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    // The way in: whoever knows the code may write this once, and then become a member.
+    match /joins/{uid} {
+      allow create: if request.auth != null && uid == me()
+        && request.resource.data.keys().hasOnly(['code'])
+        && request.resource.data.code is string && request.resource.data.code.size() < 60
+        && hashing.sha256(request.resource.data.code).toHexString().lower() == 'INVITE_SHA256';
+    }
+    match /members/{uid} {
+      allow read: if member() || (request.auth != null && uid == me());
+      allow create: if request.auth != null && uid == me()
+        && existsAfter(/databases/$(db)/documents/joins/$(me()))
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40;
+      allow update: if member() && uid == me()
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40;
+    }
+
+    // Everyone's songs together. Only who added one can remove it.
+    match /songs/{id} {
+      allow read: if member();
+      allow create: if member() && request.resource.data.by == me() && request.resource.data.file.matches(me() + '/.*');
+      allow update: if member() && !changed().hasAny(['by', 'file', 'at']);
+      allow delete: if member() && resource.data.by == me();
+    }
+
+    // Playlists: your own, and the ones made "together" (everyone can add songs to those).
+    match /lists/{id} {
+      allow read: if member() && (resource == null || resource.data.owner == me() || resource.data.together == true);
+      allow create: if member() && request.resource.data.owner == me() && request.resource.data.songs is list;
+      allow update: if member() && !changed().hasAny(['owner'])
+        && (resource.data.owner == me() || (resource.data.together == true && changed().hasOnly(['songs', 'at'])));
+      allow delete: if member() && resource.data.owner == me();
+    }
+
+    match /likes/{uid} { allow read, write: if member() && uid == me(); }
+
+    // What you played, a page a month: only yours to see.
+    match /plays/{id} {
+      allow read: if member() && (resource == null ? id.matches(me() + '_.*') : resource.data.by == me());
+      allow create, update: if member() && id.matches(me() + '_.*') && request.resource.data.by == me();
+    }
+    // The sum of a year (minutes, artists, top songs): what friends compare in Wrapped.
+    match /years/{id} {
+      allow read: if member();
+      allow create, update: if member() && id.matches(me() + '_.*') && request.resource.data.by == me();
+    }
+
+    // Lyrics someone pasted.
+    match /lyrics/{song} {
+      allow read: if member();
+      allow create, update: if member() && request.resource.data.by == me() && request.resource.data.body.size() <= 60000;
+      allow delete: if member();
+    }
+  }
+}

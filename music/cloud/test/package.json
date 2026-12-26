@@ -1,0 +1,2 @@
+{ "name": "nortch-music-cloud-test", "private": true, "type": "module", "scripts": { "test": "firebase emulators:exec --project demo-nortch --only firestore,auth 'node --test'" },
+  "devDependencies": { "firebase-tools": "^14.0.0", "miniflare": "^4.0.0", "@firebase/rules-unit-testing": "^6.0.0", "firebase": "^13.5.1" } }

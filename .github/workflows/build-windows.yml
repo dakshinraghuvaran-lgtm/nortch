@@ -6,6 +6,9 @@ on:
     # The Android app builds on its own (build-android.yml).
     paths-ignore:
       - "android/**"
+      # So does Nortch Music.
+      - "music/**"
+      - ".github/workflows/build-music-*.yml"
       - ".github/workflows/build-android.yml"
       - ".github/workflows/build-windows.yml"
       - ".gitignore"
