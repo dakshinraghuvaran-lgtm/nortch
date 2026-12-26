@@ -2,7 +2,7 @@
 # `cargo run` to look a few songs up for real (prints where they were found, never the words).
 [package]
 name = "lyrics-check"
-version = "2.4.0"
+version = "2.4.1"
 edition = "2021"
 publish = false
 

@@ -289,6 +289,7 @@ fn yomi(text: &str) -> Option<String> {
     use windows::Globalization::JapanesePhoneticAnalyzer;
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
     // (It only works on a thread set up like a window's, so it gets one of its own.)
+    crate::net::stay_loaded();
     let text = text.to_string();
     std::thread::spawn(move || {
         unsafe {

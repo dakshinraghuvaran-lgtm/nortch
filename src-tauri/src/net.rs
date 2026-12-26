@@ -39,18 +39,27 @@ fn run(url: String, timeout: Duration, binary: bool) -> Option<Vec<u8>> {
     rx.recv_timeout(timeout).ok().flatten()
 }
 
+/// Keeps Windows' COM (what its HTTP client and Japanese dictionary live in) running for as long
+/// as Nortch does. Without this it shuts down when the last thread using it ends and unloads
+/// them, while the `windows` crate still holds pointers to them: the next request crashes.
+#[cfg(windows)]
+pub fn stay_loaded() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| unsafe {
+        let _ = windows::Win32::System::Com::CoIncrementMTAUsage();
+    });
+}
+
 #[cfg(windows)]
 mod imp {
+    use super::stay_loaded;
     use windows::core::HSTRING;
     use windows::Foundation::Uri;
     use windows::Storage::Streams::DataReader;
     use windows::Web::Http::{HttpClient, HttpMethod, HttpRequestMessage, HttpStringContent};
-    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
     pub fn fetch(req: &super::Req) -> Option<String> {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
+        stay_loaded();
         let run = || -> windows::core::Result<String> {
             let client = HttpClient::new()?;
             let uri = Uri::CreateUri(&HSTRING::from(req.url.as_str()))?;
@@ -80,9 +89,7 @@ mod imp {
     }
 
     pub fn get(url: &str, binary: bool) -> Option<Vec<u8>> {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
+        stay_loaded();
         let run = || -> windows::core::Result<Vec<u8>> {
             let client = HttpClient::new()?;
             let headers = client.DefaultRequestHeaders()?;

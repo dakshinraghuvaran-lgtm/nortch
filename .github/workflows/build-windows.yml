@@ -33,14 +33,14 @@ jobs:
 
       - run: npm ci
 
-      # The lyrics finder's own checks (its logic; then a few real lookups, only to read in the log).
+      # The lyrics finder's own checks: its logic, then real lookups on real Windows. Songs that
+      # aren't found are fine there; a crash stops the build, so it can't be published.
       - name: Check the lyrics finder
         working-directory: src-tauri/lyrics-check
         run: cargo test
 
       - name: Look a few songs up
         working-directory: src-tauri/lyrics-check
-        continue-on-error: true
         run: cargo run
 
       - name: Build app + installers
