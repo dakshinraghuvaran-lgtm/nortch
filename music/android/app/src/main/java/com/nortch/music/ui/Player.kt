@@ -64,7 +64,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -103,13 +102,13 @@ import kotlinx.coroutines.launch
     val c by Cloud.state.collectAsStateWithLifecycle()
     return d.song?.let { c.song[it] }
 }
-/** Where the song is. [every] ms while it plays; 0: every frame. Read it where it's drawn. */
+/** Where the song is, looked at [every] ms while it plays. Read it where it's drawn. */
 @Composable fun position(every: Long): State<Long> {
     val d by Deck.state.collectAsStateWithLifecycle()
     return produceState(Deck.player.currentPosition, d.on, d.song, every) {
         while (true) {
             value = Deck.player.currentPosition
-            if (every == 0L && d.on) withFrameMillis { } else delay(if (d.on) every.coerceAtLeast(30) else 400)
+            delay(if (d.on) every else 400)
         }
     }
 }
@@ -200,7 +199,7 @@ import kotlinx.coroutines.launch
 }
 
 @Composable private fun Seek(s: Song) {
-    val at = position(250)
+    val at = position(500)
     var held by remember(s.id) { mutableFloatStateOf(-1f) }
     val length = remember(s.id, at.value / 2000) { Deck.player.duration.takeIf { it > 0 } ?: s.ms }.coerceAtLeast(1)
     Canvas(
@@ -261,7 +260,7 @@ import kotlinx.coroutines.launch
             w.state == "found" && w.synced -> Timed(w.lines)
             w.state == "found" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp, 12.dp, 60.dp, 30.dp)) { Text(w.plain, color = Paper, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = 19.sp, lineHeight = 32.sp); if (!w.mine) Small("From ${w.source}", Modifier.padding(top = 18.dp), Color(0x80FFFFFF)) }
             w.state == "instrumental" -> Note("No words in this one. Just listen.")
-            else -> Note(if (w.state == "offline") "No internet, so no lyrics right now. They're kept once they've been found." else "Lyrics aren't available right now. We'll update them once they're available.") { Pill("Paste lyrics", icon = Icons.Rounded.ContentPaste) { Nav.open { Paste(s) } } }
+            else -> Note(if (w.state == "offline") "Can't reach the lyrics right now. They stay on this phone once they've been found." else "Lyrics aren't available right now. We'll update them once they're available.") { Pill("Paste lyrics", icon = Icons.Rounded.ContentPaste) { Nav.open { Paste(s) } } }
         }
         Tap(Icons.Rounded.MoreVert, "Lyrics options", Modifier.align(Alignment.TopEnd).padding(6.dp), Color(0x99FFFFFF)) { Nav.open { LyricsMenu(s) } }
     }
@@ -269,7 +268,7 @@ import kotlinx.coroutines.launch
 @Composable private fun Note(text: String, more: @Composable () -> Unit = {}) = Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), Arrangement.spacedBy(18.dp, Alignment.CenterVertically)) { Title(text, size = 23.sp, lines = 6, color = Color(0xD9FFFFFF)); more() }
 
 @Composable private fun Timed(lines: List<LLine>) {
-    val at = position(0)
+    val at = position(60)
     val now by remember(lines) { derivedStateOf { var a = 0; var b = lines.size; while (a < b) { val m = (a + b) / 2; if (lines[m].t <= at.value + 120) a = m + 1 else b = m }; a - 1 } }
     val list = rememberLazyListState()
     val held by list.interactionSource.collectIsDraggedAsState()

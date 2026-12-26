@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -138,7 +139,7 @@ private fun LazyListScope.shelf(title: String, more: (() -> Unit)? = null, row: 
     }
 }
 
-@Composable private fun Top(title: String, end: @Composable () -> Unit = {}) = Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) { Title(title, Modifier.weight(1f)); end() }
+@Composable private fun Top(title: String, size: Int = 30, end: @Composable () -> Unit = {}) = Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) { Title(title, Modifier.weight(1f), size.sp, 2); end() }
 
 /** Songs in a list, with what's playing and what's downloaded. */
 private fun LazyListScope.songs(all: List<Song>, from: String, d: com.nortch.music.play.DeckState, saved: Map<String, Float>, list: Playlist? = null, numbers: Boolean = false) =
@@ -150,11 +151,12 @@ private fun LazyListScope.songs(all: List<Song>, from: String, d: com.nortch.mus
     val d by Deck.state.collectAsStateWithLifecycle()
     val saved by Files.saved.collectAsStateWithLifecycle()
     val here = d.from == from && all.any { it.id == d.song }
-    val kept = remember(all, saved) { all.isNotEmpty() && all.all { it.id in saved } }
+    val asked = remember(all, saved) { all.isNotEmpty() && all.all { it.id in saved } }
+    val kept = asked && all.all { saved.getValue(it.id) >= 1f }
     if (all.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 20.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Tap(Icons.Rounded.Shuffle, "Shuffle", tint = if (d.shuffle) Hot else Soft) { if (here || d.song == null) { Deck.shuffle(!d.shuffle) } else { Deck.shuffle(true); Deck.play(all, null, from) } }
-        Tap(if (kept) Icons.Rounded.CheckCircle else Icons.Rounded.Download, if (kept) "Downloaded" else "Download all", tint = if (kept) Mint else Soft) {
-            if (!kept) Files.download(all) else Nav.open { Sure("Remove these downloads?", "The songs stay in your cloud.", "Remove") { Files.forget(all.map { it.id }) } }
+        Tap(if (kept) Icons.Rounded.CheckCircle else if (asked) Icons.Rounded.Downloading else Icons.Rounded.Download, if (kept) "Downloaded" else if (asked) "Downloading" else "Download all", tint = if (asked) Mint else Soft) {
+            if (!asked) Files.download(all) else Nav.open { Sure("Remove these downloads?", "The songs stay in your cloud.", "Remove") { Files.forget(all.map { it.id }) } }
         }
         more()
         Small(many(all.size, "song") + ", " + remember(all) { long(all.sumOf { it.ms }) }, Modifier.weight(1f).padding(horizontal = 8.dp))
@@ -179,7 +181,7 @@ private fun LazyListScope.songs(all: List<Song>, from: String, d: com.nortch.mus
     val month = cal.get(Calendar.MONTH)
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = Below)) {
         item("top") {
-            Top("$hello, ${c.me?.name?.substringBefore(' ').orEmpty()}") { Tap(Icons.Rounded.CloudUpload, "Add songs") { Nav.go(View.Add) }; Tap(Icons.Rounded.Settings, "Settings") { Nav.go(View.Settings) } }
+            Top("$hello, ${c.me?.name?.substringBefore(' ').orEmpty()}", 25) { Tap(Icons.Rounded.CloudUpload, "Add songs") { Nav.go(View.Add) }; Tap(Icons.Rounded.Settings, "Settings") { Nav.go(View.Settings) } }
         }
         if (c.songs.isEmpty()) {
             item { if (c.loaded) Empty("Your cloud is empty", "Add songs from this phone. They're then on every device where you're signed in.") { Pill("Add songs", main = true) { Nav.go(View.Add) } } else Small("Getting your music…", Modifier.padding(20.dp)) }
@@ -209,7 +211,7 @@ private fun LazyListScope.songs(all: List<Song>, from: String, d: com.nortch.mus
             val y = cal.get(Calendar.YEAR) - if (month == 0) 1 else 0
             Column(Modifier.padding(20.dp, 20.dp, 20.dp, 0.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Hot, Color(0xFFFFC15E), Mint))).clickable { Nav.go(View.Wrapped(y)) }.padding(20.dp, 18.dp)) { Title("Your $y Wrapped", size = 24.sp, color = OnHot); Small("See what you played this year", color = OnHot) }
         }
-        if (repeat.size > 3) shelf("On repeat", { Nav.go(View.Often) }) { items(repeat.take(12), { it.id }) { s -> Tile(s.title, s.artist, listOf(s), Wide) { Deck.play(repeat, s.id, "On repeat") } } }
+        if (repeat.size > 3) shelf("On repeat", { Nav.go(View.Often) }) { items(repeat.take(12)) { s -> Tile(s.title, s.artist, listOf(s), Wide) { Deck.play(repeat, s.id, "On repeat") } } }
         shelf("New in your cloud", { Nav.libraryTab = "songs"; Nav.go(View.Library) }) { items(c.songs.take(14), { it.id }) { s -> Tile(s.title, s.artist, listOf(s), Wide) { Deck.play(c.songs, s.id, "All songs") } } }
         if (c.lists.isNotEmpty() || c.liked.isNotEmpty()) shelf("Your playlists", { Nav.libraryTab = "lists"; Nav.go(View.Library) }) {
             if (c.liked.isNotEmpty()) item { Tile("Liked songs", many(c.songs.count { it.id in c.liked }, "song"), emptyList(), Wide, liked = true) { Nav.go(View.Liked) } }
@@ -360,7 +362,7 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
                 val used = remember(c.songs) { c.songs.sumOf { it.bytes } }
                 Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(Card2)) { Box(Modifier.fillMaxWidth((used / ROOM.toFloat()).coerceIn(0.005f, 1f)).fillMaxHeight().background(Hot)) }
                 Small("${size(used)} of ${size(ROOM)} used")
-                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Make big files smaller"); Small("Sounds the same, takes a third of the room and data.", lines = 2) }; Check(shrink) { Prefs.shrink(it) } }
+                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Make big files smaller"); Small("You'll hardly hear it, and they take a third of the room and data.", lines = 2) }; Check(shrink) { Prefs.shrink(it) } }
             }
         }
         if (items.isNotEmpty()) item {
@@ -411,7 +413,7 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
                 Small("Auto: Tamil in Tamil, other languages in English letters.", lines = 2)
                 Title("On this phone", Modifier.padding(top = 14.dp), 19.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Download on Wi-Fi only"); Small("Playing still uses mobile data.") }; Check(wifi) { Files.onlyWifi(it) } }
-                Small("${many(saved.size, "song")} downloaded, ${size(used.first)}. ${size(used.second)} kept because you played them; the oldest make room by themselves.", lines = 4)
+                Small("${many(saved.count { it.value >= 1f }, "song")} downloaded, ${size(used.first)}. ${size(used.second)} kept because you played them; the oldest make room by themselves.", lines = 4)
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), Arrangement.spacedBy(10.dp)) {
                     Pill("Download everything") { Files.download(c.songs) }
                     if (saved.isNotEmpty()) Pill("Remove downloads") { Nav.open { Sure("Remove all downloads?", "The songs stay in your cloud.", "Remove") { Files.forget(saved.keys.toList()) } } }

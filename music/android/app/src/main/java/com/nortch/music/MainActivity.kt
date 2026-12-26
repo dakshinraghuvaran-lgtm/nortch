@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -50,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -108,7 +110,10 @@ class MainActivity : ComponentActivity() {
     val v = Nav.stack.last()
     BackHandler(Nav.stack.size > 1 && !Nav.now) { Nav.back() }
     val keep = rememberSaveableStateHolder()
-    Glow(Color(s?.color ?: 0xFF5A4A78.toInt())) {
+    // Under the full player nothing needs drawing.
+    val full = remember { MutableTransitionState(false) }
+    full.targetState = Nav.now && s != null
+    Glow(Color(s?.color ?: 0xFF5A4A78.toInt()), Modifier.drawWithContent { if (!(full.currentState && full.targetState)) drawContent() }) {
         Crossfade(v, animationSpec = tween(180), label = "view") { x ->
             keep.SaveableStateProvider(x.toString()) {
                 when (x) {
@@ -134,5 +139,5 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    AnimatedVisibility(Nav.now && s != null, enter = slideInVertically(tween(320)) { it }, exit = slideOutVertically(tween(260)) { it }) { BackHandler { Nav.now = false }; NowPlaying() }
+    AnimatedVisibility(full, enter = slideInVertically(tween(320)) { it }, exit = slideOutVertically(tween(260)) { it }) { BackHandler { Nav.now = false }; NowPlaying() }
 }

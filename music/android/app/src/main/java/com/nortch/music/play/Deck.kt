@@ -63,6 +63,8 @@ object Deck {
                 }
             }
             override fun onPlayWhenReadyChanged(on: Boolean, why: Int) { if (why == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) sleepIn(0) }
+            // The same song again (repeat) is another play.
+            override fun onPositionDiscontinuity(a: Player.PositionInfo, b: Player.PositionInfo, why: Int) { if (why == Player.DISCONTINUITY_REASON_AUTO_TRANSITION && a.mediaItemIndex == b.mediaItemIndex) { tick(); flush() } }
             override fun onPlayerError(e: PlaybackException) = failed(e)
         })
         leftover()

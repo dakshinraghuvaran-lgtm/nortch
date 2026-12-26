@@ -119,7 +119,7 @@ object Files {
         new.forEach { downloads.addDownload(DownloadRequest.Builder(it.id, songUri(it.id)).setCustomCacheKey(it.id).build()) }
         downloads.resumeDownloads()
         runCatching { DownloadService.startForeground(app, SaveService::class.java) }
-        say(if (!Cloud.online.value) "They download when there's internet." else if (new.size == 1) "Downloading ${new[0].title}." else "Downloading ${new.size} songs.")
+        say(if (!Cloud.online.value) "They download when there's internet." else if (downloads.isWaitingForRequirements && Prefs.wifi.value) "They download once you're on Wi-Fi. (Settings: mobile data too.)" else if (new.size == 1) "Downloading ${new[0].title}." else "Downloading ${new.size} songs.")
         work.launch { new.forEach { s -> s.cover?.let { runCatching { coverFile(it) } } } }
     }
     fun forget(ids: List<String>) = ids.forEach { downloads.removeDownload(it) }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -43,6 +44,8 @@ import kotlinx.coroutines.launch
     val scope = rememberCoroutineScope()
     val coding = phase == Phase.Code
     fun run(f: suspend () -> Unit) { busy = true; err = ""; good = ""; scope.launch { try { f() } catch (e: CancellationException) { throw e } catch (e: Exception) { err = Cloud.why(e) }; busy = false } }
+    val full = if (coding) name.isNotBlank() && code.isNotBlank() else email.isNotBlank() && password.isNotEmpty() && (!joining || name.isNotBlank() && code.isNotBlank())
+    fun go() { if (full && !busy) run { if (coding) Cloud.useCode(code, name) else if (joining) Cloud.join(email, password, name, code) else Cloud.signIn(email, password) } }
     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(26.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Mark(76.dp)
         if (phase == Phase.Setup) { Title("Nortch Music", Modifier.padding(top = 18.dp)); Small("This copy isn't connected to a cloud yet.", Modifier.padding(top = 8.dp), size = 15.sp); return@Column }
@@ -53,12 +56,11 @@ import kotlinx.coroutines.launch
         }
         if (!coding) {
             Labeled("Email") { Field(email, { email = it }, keys = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next)) }
-            Labeled("Password") { Field(password, { password = it }, keys = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), look = PasswordVisualTransformation()) }
+            Labeled("Password") { Field(password, { password = it }, keys = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), done = KeyboardActions { go() }, look = PasswordVisualTransformation()) }
         }
         if (err.isNotEmpty()) Small(err, Modifier.padding(top = 8.dp), Bad, 14.sp, 3)
         if (good.isNotEmpty()) Small(good, Modifier.padding(top = 8.dp), Mint, 14.sp, 3)
-        val full = if (coding) name.isNotBlank() && code.isNotBlank() else email.isNotBlank() && password.isNotEmpty() && (!joining || name.isNotBlank() && code.isNotBlank())
-        Pill(if (busy) "One moment…" else if (coding) "Open" else if (joining) "Create account" else "Sign in", Modifier.fillMaxWidth().padding(top = 16.dp), true, on = full && !busy) { run { if (coding) Cloud.useCode(code, name) else if (joining) Cloud.join(email, password, name, code) else Cloud.signIn(email, password) } }
+        Pill(if (busy) "One moment…" else if (coding) "Open" else if (joining) "Create account" else "Sign in", Modifier.fillMaxWidth().padding(top = 16.dp), true, on = full && !busy) { go() }
         Row(Modifier.padding(top = 14.dp), Arrangement.spacedBy(6.dp)) {
             @Composable fun Way(t: String, f: () -> Unit) = Small(t, Modifier.clickable(onClick = f).padding(10.dp), size = 14.5.sp)
             if (coding) Way("Use another account") { Cloud.leave() }
