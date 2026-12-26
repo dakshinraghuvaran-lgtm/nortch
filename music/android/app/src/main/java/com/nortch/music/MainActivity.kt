@@ -43,6 +43,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,8 +55,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nortch.music.cloud.Cloud
 import com.nortch.music.cloud.Files
@@ -95,13 +100,23 @@ class MainActivity : ComponentActivity() {
             }
             else -> Door(c.phase)
         }
-        Nav.sheet?.let { s -> ModalBottomSheet({ Nav.shut() }, sheetState = rememberModalBottomSheetState(true), containerColor = Sheet, contentColor = Paper) { Box(Modifier.navigationBarsPadding().imePadding().padding(bottom = 14.dp)) { s() } } }
+        Nav.sheet?.let { s -> ModalBottomSheet({ Nav.shut() }, sheetState = rememberModalBottomSheetState(true), containerColor = Sheet, contentColor = Paper) { DarkBar(); Box(Modifier.navigationBarsPadding().imePadding().padding(bottom = 14.dp)) { s() } } }
         val t by toasts.collectAsStateWithLifecycle()
         var shown by remember { mutableStateOf(false) }
         LaunchedEffect(t) { if (t != null) { shown = true; delay(2800); shown = false } }
         AnimatedVisibility(shown, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp, 0.dp, 24.dp, 156.dp), enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut()) {
             Box(Modifier.clip(CircleShape).background(Paper).padding(20.dp, 11.dp)) { Small(t?.first.orEmpty(), color = Color(0xFF17151B), size = 14.sp, lines = 2) }
         }
+    }
+}
+
+/** The sheet has its own window, with a white bar under it on older phones. */
+@Composable private fun DarkBar() {
+    val v = LocalView.current
+    SideEffect {
+        val w = (v.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        @Suppress("DEPRECATION") run { w.navigationBarColor = Sheet.toArgb() }
+        WindowCompat.getInsetsController(w, v).isAppearanceLightNavigationBars = false
     }
 }
 

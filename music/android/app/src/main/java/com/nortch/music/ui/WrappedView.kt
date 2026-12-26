@@ -29,7 +29,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Share
@@ -122,7 +124,7 @@ private class PageOf(val color: Color, val body: @Composable () -> Unit)
 @Composable private fun Rise(content: @Composable () -> Unit) {
     val a = remember { Animatable(0f) }
     LaunchedEffect(Unit) { a.animateTo(1f, tween(620, easing = FastOutSlowInEasing)) }
-    Column(Modifier.fillMaxWidth().graphicsLayer { alpha = a.value; translationY = (1 - a.value) * 60 }, Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) { content() }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).graphicsLayer { alpha = a.value; translationY = (1 - a.value) * 60 }, Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) { content() }
 }
 @Composable private fun Say(text: String, size: Int = 18) = Text(text, color = Paper, fontFamily = Body, fontSize = size.sp, lineHeight = (size * 1.35).sp, textAlign = TextAlign.Center)
 @Composable private fun Huge(text: String) = Text(text, color = Paper, fontFamily = Head, fontWeight = FontWeight.Bold, fontSize = (if (text.length > 6) 66 else 88).sp, letterSpacing = (-3).sp, maxLines = 1)
@@ -159,11 +161,17 @@ private fun pages(y: Year, song: Map<String, Song>, name: String, friends: List<
     }
     add(PageOf(Hot) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Mark(46.dp); Title("$year", size = 26.sp) }
-        Column(Modifier.fillMaxWidth()) { Small("Top singers", color = Pale); y.topArtists.take(5).forEachIndexed { i, x -> Rank(i + 1, x.key, "") }; Small("Top songs", Modifier.padding(top = 12.dp), Pale); y.topSongs.take(5).forEachIndexed { i, x: Top -> Rank(i + 1, song[x.key]?.title.orEmpty(), "") } }
+        best?.let { Cover(it.first.cover, Modifier.size(120.dp), true, RoundedCornerShape(20.dp)) }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.weight(1f)) { Small("Top singers", color = Pale); y.topArtists.take(5).forEachIndexed { i, x -> Short(i + 1, x.key) } }
+            Column(Modifier.weight(1f)) { Small("Top songs", color = Pale); y.topSongs.take(5).forEachIndexed { i, x: Top -> Short(i + 1, song[x.key]?.title.orEmpty()) } }
+        }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Column { Small("Minutes", color = Pale); Title(minutes(y.ms), size = 28.sp) }; Column(horizontalAlignment = Alignment.End) { Small("You are a", color = Pale); Title(mood(y.hours), size = 22.sp) } }
     })
 }
 @Composable private fun Rank(n: Int, text: String, end: String) = Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Title("$n", Modifier.width(22.dp), 17.sp, color = Pale); Name(text, Modifier.weight(1f)); Small(end, color = Pale) }
+
+@Composable private fun Short(n: Int, text: String) = Row(Modifier.padding(vertical = 4.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) { Title("$n", Modifier.width(13.dp), 15.sp, color = Pale); Name(text, size = 14.sp) }
 
 /** The last card as a picture to share. */
 private suspend fun share(ctx: android.content.Context, y: Year, song: Map<String, Song>, name: String, year: Int) {
