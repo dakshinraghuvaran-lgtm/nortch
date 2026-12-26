@@ -227,6 +227,7 @@ object MediaHub {
         val before = state.value
         if (shown != null && !shown.playing && before != null && (before.playing || before.key != shown.key)) stoppedAt.value = SystemClock.elapsedRealtime()
         if (!practicallySame(before, shown)) state.value = shown
+        if (shown != null && shown.key == before?.key) Lyrics.lengthChanged(shown.key, shown.durationMs)
         if (shown?.key != before?.key) {
             if (shown != null && shown.title.isNotBlank()) Lyrics.trackChanged(shown.title, shown.artist, shown.album, shown.durationMs)
             else Lyrics.trackChanged("", "", "", 0)

@@ -42,18 +42,34 @@ fun formatTime(ms: Long): String {
 fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
 /** GET a URL as text (null on any error or after ~10 s). Call off the main thread. */
-fun httpGet(url: String, timeoutMs: Int = 10_000): String? = try {
+fun httpGet(url: String, timeoutMs: Int = 10_000): String? = httpAsk(url, timeoutMs = timeoutMs)
+
+/** One web request: with [json] it's a POST. The answer as text, null on any error. */
+fun httpAsk(url: String, json: String? = null, headers: Map<String, String> = emptyMap(), timeoutMs: Int = 10_000): String? = try {
     val c = URL(url).openConnection() as HttpURLConnection
     c.connectTimeout = timeoutMs
     c.readTimeout = timeoutMs
     c.setRequestProperty("User-Agent", "Nortch-Android (https://github.com/dakshinraghuvaran-lgtm/nortch)")
     c.setRequestProperty("Accept", "application/json")
+    headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
     try {
-        if (c.responseCode in 200..299) c.inputStream.bufferedReader().use { it.readText() } else null
+        if (json != null) {
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(json.toByteArray()) }
+        }
+        if (c.responseCode in 200..299) c.inputStream.bufferedReader().use { it.readText() }
+        else null.also { android.util.Log.i("Nortch", "web: ${URL(url).host} answered ${c.responseCode}") }
     } finally {
         c.disconnect()
     }
-} catch (_: Exception) {
+} catch (e: Exception) {
+    // (Only the site and what went wrong: not what was asked.)
+    try {
+        android.util.Log.i("Nortch", "web: ${URL(url).host}: ${e.javaClass.simpleName}")
+    } catch (_: Exception) {
+    }
     null
 }
 

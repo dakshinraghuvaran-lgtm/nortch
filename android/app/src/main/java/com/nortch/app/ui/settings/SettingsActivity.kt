@@ -151,10 +151,10 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) Toast.makeText(ctx, if (Backup.write(ctx, uri)) "Backup saved" else "Couldn't save the backup", Toast.LENGTH_SHORT).show()
+        if (uri != null) Backup.write(ctx, uri) { n -> Toast.makeText(ctx, if (n != null) "Backup saved, with $n messages" else "Couldn't save the backup", Toast.LENGTH_LONG).show() }
     }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) Toast.makeText(ctx, if (Backup.read(ctx, uri)) "Restored" else "That isn't a Nortch backup", Toast.LENGTH_SHORT).show()
+        if (uri != null) Backup.read(ctx, uri) { n -> Toast.makeText(ctx, if (n == null) "That isn't a Nortch backup" else if (n > 0) "Restored, with $n messages" else "Restored", Toast.LENGTH_LONG).show() }
     }
     val update by Updater.available.collectAsState()
     val ustatus by Updater.status.collectAsState()
@@ -360,7 +360,25 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                 val sources by MediaHub.sources.collectAsState()
                 Section("Music & lyrics") {
                     Choice("Follow music from", listOf("auto" to "Any app") + sources.map { it to appLabel(ctx, it) }, m.source) { v -> music { it.copy(source = v) } }
-                    ToggleRow("Lyrics", m.lyrics, "From LRCLIB, a free lyrics library") { v -> music { it.copy(lyrics = v) } }
+                    ToggleRow("Lyrics", m.lyrics, "From LRCLIB, YouTube Music, KuGou, NetEase and JioSaavn. Only the song's name, singer, album and length are sent.") { v -> music { it.copy(lyrics = v) } }
+                    if (m.lyrics) {
+                        Choice("Lyrics letters", com.nortch.app.lyrics.Lyrics.SCRIPT_NAMES.toList(), m.script) { v -> music { it.copy(script = v) } }
+                        val doc by com.nortch.app.lyrics.Lyrics.current.collectAsState()
+                        val d = doc
+                        if (d != null) {
+                            val name = d.key.substringBefore('\u0001')
+                            val found = when (d.status) {
+                                "loading" -> "Looking for the lyrics…"
+                                "found" -> d.variants.first().let { v -> (if (v.source == "You") "Your own lyrics" else "Lyrics from ${v.source.ifEmpty { "LRCLIB" }}") + if (d.variants.any { it.synced }) ", in time with the song" else ", without timings" }
+                                "instrumental" -> "No words in this one"
+                                else -> "No lyrics yet. Nortch looks again when it plays later."
+                            }
+                            RowItem("Playing now: $name", found)
+                            if (d.others > 0) RowItem("Not right, try another", "${d.others} more to try", onClick = { com.nortch.app.lyrics.Lyrics.fix("next") })
+                            RowItem("Look again", onClick = { com.nortch.app.lyrics.Lyrics.fix("reset") })
+                            RowItem("Use the lyrics I copied", "Copy the song's words anywhere, then tap this", onClick = { com.nortch.app.ui.player.pasteLyrics(ctx) })
+                        }
+                    }
                     ToggleRow("Floating lyrics over apps", m.floating) { v -> music { it.copy(floating = v) } }
                     if (m.floating) {
                         ToggleRow("Lock floating lyrics", m.floatingLocked, "Touches pass through to the app underneath") { v -> music { it.copy(floatingLocked = v) } }
@@ -386,8 +404,35 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
             }
             item {
                 Section("Backup") {
-                    RowItem("Save a backup", "Dock, home screen, widgets, notes, favourites…", Icons.Rounded.Backup, onClick = { save.launch("nortch-backup.json") })
-                    RowItem("Restore from a backup", icon = Icons.Rounded.Restore, onClick = { restore.launch(arrayOf("application/json", "*/*")) })
+                    val messages by com.nortch.app.media.NotifHistory.items.collectAsState()
+                    val cleared by com.nortch.app.media.NotifHistory.cleared.collectAsState()
+                    RowItem("Save a backup", "Your ${messages.size} messages, notes, settings and widgets in one file", Icons.Rounded.Backup, onClick = { save.launch("nortch-backup.json") })
+                    if (Backup.canAuto) {
+                        var on by remember { mutableStateOf(Backup.auto) }
+                        ToggleRow("Back up every day", on, "To Downloads/Nortch on this phone, so it survives removing the app. Apps allowed to see all your files can read it.") { v ->
+                            on = v
+                            Backup.setAuto(ctx, v) { ok -> Toast.makeText(ctx, if (ok) "Saved to Downloads/Nortch" else "Couldn't save the backup", Toast.LENGTH_SHORT).show() }
+                        }
+                    }
+                    RowItem("Restore from a backup", "Adds its messages and notes to the ones here", Icons.Rounded.Restore, onClick = { restore.launch(arrayOf("application/json", "*/*")) })
+                    if (cleared > 0) RowItem("Bring back cleared messages", "$cleared, kept for ${com.nortch.app.media.NotifHistory.KEEP_CLEARED} days after clearing", Icons.Rounded.Restore, onClick = {
+                        com.nortch.app.media.NotifHistory.bringBack()
+                        Toast.makeText(ctx, "Your messages are back", Toast.LENGTH_SHORT).show()
+                    })
+                    if (cleared > 0) {
+                        // Two taps, so a stray touch can't do it.
+                        var sure by remember { mutableStateOf(false) }
+                        LaunchedEffect(sure) {
+                            if (sure) {
+                                kotlinx.coroutines.delay(3000)
+                                sure = false
+                            }
+                        }
+                        RowItem(if (sure) "Tap again to delete them for good" else "Delete cleared messages for good", onClick = {
+                            if (sure) com.nortch.app.media.NotifHistory.emptyBin()
+                            sure = !sure
+                        })
+                    }
                 }
             }
             item {

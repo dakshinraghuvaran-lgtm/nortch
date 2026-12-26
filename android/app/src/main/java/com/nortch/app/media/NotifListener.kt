@@ -322,6 +322,7 @@ class NotifListener : NotificationListenerService() {
                 null
             }
         }
+        if (kept != null) com.nortch.app.util.Backup.daily(this)
         var a: Alert? = null
         // (A finished download already says "Done" in the island. And one that Android handed
         // over late — the phone was asleep — isn't news any more: it waits in Alerts.)

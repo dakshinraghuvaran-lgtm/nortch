@@ -14,8 +14,8 @@ android {
         // Android 7.0 and newer: practically every phone in use.
         minSdk = 24
         targetSdk = 35
-        versionCode = 21
-        versionName = "3.0.0"
+        versionCode = 22
+        versionName = "3.1.0"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -72,6 +72,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.savedstate:savedstate-ktx:1.2.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // Other scripts in English letters (lyrics).
+    implementation("com.anyascii:anyascii:0.3.3")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

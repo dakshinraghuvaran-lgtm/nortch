@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android's own backup (Android 11 and older): everything but what can be big or found again,
+     so the messages always fit in its 25 MB. -->
+<full-backup-content>
+    <exclude domain="file" path="lyrics" />
+    <exclude domain="file" path="shelf" />
+    <exclude domain="file" path="nortch.log" />
+</full-backup-content>

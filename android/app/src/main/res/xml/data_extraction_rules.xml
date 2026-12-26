@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same for Android 12 and newer: Google's backup, and moving to a new phone. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="lyrics" />
+        <exclude domain="file" path="shelf" />
+        <exclude domain="file" path="nortch.log" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="nortch.log" />
+    </device-transfer>
+</data-extraction-rules>

@@ -427,13 +427,19 @@ private fun Tools(n: NowPlaying, hasVideo: Boolean, onVideo: () -> Unit, onMic: 
         item { Tool(Icons.Rounded.Equalizer, "Sound") { LibraryTab.value = 4; onLibrary() } }
         item {
             Box {
-                Tool(Icons.Rounded.Lyrics, "Letters") { letters = true }
+                Tool(Icons.Rounded.Lyrics, "Lyrics") { letters = true }
                 DropdownMenu(letters, { letters = false }, containerColor = Color(0xFF2C2C2E)) {
                     Lyrics.SCRIPT_NAMES.forEach { (k, v) ->
                         DropdownMenuItem({ Text((if (s.music.script == k) "✓  " else "    ") + v, color = Color.White) }, {
                             letters = false
                             Prefs.update { it.copy(music = it.music.copy(script = k)) }
                         })
+                    }
+                    if (s.music.lyrics) {
+                        val doc by Lyrics.current.collectAsState()
+                        if ((doc?.others ?: 0) > 0) DropdownMenuItem({ Text("Not right, try another", color = Color.White) }, { letters = false; Lyrics.fix("next") })
+                        DropdownMenuItem({ Text("Look again", color = Color.White) }, { letters = false; Lyrics.fix("reset") })
+                        DropdownMenuItem({ Text("Use the lyrics I copied", color = Color.White) }, { letters = false; pasteLyrics(ctx) })
                     }
                     DropdownMenuItem({ Text(if (s.music.lyricsStyle == "scroll") "Show one line (cinematic)" else "Show all lines (scroll)", color = Color.White) }, {
                         letters = false
@@ -475,3 +481,12 @@ private fun Modifier.square() = this.aspectRatio(1f)
 
 @Suppress("unused")
 private val unusedCap = StrokeCap.Round
+
+/** Your own lyrics for this song, from the clipboard: plain words, or LRC with times. */
+fun pasteLyrics(ctx: android.content.Context) {
+    val clip = ctx.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
+    val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+    val ok = text.trim().length >= 10
+    if (ok) Lyrics.fix("paste", text)
+    android.widget.Toast.makeText(ctx, if (ok) "Using your lyrics for this song" else "Copy the song's words first, then tap this", android.widget.Toast.LENGTH_LONG).show()
+}

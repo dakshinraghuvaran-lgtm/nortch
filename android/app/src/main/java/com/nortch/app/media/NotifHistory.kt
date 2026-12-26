@@ -55,9 +55,20 @@ object NotifHistory {
     private val replies = HashMap<Long, android.app.Notification.Action>()
     private var file: File? = null
     private val io = Executors.newSingleThreadExecutor()
-    private val main = Handler(Looper.getMainLooper())
+    private val main by lazy { Handler(Looper.getMainLooper()) }
     private var lastId = 0L
     private val saver = Runnable { save() }
+
+    /** The saved messages are in [items] (until then the file is only added to, never rewritten). */
+    @Volatile private var ready = false
+
+    /** What to do once they are (clearing or restoring right after the start). */
+    private val whenReady = ArrayList<() -> Unit>()
+
+    /** Cleared messages, kept [KEEP_CLEARED] days so they can be brought back: how many. */
+    val cleared = MutableStateFlow(0)
+    private var bin: File? = null
+    const val KEEP_CLEARED = 30
 
     /** Lines in the file (it's tidied when this runs well past [MAX]). Touched on [io] only. */
     private var lines = 0
@@ -66,7 +77,19 @@ object NotifHistory {
         if (file != null) return
         val f = File(ctx.filesDir, "notif_history.jsonl")
         file = f
+        bin = File(ctx.filesDir, "notif_cleared.jsonl").also { b ->
+            io.execute {
+                if (b.exists() && System.currentTimeMillis() - b.lastModified() > KEEP_CLEARED * 86_400_000L) b.delete()
+                val n = try {
+                    if (b.exists()) parseNotifLines(b.readLines()).size else 0
+                } catch (_: Throwable) {
+                    0
+                }
+                main.post { cleared.value = n }
+            }
+        }
         io.execute {
+            var failed = false
             val loaded = try {
                 val old = File(ctx.filesDir, "notif_history.json")
                 when {
@@ -77,20 +100,27 @@ object NotifHistory {
                     }
                     // From before 2.5: one big list. Move it over once.
                     old.exists() -> parseNotifHistory(old.readText()).also { list ->
-                        writeAll(f, list)
-                        old.delete()
+                        if (writeAll(f, list)) old.delete()
                     }
                     else -> emptyList()
                 }
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                // Couldn't be read now: leave the file exactly as it is (new ones are still added to it).
+                failed = true
+                com.nortch.app.CrashLog.line("messages: couldn't read them ($e)")
                 emptyList()
             }
-            if (lines > MAX + 2000) writeAll(f, loaded)
+            if (!failed && lines > MAX + 2000) writeAll(f, loaded)
             main.post {
                 // Anything that arrived while loading stays on top.
                 val merged = (items.value + loaded).distinctBy { it.id }.sortedByDescending { it.id }.take(MAX)
                 items.value = merged
                 lastId = maxOf(lastId, merged.maxOfOrNull { it.id } ?: 0L)
+                if (!failed) {
+                    ready = true
+                    whenReady.forEach { it() }
+                }
+                whenReady.clear()
             }
         }
     }
@@ -142,18 +172,19 @@ object NotifHistory {
             try {
                 java.io.FileWriter(f, true).use { it.write(lineOf(e) + "\n") }
                 lines++
-                if (lines > MAX + 2000) writeAll(f, items.value)
+                if (ready && lines > MAX + 2000) writeAll(f, items.value)
             } catch (_: Throwable) {
             }
         }
     }
 
-    private fun lineOf(e: NotifEntry) =
+    /** One entry as it's saved (also in a backup). */
+    internal fun lineOf(e: NotifEntry) =
         JSONObject().put("id", e.id).put("key", e.key).put("pkg", e.pkg).put("title", e.title).put("text", e.text).put("at", e.at).toString()
 
-    /** Rewrites the whole file, oldest first (on [io]). */
-    private fun writeAll(f: File, newestFirst: List<NotifEntry>) {
-        try {
+    /** Rewrites the whole file, oldest first (on [io]). False when it couldn't: the file is then as it was. */
+    private fun writeAll(f: File, newestFirst: List<NotifEntry>): Boolean {
+        return try {
             val tmp = File(f.parentFile, f.name + ".tmp")
             tmp.bufferedWriter().use { w ->
                 for (k in newestFirst.indices.reversed()) {
@@ -166,7 +197,10 @@ object NotifHistory {
                 tmp.delete()
             }
             lines = newestFirst.size
-        } catch (_: Throwable) {
+            true
+        } catch (e: Throwable) {
+            com.nortch.app.CrashLog.line("messages: couldn't save them ($e)")
+            false
         }
     }
 
@@ -191,6 +225,7 @@ object NotifHistory {
 
     /** Removes a chat's messages together. */
     fun removeAll(ids: Set<Long>) {
+        keep(items.value.filter { it.id in ids })
         items.value = items.value.filter { it.id !in ids }
         taps.keys.removeAll(ids)
         replies.keys.removeAll(ids)
@@ -199,16 +234,80 @@ object NotifHistory {
 
     /** Removes everything from one app. */
     fun removeApp(pkg: String) {
-        val gone = items.value.filter { it.pkg == pkg }.mapTo(HashSet()) { it.id }
+        val out = items.value.filter { it.pkg == pkg }
+        keep(out)
+        val gone = out.mapTo(HashSet()) { it.id }
         items.value = items.value.filter { it.pkg != pkg }
         taps.keys.removeAll(gone)
         scheduleSave()
     }
 
     fun clear() {
+        if (!ready) {
+            whenReady += ::clear
+            return
+        }
+        keep(items.value)
         items.value = emptyList()
         taps.clear()
         scheduleSave()
+    }
+
+    /** Puts removed messages in the bin (at most [MAX]; the newest clearing decides when it's emptied). */
+    private fun keep(out: List<NotifEntry>) {
+        val b = bin ?: return
+        if (out.isEmpty()) return
+        cleared.value = minOf(cleared.value + out.size, MAX)
+        io.execute {
+            try {
+                java.io.FileWriter(b, true).buffered().use { w -> out.asReversed().forEach { w.write(lineOf(it) + "\n") } }
+                val all = b.readLines()
+                if (all.size > MAX + 2000) b.writeText(all.takeLast(MAX).joinToString("\n", postfix = "\n"))
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    /** Brings the cleared messages back. */
+    fun bringBack() {
+        val b = bin ?: return
+        io.execute {
+            val old = try {
+                if (b.exists()) parseNotifLines(b.readLines()) else emptyList()
+            } catch (_: Throwable) {
+                return@execute
+            }
+            main.post {
+                merge(old) {
+                    io.execute { b.delete() }
+                    cleared.value = 0
+                }
+            }
+        }
+    }
+
+    /** Adds messages from a backup (or the bin) to the ones here, each once (main thread). */
+    fun merge(more: List<NotifEntry>, done: () -> Unit = {}) {
+        if (!ready) {
+            whenReady += { merge(more, done) }
+            return
+        }
+        items.value = mergeNotifs(items.value, more)
+        lastId = maxOf(lastId, items.value.firstOrNull()?.id ?: 0L)
+        val f = file ?: return
+        val snapshot = items.value
+        main.removeCallbacks(saver)
+        io.execute {
+            // (Not saved, a full phone for example: what they came from is kept.)
+            if (writeAll(f, snapshot)) main.post(done)
+        }
+    }
+
+    /** Deletes the cleared messages for good. */
+    fun emptyBin() {
+        val b = bin ?: return
+        cleared.value = 0
+        io.execute { b.delete() }
     }
 
     /** This one can be answered right here (the app gave a reply button). */
@@ -244,9 +343,28 @@ object NotifHistory {
     /** After removing some: the file is rewritten (a little later, once). */
     private fun save() {
         val f = file ?: return
+        if (!ready) {
+            whenReady += ::scheduleSave
+            return
+        }
         val snapshot = items.value
         io.execute { writeAll(f, snapshot) }
     }
+}
+
+/** Two lists of messages as one, newest first: the same message (also with another number) only once. */
+internal fun mergeNotifs(here: List<NotifEntry>, more: List<NotifEntry>): List<NotifEntry> {
+    val ids = here.mapTo(HashSet(here.size * 2)) { it.id }
+    val same = here.mapTo(HashSet(here.size * 2)) { "${it.pkg}|${it.at}|${it.title}|${it.text}" }
+    val out = ArrayList(here)
+    for (e in more) {
+        if (!same.add("${e.pkg}|${e.at}|${e.title}|${e.text}")) continue
+        var id = e.id
+        while (!ids.add(id)) id++
+        out += if (id == e.id) e else e.copy(id = id)
+    }
+    out.sortByDescending { it.id }
+    return if (out.size > NotifHistory.MAX) ArrayList(out.subList(0, NotifHistory.MAX)) else out
 }
 
 /** Reads the saved history: one entry per line, oldest first → newest first, at most [NotifHistory.MAX]. */

@@ -123,7 +123,7 @@ data class MusicSettings(
     val source: String = "auto",
     val lyrics: Boolean = true,
     /** "latin" (Tanglish) | "mixed" (Tamil + English) | "native" | "both" */
-    val script: String = "latin",
+    val script: String = "auto",
     val eq: String = "flat",
     val smooth: Boolean = false,
     val shuffle: Boolean = false,
@@ -246,7 +246,7 @@ data class Settings(
         })
         put("music", JSONObject().apply {
             val m = music
-            put("source", m.source); put("lyrics", m.lyrics); put("script", m.script); put("eq", m.eq); put("smooth", m.smooth)
+            put("source", m.source); put("lyrics", m.lyrics); put("script", m.script); put("letters", 2); put("eq", m.eq); put("smooth", m.smooth)
             put("shuffle", m.shuffle); put("repeat", m.repeat); put("floating", m.floating); put("floatingLocked", m.floatingLocked)
             put("floatingLook", m.floatingLook); put("floatingNext", m.floatingNext); put("vinyl", m.vinyl)
             put("lyricsStyle", m.lyricsStyle); put("visualizer", m.visualizer)
@@ -390,7 +390,8 @@ data class Settings(
                     music = MusicSettings(
                         source = m.optString("source", dm.source),
                         lyrics = m.optBoolean("lyrics", dm.lyrics),
-                        script = m.optString("script", dm.script),
+                        // (3.1: "Automatic" is new. It keeps Tamil in Tamil, so the old "English letters" default becomes it.)
+                        script = m.optString("script", dm.script).let { if (m.optInt("letters") < 2 && (it == "latin" || it == "native")) "auto" else it },
                         eq = m.optString("eq", dm.eq),
                         smooth = m.optBoolean("smooth", dm.smooth),
                         shuffle = m.optBoolean("shuffle", dm.shuffle),
