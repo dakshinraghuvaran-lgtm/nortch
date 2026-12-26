@@ -51,7 +51,7 @@ export function Settings() {
   const [auto, setAuto] = useState(null);
   const inApp = !!window.__TAURI_INTERNALS__;
   const call = (c, a) => import("@tauri-apps/api/core").then((t) => t.invoke(c, a));
-  useEffect(() => { if (inApp) { call("autostart", {}).then(setAuto).catch(() => {}); call("set_tray", { on: p.tray }).catch(() => {}); } }, []);
+  useEffect(() => { if (inApp) call("autostart", {}).then(setAuto).catch(() => {}); }, []);
   const files = Object.entries(kept).filter(([, v]) => v);
   const own = files.filter(([, v]) => v.keep), loose = files.filter(([, v]) => !v.keep);
   const sum = (l) => l.reduce((n, [, v]) => n + v.bytes, 0);

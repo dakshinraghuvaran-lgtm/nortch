@@ -3,6 +3,7 @@ import { ArrowDownToLine, ArrowLeft, ArrowRight, House, LibraryBig, Plus, Search
 import { cloud, forgot, join, leave, signIn, useCode, why } from "../lib/cloud.js";
 import { deck, leftover, previous, seek, setVolume, skip, toggle } from "../lib/player.js";
 import { tidy, waiting } from "../lib/files.js";
+import { prefs } from "../lib/store.js";
 import { addFiles, uploads } from "../lib/upload.js";
 import { Dialog, go, Mark, Menu, nav, Mosaic, step, Tap, Toasts } from "./bits.jsx";
 import { Collection, Home, Library, makeList, Search } from "./Views.jsx";
@@ -65,6 +66,13 @@ function Main() {
   const lists = cloud.use((v) => v.lists), song = cloud.use((v) => v.song), online = cloud.use((v) => v.online), me = cloud.use((v) => v.me);
   const busy = uploads.use((u) => u.items.filter((x) => !["done", "have", "bad"].includes(x.step)).length), down = waiting.use((w) => w.n);
   const [drop, setDrop] = useState(false);
+  // The menu next to the clock.
+  useEffect(() => {
+    if (!window.__TAURI_INTERNALS__) return;
+    const off = import("@tauri-apps/api/event").then((t) => t.listen("tray", (e) => ({ toggle, next: skip, previous })[e.payload]?.()));
+    import("@tauri-apps/api/core").then((t) => t.invoke("set_tray", { on: prefs.get().tray }));
+    return () => { off.then((f) => f()); };
+  }, []);
   useEffect(() => { leftover(); const t = setTimeout(tidy, 20000); return () => clearTimeout(t); }, []);
   useEffect(() => { document.documentElement.style.setProperty("--song", s?.color || "#5a4a78"); }, [s?.color]);
   useEffect(() => { document.title = s ? `${s.title} · ${s.artist}` : "Nortch Music"; }, [s]);

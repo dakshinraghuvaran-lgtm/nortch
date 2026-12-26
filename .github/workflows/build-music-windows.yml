@@ -1,0 +1,90 @@
+name: Build Nortch Music for Windows
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "music/windows/**"
+      - "music/cloud/config.json"
+      - ".github/workflows/build-music-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: music/windows
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: music/windows/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: music/windows/src-tauri -> target
+
+      - run: npm ci
+
+      - run: npm test
+
+      - name: Build the app and its installer
+        run: npx tauri build
+
+      # The installed app, on real Windows: it has to stay open and show its page.
+      - name: Install it and open it
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList "/S" -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Nortch Music\*.exe" | Where-Object Name -notlike "unins*" | Select-Object -First 1
+          $app = Start-Process $exe.FullName -PassThru
+          Start-Sleep 15
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $b = New-Object System.Drawing.Bitmap $r.Width, $r.Height
+          [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
+          $b.Save("$pwd\screen.png")
+          $app.Refresh()
+          if ($app.HasExited) { throw "It closed by itself (code $($app.ExitCode))" }
+          "Window: $($app.MainWindowTitle), memory $([int]($app.WorkingSet64 / 1MB)) MB"
+          if (-not $app.MainWindowTitle) { throw "No window" }
+          Stop-Process -Id $app.Id
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Nortch-Music-windows
+          path: |
+            music/windows/screen.png
+            music/windows/src-tauri/target/release/bundle/nsis/*.exe
+
+      # Not before it knows its cloud (music/cloud/config.json).
+      - name: Read the version
+        id: ver
+        shell: bash
+        run: |
+          echo "v=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "ready=$(node -p "const c = require('../cloud/config.json'); !!(c.apiKey && c.files)")" >> "$GITHUB_OUTPUT"
+
+      - name: Publish
+        if: steps.ver.outputs.ready == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: music-windows-v${{ steps.ver.outputs.v }}
+          target_commitish: ${{ github.sha }}
+          name: Nortch Music ${{ steps.ver.outputs.v }} for Windows
+          make_latest: false
+          body: |
+            Download the **setup.exe** below and double-click it. You need an invite code to join.
+            If Windows says "Windows protected your PC", click More info, then Run anyway.
+          files: music/windows/src-tauri/target/release/bundle/nsis/*.exe

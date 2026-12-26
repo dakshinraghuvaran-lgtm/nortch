@@ -1,0 +1,27 @@
+[package]
+name = "nortch-music"
+version = "1.0.0"
+description = "Your music, on every device"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-autostart = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# For the lyrics finder, which is Nortch's own (../../../src-tauri/src).
+base64 = "0.22"
+any_ascii = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Globalization", "Storage_Streams", "Web_Http", "Web_Http_Headers", "Win32_System_Com"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

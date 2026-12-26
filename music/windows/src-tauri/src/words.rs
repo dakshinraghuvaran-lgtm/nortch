@@ -1,0 +1,73 @@
+//! Lyrics for a song: everything the free services have that fits it, best first. The page picks
+//! what to show (letters) and keeps it.
+
+use serde::Serialize;
+
+use crate::lrc::{script_of, Line};
+use crate::{lyric_find, romanize};
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Found {
+    /// A service answered (false: no internet).
+    online: bool,
+    instrumental: bool,
+    hits: Vec<Variant>,
+}
+
+/// One set of lyrics, in the shape Nortch's page code knows (src/lib/lyricsPick.js).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Variant {
+    script: &'static str,
+    synced: bool,
+    lines: Vec<Line>,
+    plain: String,
+    /// `plain` in English letters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plain_en: Option<String>,
+    source: String,
+}
+
+fn variant(mut lines: Vec<Line>, plain: String, source: &str) -> Variant {
+    let synced = !lines.is_empty();
+    let all = if synced { lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ") } else { plain.clone() };
+    let mut plain_en = None;
+    if romanize::can(&all) {
+        let ja = romanize::is_japanese(&all);
+        for l in &mut lines {
+            l.en = romanize::line(&l.text, ja);
+        }
+        if !synced {
+            plain_en = Some(plain.lines().map(|l| romanize::line(l, ja).unwrap_or_else(|| l.to_string())).collect::<Vec<_>>().join("\n"));
+        }
+    }
+    Variant { script: script_of(&all), synced, lines, plain, plain_en, source: source.into() }
+}
+
+#[tauri::command(async)]
+pub fn find_lyrics(title: String, artist: String, album: String, seconds: f64) -> Found {
+    let song = lyric_find::song_of(&title, &artist, &album, seconds);
+    // A mistake in one service's answer is no reason to show nothing.
+    let Ok(got) = std::panic::catch_unwind(|| lyric_find::find(&song, &|_| {})) else {
+        return Found { online: true, instrumental: false, hits: Vec::new() };
+    };
+    let mut fit: Vec<_> = got.hits.into_iter().filter(|h| lyric_find::cost(&song, h).is_some()).collect();
+    lyric_find::sort(&song, &mut fit);
+    let instrumental = fit.iter().any(|h| h.instrumental);
+    let hits = fit
+        .iter()
+        .filter_map(|h| {
+            if h.synced() && lyric_find::timing_fits(&song, h) {
+                Some(variant(h.lines.clone(), String::new(), h.source()))
+            } else if h.synced() {
+                // Another recording: the words are right, the timings aren't.
+                Some(variant(Vec::new(), h.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n"), h.source()))
+            } else {
+                (!h.plain.is_empty()).then(|| variant(Vec::new(), h.plain.clone(), h.source()))
+            }
+        })
+        .take(8)
+        .collect();
+    Found { online: got.online, instrumental, hits }
+}
