@@ -72,8 +72,10 @@ class IslandHost(private val service: Service, private val windowType: Int) : Li
     private val ctx: Context = if (windowType == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY && Build.VERSION.SDK_INT >= 30) {
         try {
             val d = (service.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).getDisplay(android.view.Display.DEFAULT_DISPLAY)
-            service.createWindowContext(d, windowType, null)
-        } catch (_: Exception) {
+            // (Giving the display along is Android 12+; on 11 it comes from the context.)
+            if (Build.VERSION.SDK_INT >= 31) service.createWindowContext(d, windowType, null)
+            else service.createDisplayContext(d).createWindowContext(windowType, null)
+        } catch (_: Throwable) {
             service
         }
     } else service
