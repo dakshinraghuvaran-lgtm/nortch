@@ -1,0 +1,94 @@
+import groovy.json.JsonSlurper
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+/** Which cloud: music/cloud/config.json, or the emulators on this computer (-PtestCloud). */
+@Suppress("UNCHECKED_CAST")
+val cloud = if (project.hasProperty("testCloud")) mapOf("apiKey" to "test", "projectId" to "demo-nortch", "appId" to "1:1:android:1", "files" to "http://10.0.2.2:8791")
+else JsonSlurper().parse(rootProject.file("../cloud/config.json")) as Map<String, String>
+
+android {
+    namespace = "com.nortch.music"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.nortch.music"
+        minSdk = 24
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0.0"
+        cloud.forEach { (k, v) -> buildConfigField("String", k.uppercase(), "\"$v\"") }
+        buildConfigField("boolean", "TEST_CLOUD", "${project.hasProperty("testCloud")}")
+    }
+
+    signingConfigs {
+        create("release") {
+            // The signing key comes from CI; local builds fall back to the debug key.
+            val ks = System.getenv("NORTCH_KEYSTORE")
+            if (ks != null && file(ks).exists()) {
+                storeFile = file(ks)
+                storePassword = System.getenv("NORTCH_KEYSTORE_PASSWORD")
+                keyAlias = "nortch"
+                keyPassword = System.getenv("NORTCH_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            val rel = signingConfigs.getByName("release")
+            signingConfig = if (rel.storeFile != null) rel else signingConfigs.getByName("debug")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1,DEPENDENCIES,INDEX.LIST}" }
+}
+
+// The lyrics finder is Nortch's own: the same files (what they need from it is in words/Shared.kt).
+val shared = tasks.register<Sync>("sharedLyrics") {
+    from("../../../android/app/src/main/java") { include(listOf("Lrc", "LyricFind", "Romanize", "Translit").map { "com/nortch/app/lyrics/$it.kt" }) }
+    into(layout.buildDirectory.dir("shared/java"))
+}
+android.sourceSets["main"].java.srcDir(layout.buildDirectory.dir("shared/java").get().asFile)
+tasks.named("preBuild") { dependsOn(shared) }
+android.sourceSets["main"].resources.srcDir("../../../android/app/src/main/resources")
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.animation:animation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+    val media3 = "1.5.1"
+    implementation("androidx.media3:media3-exoplayer:$media3")
+    implementation("androidx.media3:media3-session:$media3")
+    implementation("androidx.media3:media3-datasource:$media3")
+    implementation("androidx.media3:media3-database:$media3")
+    implementation("androidx.media3:media3-transformer:$media3")
+    implementation("com.anyascii:anyascii:0.3.3")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}

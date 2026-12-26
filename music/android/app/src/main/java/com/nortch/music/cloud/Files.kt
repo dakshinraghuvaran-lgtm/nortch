@@ -1,0 +1,216 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.nortch.music.cloud
+
+import android.app.Notification
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.net.toUri
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.NoOpCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.offline.Download
+import androidx.media3.exoplayer.offline.DownloadManager
+import androidx.media3.exoplayer.offline.DownloadRequest
+import androidx.media3.exoplayer.offline.DownloadService
+import androidx.media3.exoplayer.scheduler.Requirements
+import com.nortch.music.Prefs
+import com.nortch.music.R
+import com.nortch.music.app
+import com.nortch.music.main
+import com.nortch.music.say
+import com.nortch.music.work
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+
+/** Songs and covers: from the cloud, or from this phone when they're here already. */
+object Files {
+    /** The songs downloaded for offline. */
+    private lateinit var kept: SimpleCache
+    /** What was played lately: the oldest make room by themselves. */
+    private lateinit var lately: SimpleCache
+    lateinit var downloads: DownloadManager
+        private set
+
+    /** id → 1f when downloaded, less while it's on its way. */
+    val saved = MutableStateFlow<Map<String, Float>>(emptyMap())
+    private lateinit var covers: File
+
+    fun start(c: Context) {
+        covers = File(c.filesDir, "covers").apply { mkdirs() }
+        val db = StandaloneDatabaseProvider(c)
+        kept = SimpleCache(File(c.filesDir, "songs"), NoOpCacheEvictor(), db)
+        lately = SimpleCache(File(c.cacheDir, "lately"), LeastRecentlyUsedCacheEvictor(700L * 1024 * 1024), db)
+        downloads = DownloadManager(c, db, kept, web(), Executors.newFixedThreadPool(3)).apply {
+            maxParallelDownloads = 3
+            requirements = Requirements(if (Prefs.wifi.value) Requirements.NETWORK_UNMETERED else Requirements.NETWORK)
+            addListener(object : DownloadManager.Listener {
+                override fun onDownloadChanged(m: DownloadManager, d: Download, e: Exception?) { list(); watch() }
+                override fun onDownloadRemoved(m: DownloadManager, d: Download) = list()
+                override fun onInitialized(m: DownloadManager) = list()
+            })
+        }
+        NotificationManagerCompat.from(c).createNotificationChannel(NotificationChannelCompat.Builder("files", NotificationManagerCompat.IMPORTANCE_LOW).setName("Uploads and downloads").build())
+    }
+
+    fun songUri(id: String): Uri = "nm://song/$id".toUri()
+
+    /** The file server: "nm://song/<id>" becomes its address, with who's asking. */
+    private fun web(): DataSource.Factory = ResolvingDataSource.Factory(DefaultHttpDataSource.Factory().setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)) { spec: DataSpec ->
+        val song = Cloud.now.song[spec.uri.lastPathSegment] ?: throw IOException("this song isn't in the cloud any more")
+        val key = try { Cloud.token() } catch (e: Exception) { throw IOException("sign-in", e) }
+        spec.buildUpon().setUri("${Cloud.files}/${song.file}").setHttpRequestHeaders(mapOf("Authorization" to "Bearer $key")).build()
+    }
+
+    /** For the player: downloaded, else played lately, else the cloud (and kept for a while). */
+    fun source(): DataSource.Factory {
+        val near = CacheDataSource.Factory().setCache(lately).setUpstreamDataSourceFactory(web()).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        return CacheDataSource.Factory().setCache(kept).setCacheWriteDataSinkFactory(null).setUpstreamDataSourceFactory(near).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    }
+
+    /* ---------------- downloads ---------------- */
+
+    private val listing = Executors.newSingleThreadExecutor()
+    private fun list() = listing.execute {
+        val all = HashMap<String, Float>()
+        runCatching {
+            downloads.downloadIndex.getDownloads().use { while (it.moveToNext()) it.download.run { all[request.id] = if (state == Download.STATE_COMPLETED) 1f else (percentDownloaded.coerceIn(0f, 99f) / 100f) } }
+            downloads.currentDownloads.forEach { if (it.state != Download.STATE_COMPLETED && it.state != Download.STATE_REMOVING) all[it.request.id] = it.percentDownloaded.coerceIn(0f, 99f) / 100f }
+        }
+        if (all != saved.value) saved.value = all
+    }
+    private val again = Runnable { list(); watch() }
+    private fun watch() {
+        main.removeCallbacks(again)
+        if (downloads.currentDownloads.isNotEmpty()) main.postDelayed(again, 1000)
+    }
+
+    fun download(songs: List<Song>) {
+        val new = songs.filter { it.id !in saved.value }
+        if (new.isEmpty()) return say("Already on this phone.")
+        // Added straight to the list; the service keeps it going with the app closed.
+        new.forEach { downloads.addDownload(DownloadRequest.Builder(it.id, songUri(it.id)).setCustomCacheKey(it.id).build()) }
+        downloads.resumeDownloads()
+        runCatching { DownloadService.startForeground(app, SaveService::class.java) }
+        say(if (!Cloud.online.value) "They download when there's internet." else if (new.size == 1) "Downloading ${new[0].title}." else "Downloading ${new.size} songs.")
+        work.launch { new.forEach { s -> s.cover?.let { runCatching { coverFile(it) } } } }
+    }
+    fun forget(ids: List<String>) = ids.forEach { downloads.removeDownload(it) }
+    fun onlyWifi(on: Boolean) {
+        Prefs.wifi(on)
+        downloads.requirements = Requirements(if (on) Requirements.NETWORK_UNMETERED else Requirements.NETWORK)
+    }
+    fun keptBytes() = kept.cacheSpace
+    fun latelyBytes() = lately.cacheSpace
+    fun clearLately() = lately.keys.toList().forEach { runCatching { lately.removeResource(it) } }
+
+    /* ---------------- the file server ---------------- */
+
+    class Refused(val status: Int) : IOException("file server: $status")
+
+    /** Waits: not for the screen's thread. */
+    fun ask(method: String, path: String, body: InputStream? = null, length: Long = 0, type: String = "", onPart: (Float) -> Unit = {}): ByteArray {
+        val c = URL("${Cloud.files}/$path").openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = method
+            c.connectTimeout = 15_000
+            c.readTimeout = 60_000
+            c.setRequestProperty("Authorization", "Bearer ${Cloud.token()}")
+            if (body != null) {
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", type)
+                c.setFixedLengthStreamingMode(length)
+                c.outputStream.use { out ->
+                    val b = ByteArray(64 * 1024)
+                    var sent = 0L
+                    while (true) {
+                        val n = body.read(b)
+                        if (n < 0) break
+                        out.write(b, 0, n)
+                        sent += n
+                        onPart(sent / length.toFloat())
+                    }
+                }
+            }
+            if (c.responseCode != 200) throw Refused(c.responseCode)
+            return c.inputStream.use { it.readBytes() }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /* ---------------- covers ---------------- */
+
+    private val busy = Semaphore(4)
+    private val locks = ConcurrentHashMap<String, Mutex>()
+
+    /** A cover's name comes from what's in it, so one that's here never changes. */
+    private suspend fun coverFile(path: String): File = withContext(Dispatchers.IO) {
+        val f = File(covers, path.replace('/', '_'))
+        if (!f.exists()) locks.getOrPut(path) { Mutex() }.withLock {
+            if (!f.exists()) busy.withPermit {
+                val part = File(covers, f.name + ".part")
+                part.writeBytes(ask("GET", path))
+                part.renameTo(f)
+            }
+        }
+        f
+    }
+
+    private val memory = object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 7).toInt()) {
+        override fun sizeOf(key: String, v: ImageBitmap) = v.width * v.height * if (key[0] == 's') 2 else 4
+    }
+    private fun key(path: String, big: Boolean) = (if (big) "b" else "s") + path
+    fun coverNow(path: String?, big: Boolean): ImageBitmap? = path?.let { memory[key(it, big)] }
+
+    /** Small ones (lists) are 150 px and take little memory; [big] ones are as they are (600 px). */
+    suspend fun cover(path: String, big: Boolean): ImageBitmap? = coverNow(path, big) ?: withContext(Dispatchers.IO) {
+        runCatching { bitmap(coverFile(path), big) }.getOrNull()?.asImageBitmap()?.also { memory.put(key(path, big), it) }
+    }
+    private fun bitmap(f: File, big: Boolean): Bitmap? {
+        val o = BitmapFactory.Options().apply { if (!big) { inSampleSize = 3; inPreferredConfig = Bitmap.Config.RGB_565 } }
+        return BitmapFactory.decodeFile(f.path, o)?.also { it.prepareToDraw() } ?: null.also { f.delete() }
+    }
+    suspend fun coverBitmap(path: String): Bitmap? = bitmap(coverFile(path), true)
+    fun trim() = memory.evictAll()
+}
+
+/** Keeps downloads going with the app closed. */
+class SaveService : DownloadService(71, 1000L, "files", R.string.files, 0) {
+    override fun getDownloadManager() = Files.downloads
+    override fun getScheduler() = null
+    override fun getForegroundNotification(d: MutableList<Download>, notMet: Int): Notification {
+        val left = d.count { it.state != Download.STATE_REMOVING }
+        val part = d.map { it.percentDownloaded.coerceAtLeast(0f) }.average().let { if (it.isNaN()) 0 else it.toInt() }
+        return NotificationCompat.Builder(this, "files").setSmallIcon(R.drawable.ic_note).setOngoing(true).setSilent(true)
+            .setContentTitle(if (notMet != 0) "Waiting for internet" else if (left == 1) "Downloading a song" else "Downloading $left songs")
+            .setProgress(100, part, notMet != 0 || left == 0).build()
+    }
+}
