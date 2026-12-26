@@ -369,7 +369,7 @@ fun SettingsScreen(onBack: () -> Unit, startPage: String = "") {
                             val name = d.key.substringBefore('\u0001')
                             val found = when (d.status) {
                                 "loading" -> "Looking for the lyrics…"
-                                "found" -> d.variants.first().let { v -> (if (v.source == "You") "Your own lyrics" else "Lyrics from ${v.source.ifEmpty { "LRCLIB" }}") + if (d.variants.any { it.synced }) ", in time with the song" else ", without timings" }
+                                "found" -> d.variants.first().let { v -> (if (v.source == "You") "Your own lyrics" else "Lyrics from ${v.source.ifEmpty { "LRCLIB" }}") + if (d.variants.any { it.rough }) ", timed for another version of the song" else if (d.variants.any { it.synced }) ", in time with the song" else ", without timings" }
                                 "instrumental" -> "No words in this one"
                                 else -> "No lyrics yet. Nortch looks again when it plays later."
                             }

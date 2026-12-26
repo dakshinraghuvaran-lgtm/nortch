@@ -131,6 +131,29 @@ class ScreenshotTest {
     @Test
     fun search() = paparazzi.snapshot { NortchTheme { Wallpaper { SearchScreen(onClose = {}) } } }
 
+    private val wordsOnly = LyricsDoc("Nilave Nee Enge\u0001A. R. Rahman", "found", listOf(Variant("native", false, emptyList(), "City lights are calling out my name\n\nநிலவே நீ எங்கே, இரவே நீ சொல்லு\nEvery street a river")))
+
+    @Test
+    fun playerWordsOnly() {
+        Lyrics.preview(wordsOnly)
+        paparazzi.snapshot { Host { PlayerScreen(onClose = {}) } }
+    }
+
+    @Test
+    fun playerTapTimings() {
+        Lyrics.preview(wordsOnly)
+        paparazzi.snapshot { Host { PlayerScreen(onClose = {}, startMode = "tap") } }
+    }
+
+    @Test
+    fun playerMatch() = paparazzi.snapshot { Host { PlayerScreen(onClose = {}, startMode = "match") } }
+
+    @Test
+    fun playerOtherVersion() {
+        Lyrics.preview(Lyrics.current.value!!.let { d -> d.copy(variants = d.variants.map { it.copy(rough = true) }) })
+        paparazzi.snapshot { Host { PlayerScreen(onClose = {}) } }
+    }
+
     @Test
     fun player() = paparazzi.snapshot { Host { PlayerScreen(onClose = {}) } }
 

@@ -20,14 +20,17 @@ import kotlin.math.abs
 /** One lyric line: when it starts (ms), its words, the times of each word (karaoke), an optional second line, and the words in English letters when [Romanize] did them. */
 data class LLine(val t: Long, val text: String, val ws: List<Long> = emptyList(), val sub: String = "", val en: String = "")
 
-/** One version of a song's lyrics: "latin" (English letters) or "native" (the song's own script), synced or not. [source]: where it's from. */
-data class Variant(val script: String, val synced: Boolean, val lines: List<LLine>, val plain: String, val plainEn: String = "", val source: String = "")
+/** One version of a song's lyrics: "latin" (English letters) or "native" (the song's own script), synced or not. [source]: where it's from. [rough]: timings of another version of the song, they can be a bit off. */
+data class Variant(val script: String, val synced: Boolean, val lines: List<LLine>, val plain: String, val plainEn: String = "", val source: String = "", val rough: Boolean = false)
 
 /** The lyrics for a song. [status]: "loading" | "found" | "none" | "instrumental" | "off". [others]: how many more there are to try. */
 data class LyricsDoc(val key: String, val status: String, val variants: List<Variant> = emptyList(), val others: Int = 0)
 
-/** What to show right now (see [Lyrics.view] and [Lyrics.at]). */
-data class Shown(val script: String, val synced: Boolean, val lines: List<LLine>, val plain: String, val canSwitch: Boolean, val modes: List<String>)
+/** What to show right now (see [Lyrics.view] and [Lyrics.at]). [rows]: words without timings, each line as it's saved and as it's shown, to time by tapping along. */
+data class Shown(
+    val script: String, val synced: Boolean, val lines: List<LLine>, val plain: String, val canSwitch: Boolean, val modes: List<String>,
+    val rough: Boolean = false, val rows: List<Pair<String, String>> = emptyList(),
+)
 
 data class LineState(
     val index: Int,
@@ -50,8 +53,15 @@ data class LineState(
  * use your own.
  */
 object Lyrics {
-    /** What's kept for a song. [skip]: "not the right lyrics"; [mine]: pasted by you; [at]: when they were looked up (ms, 0: by an older Nortch). */
-    private data class Saved(val key: String, val hits: List<Hit> = emptyList(), val skip: Set<String> = emptySet(), val mine: String = "", val at: Long = 0)
+    /** What's kept for a song. [skip]: "not the right lyrics"; [mine]: pasted by you; [at]: when they were looked up (ms, 0: by an older Nortch); [ms]: how long the player said the song was, then. */
+    private data class Saved(val key: String, val hits: List<Hit> = emptyList(), val skip: Set<String> = emptySet(), val mine: String = "", val at: Long = 0, val ms: Long = 0) {
+        /**
+         * Looked up with about this length. Lyrics are picked by it, and players often give the
+         * last song's (or an ad's) length first: what was found with that one doesn't count.
+         */
+        fun sameLength(now: Long) = abs(ms - now) < 1500
+    }
+
     private data class Playing(val key: String, val title: String, val artist: String, val album: String, val ms: Long)
 
     private lateinit var dir: File
@@ -60,8 +70,15 @@ object Lyrics {
     val current: StateFlow<LyricsDoc?> = state
     private val memory = LinkedHashMap<String, Saved>(64, 0.75f, true)
 
-    /** Songs nobody had lyrics for, and when that was. */
-    private val missing = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** Songs nobody had lyrics for: when that was, and the length they were looked up with. */
+    private val missing = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Long>>()
+
+    /** Web searches for the song playing: not endless when its length keeps changing (ads before it, a live stream). */
+    private val lookups = java.util.concurrent.atomic.AtomicInteger()
+    private const val MOST_LOOKUPS = 6
+
+    /** Asks the lyric services (tests put their own here). */
+    internal var finder: suspend (Song, (List<Hit>) -> Unit) -> LyricFind.Answer = { song, early -> LyricFind.find(song, early) }
     private var job: Job? = null
     @Volatile private var playing = Playing("", "", "", "", 0)
 
@@ -87,7 +104,7 @@ object Lyrics {
 
     fun setOffset(key: String, ms: Long) {
         val m = LinkedHashMap(offsets.value)
-        if (abs(ms) < 1) m.remove(key) else m[key] = ms.coerceIn(-15000, 15000)
+        if (abs(ms) < 1) m.remove(key) else m[key] = ms.coerceIn(-120_000, 120_000)
         while (m.size > 300) m.remove(m.keys.first())
         offsets.value = m
         Prefs.putStr("lyricsOffsets", JSONObject(m as Map<*, *>).toString())
@@ -95,10 +112,27 @@ object Lyrics {
 
     fun nudge(key: String, d: Long) = setOffset(key, offset(key) + d)
 
+    /** "The line that starts at [t] is being sung now": lines the words up with the song. */
+    fun match(key: String, t: Long, positionMs: Long) = setOffset(key, t - positionMs)
+
+    /** Your own timings for the words ([rows], see [Shown]): when each line starts, tapped along with the song. */
+    fun useTimings(key: String, rows: List<Pair<String, String>>, times: List<Long>) {
+        if (playing.key != key || rows.size != times.size) return
+        setOffset(key, 0)
+        fix("paste", rows.indices.joinToString("\n") { "[${stamp(times[it])}]${rows[it].first}" })
+    }
+
+    /** ms → "01:02.34", as in timed lyrics files. */
+    internal fun stamp(ms: Long): String {
+        val c = (ms.coerceAtLeast(0) + 5) / 10
+        return "%02d:%02d.%02d".format(java.util.Locale.ROOT, c / 6000, c / 100 % 60, c % 100)
+    }
+
     /** The song changed (or stopped: empty title). */
     fun trackChanged(title: String, artist: String, album: String, durationMs: Long) {
         val key = "$title\u0001$artist"
         playing = Playing(key, title, artist, album, durationMs)
+        lookups.set(0)
         job?.cancel()
         if (title.isBlank()) {
             state.value = null
@@ -120,9 +154,8 @@ object Lyrics {
         val p = playing
         if (p.key != key || abs(p.ms - durationMs) < 1500) return
         playing = p.copy(ms = durationMs)
-        // (Off, or the search running now takes the new length.)
-        if (!Prefs.now.music.lyrics || state.value?.status == "loading") return
-        job?.cancel()
+        if (!Prefs.now.music.lyrics) return
+        job?.cancel() // (what it finds is picked for the wrong length)
         job = io.launch { lookUp(key, false) }
     }
 
@@ -135,17 +168,20 @@ object Lyrics {
     /** Finds and shows the lyrics of the song [key]: the saved ones, or from the web. */
     private suspend fun lookUp(key: String, again: Boolean) {
         val saved = load(key)
-        val song = (songNow(key) ?: return).first
+        val (song, length) = songNow(key) ?: return
+        fun known() = saved?.let { docOf(it, song) }?.takeIf { it.status != "none" } ?: LyricsDoc(key, "none")
         if (saved != null && !again) {
             val doc = docOf(saved, song)
             // Words without timings are looked up again after some days: timed ones may be out by
-            // then. So are the ones an older Nortch saved: there may be better ones.
-            val timed = doc.variants.any { it.synced } || doc.status == "instrumental"
+            // then. So are the ones an older Nortch saved, or looked up with another length: there
+            // may be better ones.
+            val timed = doc.variants.any { it.synced && !it.rough } || doc.status == "instrumental"
+            val fresh = System.currentTimeMillis() - saved.at < 3 * 86_400_000L && saved.sameLength(length)
             if (doc.status != "none") publish(doc)
-            if (doc.status != "none" && (saved.mine.isNotEmpty() || saved.at > 0 && (timed || System.currentTimeMillis() - saved.at < 3 * 86_400_000L))) return
+            if (doc.status != "none" && (saved.mine.isNotEmpty() || saved.at > 0 && (timed || fresh))) return
         }
-        if (!again && System.currentTimeMillis() - (missing[key] ?: 0) < 600_000) {
-            publish(LyricsDoc(key, "none"))
+        if (!again && missing[key]?.let { (at, ms) -> System.currentTimeMillis() - at < 600_000 && abs(ms - length) < 1500 } == true) {
+            publish(known())
             return
         }
         val old = saved ?: Saved(key)
@@ -154,8 +190,12 @@ object Lyrics {
             // (First a moment, for the player to say how long the song is.)
             delay(wait)
             val (now, ms) = songNow(key) ?: return
+            if (lookups.incrementAndGet() > MOST_LOOKUPS && !again) {
+                publish(known())
+                return
+            }
             val got = try {
-                LyricFind.find(now) { hits -> if (old.hits.isEmpty()) docOf(old.copy(hits = hits), now).let { if (it.status == "found") publish(it) } }
+                finder(now) { hits -> if (old.hits.isEmpty()) docOf(old.copy(hits = hits), now).let { if (it.status == "found") publish(it) } }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -163,25 +203,25 @@ object Lyrics {
                 continue
             }
             if (!got.online) continue
-            // The length came in while looking: pick with that one.
-            val pick = songNow(key)?.takeIf { abs(it.second - ms) > 1500 }?.first ?: now
-            val s = old.copy(hits = got.hits, at = System.currentTimeMillis())
-            val doc = docOf(s, pick)
+            // The song's real length came in while looking: that search is starting now.
+            if (songNow(key)?.let { abs(it.second - ms) >= 1500 } != false) return
+            val s = old.copy(hits = got.hits, at = System.currentTimeMillis(), ms = ms)
+            val doc = docOf(s, now)
             CrashLog.line("lyrics: ${doc.status} (${got.hits.size} found, from ${doc.variants.firstOrNull()?.source ?: "-"}${if (doc.variants.any { it.synced }) ", timed" else ""})")
             if (doc.status == "none" && old.hits.isNotEmpty()) {
                 // Nothing new: what was saved stays.
-                publish(docOf(old, pick))
+                publish(docOf(old, now))
                 return
             }
             if (got.hits.isNotEmpty()) save(s)
             else if (old.mine.isEmpty()) {
                 if (missing.size > 500) missing.clear()
-                missing[key] = System.currentTimeMillis()
+                missing[key] = System.currentTimeMillis() to ms
             }
             publish(doc)
             return
         }
-        publish(saved?.let { docOf(it, song) } ?: LyricsDoc(key, "none"))
+        publish(known())
     }
 
     /** The best version of each kind: English letters or the song's own script, synced or not. */
@@ -203,6 +243,9 @@ object Lyrics {
             }
             if (variants.none { it.script == v.script && it.synced == v.synced }) variants += v
         }
+        // Nobody has timings for this exact recording: those of a longer or shorter one still
+        // follow the song ("Match" in the player lines them up).
+        if (variants.none { it.synced }) hits.firstOrNull { LyricFind.timingNear(song, it) }?.let { variants += variant(it.lines, "", it.source).copy(rough = true) }
         val status = if (variants.isNotEmpty()) "found" else if (hits.any { it.instrumental }) "instrumental" else "none"
         return LyricsDoc(s.key, status, variants, (hits.size - 1).coerceAtLeast(0))
     }
@@ -232,7 +275,7 @@ object Lyrics {
                 "next" -> {
                     // What's showing is left out from now on.
                     val left = right(s, song)
-                    val showing = left.firstOrNull { it.synced && LyricFind.timingFits(song, it) } ?: left.firstOrNull()
+                    val showing = left.firstOrNull { it.synced && LyricFind.timingFits(song, it) } ?: left.firstOrNull { LyricFind.timingNear(song, it) } ?: left.firstOrNull()
                     val new = s.copy(mine = "", skip = if (showing != null && s.mine.isEmpty()) s.skip + showing.id else s.skip)
                     save(new)
                     publish(docOf(new, song))
@@ -268,7 +311,7 @@ object Lyrics {
             fun <T> list(k: String, f: (JSONArray, Int) -> T?) = o.optJSONArray(k)?.let { a -> (0 until a.length()).mapNotNull { f(a, it) } }.orEmpty()
             // ("pool": saved by Nortch 3.0 and older, straight from LRCLIB.)
             val s = if (o.has("pool")) Saved(key, list("pool") { a, i -> a.optJSONObject(i)?.let(LyricFind::lrclibHit) })
-            else Saved(key, list("hits") { a, i -> Hit.of(a.getJSONObject(i)) }, list("skip") { a, i -> a.optString(i) }.toSet(), o.optString("mine"), o.optLong("at"))
+            else Saved(key, list("hits") { a, i -> Hit.of(a.getJSONObject(i)) }, list("skip") { a, i -> a.optString(i) }.toSet(), o.optString("mine"), o.optLong("at"), o.optLong("ms"))
             s.also(::remember)
         } catch (_: Exception) {
             null
@@ -288,7 +331,7 @@ object Lyrics {
             val tmp = File(dir, f.name + ".tmp")
             tmp.writeText(
                 JSONObject().put("key", s.key).put("hits", JSONArray(s.hits.map { it.toJson() })).put("skip", JSONArray(s.skip.toList()))
-                    .put("mine", s.mine).put("at", s.at).toString()
+                    .put("mine", s.mine).put("at", s.at).put("ms", s.ms).toString()
             )
             tmp.renameTo(f)
             // Keep the 2,000 most recent songs (looked at now and then).
@@ -328,18 +371,21 @@ object Lyrics {
         fun latin(text: String, en: String) = Translit.toLatin(en.ifEmpty { text })
         val plain = c.plain.lines()
         val plainEn = c.plainEn.lines()
+        // (Not for "both": there the line itself is shown.)
+        fun rows(f: (String, String) -> String = { l, _ -> l }) =
+            if (c.synced) emptyList() else plain.mapIndexed { i, l -> l.trim() to f(l, plainEn.getOrElse(i) { "" }).trim() }.filter { it.first.isNotEmpty() }
         fun eachPlain(f: (String, String) -> String) = plain.mapIndexed { i, l -> f(l, plainEn.getOrElse(i) { "" }) }.joinToString("\n")
         // A mostly-English song can still have a few words in other letters.
         val convert = c.script == "native" || Translit.hasIndic(words(c)) || foreign(c)
         val shown = when {
-            !convert || to == "native" -> Shown(c.script, c.synced, c.lines, c.plain, canSwitch, modes)
+            !convert || to == "native" -> Shown(c.script, c.synced, c.lines, c.plain, canSwitch, modes, c.rough, rows())
             to == "both" -> {
                 fun under(text: String, en: String) = latin(text, en).let { if (it == text) "" else it }
-                Shown("both", c.synced, c.lines.map { it.copy(sub = under(it.text, it.en)) }, eachPlain { l, en -> under(l, en).let { if (it.isEmpty()) l else "$l\n$it" } }, canSwitch, modes)
+                Shown("both", c.synced, c.lines.map { it.copy(sub = under(it.text, it.en)) }, eachPlain { l, en -> under(l, en).let { if (it.isEmpty()) l else "$l\n$it" } }, canSwitch, modes, c.rough, rows())
             }
             else -> {
                 fun f(text: String, en: String) = if (to == "mixed" && Translit.hasTamil(text)) Translit.toMixed(text) else latin(text, en)
-                Shown(to, c.synced, c.lines.map { it.copy(text = f(it.text, it.en)) }, eachPlain(::f), canSwitch, modes)
+                Shown(to, c.synced, c.lines.map { it.copy(text = f(it.text, it.en)) }, eachPlain(::f), canSwitch, modes, c.rough, rows(::f))
             }
         }
         viewCache = Triple(doc, script, shown)

@@ -395,6 +395,15 @@ object LyricFind {
         return song.dur <= 1 || last.t / 1000.0 <= song.dur + 8
     }
 
+    /** Timings of a longer or shorter version of this song: not exact, but better than none. */
+    fun timingNear(song: Song, hit: Hit): Boolean {
+        val raw = hit.title.lowercase()
+        // (A slowed or live version is sung at another pace.)
+        if (!hit.synced || TAKES.any { (wordAt(raw, it) >= 0) != (wordAt(song.raw, it) >= 0) }) return false
+        if ((off(song, hit) ?: 0.0) > 60) return false
+        return song.dur <= 1 || hit.lines.last().t / 1000.0 <= song.dur + 8
+    }
+
     /** What an unasked-for other Indian language costs: it may be a dubbed version. */
     private const val DUB = 5.0
 
