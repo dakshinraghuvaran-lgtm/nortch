@@ -1,0 +1,135 @@
+import { useEffect, useState } from "react";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, House, LibraryBig, Plus, Search as Glass, Settings as Gear, Sparkles, Upload as Up, WifiOff } from "lucide-react";
+import { cloud, forgot, join, leave, signIn, useCode, why } from "../lib/cloud.js";
+import { deck, leftover, previous, seek, setVolume, skip, toggle } from "../lib/player.js";
+import { tidy, waiting } from "../lib/files.js";
+import { addFiles, uploads } from "../lib/upload.js";
+import { Dialog, go, Mark, Menu, nav, Mosaic, step, Tap, Toasts } from "./bits.jsx";
+import { Collection, Home, Library, makeList, Search } from "./Views.jsx";
+import { Island, Now, useSong } from "./Island.jsx";
+import { Settings, Uploads } from "./More.jsx";
+import { Wrapped } from "./Wrapped.jsx";
+
+export default function App() {
+  const phase = cloud.use((v) => v.phase);
+  return <>{phase === "loading" ? <div className="hello"><Mark size={44} /></div> : phase === "in" ? <Main /> : <Door phase={phase} />}<Toasts /></>;
+}
+
+/* ---------- the door ---------- */
+
+function Door({ phase }) {
+  const [mode, setMode] = useState("in");
+  const [v, set] = useState({ email: "", password: "", name: "", code: "" });
+  const [busy, setBusy] = useState(false), [err, setErr] = useState(null), [ok, setOk] = useState(null);
+  const code = phase === "code";
+  const field = (k, p) => <input required value={v[k]} onChange={(e) => set({ ...v, [k]: e.target.value })} {...p} />;
+  const run = async (e, f) => {
+    e?.preventDefault();
+    setBusy(true); setErr(null); setOk(null);
+    try { await f(); } catch (x) { console.warn(x); setErr(why(x)); }
+    setBusy(false);
+  };
+  if (phase === "setup") return <div className="door"><Mark size={44} /><h1>Nortch Music</h1><p>This copy isn't connected to a cloud yet.</p></div>;
+  return (
+    <div className="door">
+      <Mark size={44} />
+      <h1>{code ? "One more thing" : mode === "in" ? "Your music, everywhere" : "Join the cloud"}</h1>
+      <form onSubmit={(e) => run(e, () => (code ? useCode(v.code, v.name) : mode === "in" ? signIn(v.email, v.password) : join(v.email, v.password, v.name, v.code)))}>
+        {(code || mode === "join") && <><label>Your name{field("name", { maxLength: 40, autoFocus: true })}</label><label>Invite code{field("code", { placeholder: "XXXX-XXXX-XXXX", spellCheck: false })}</label></>}
+        {!code && <><label>Email{field("email", { type: "email", autoComplete: "email", autoFocus: mode === "in" })}</label><label>Password{field("password", { type: "password", minLength: 6, autoComplete: mode === "in" ? "current-password" : "new-password" })}</label></>}
+        {err && <p className="err" role="alert">{err}</p>}{ok && <p className="fine">{ok}</p>}
+        <button className="btn main wide" disabled={busy}>{busy ? "One moment…" : code ? "Open" : mode === "in" ? "Sign in" : "Create account"}</button>
+      </form>
+      <div className="row">
+        {code ? <button className="link" onClick={leave}>Use another account</button>
+          : mode === "in" ? <><button className="link" onClick={() => { setMode("join"); setErr(null); }}>I have an invite code</button><button className="link" onClick={() => (v.email ? run(null, async () => { await forgot(v.email); setOk("Check your email for a link to set a new password."); }) : setErr("Type your email first, then tap this again."))}>Forgot password</button></>
+          : <button className="link" onClick={() => { setMode("in"); setErr(null); }}>I already have an account</button>}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- the app ---------- */
+
+function Link({ to, icon, children, n }) {
+  const on = nav.use((v) => { const x = v.stack[v.i]; return x.at === to.at && (!to.id || to.id === x.id); });
+  return <button className={on ? "on" : ""} onClick={() => go(to)}>{icon}<span>{children}</span>{n > 0 && <em>{n}</em>}</button>;
+}
+
+const VIEWS = { home: Home, search: Search, library: Library, upload: Uploads, settings: Settings, wrapped: Wrapped };
+
+function Main() {
+  const { stack, i } = nav.use();
+  const view = stack[i];
+  const s = useSong();
+  const lists = cloud.use((v) => v.lists), song = cloud.use((v) => v.song), online = cloud.use((v) => v.online), me = cloud.use((v) => v.me);
+  const busy = uploads.use((u) => u.items.filter((x) => !["done", "have", "bad"].includes(x.step)).length), down = waiting.use((w) => w.n);
+  const [drop, setDrop] = useState(false);
+  useEffect(() => { leftover(); const t = setTimeout(tidy, 20000); return () => clearTimeout(t); }, []);
+  useEffect(() => { document.documentElement.style.setProperty("--song", s?.color || "#5a4a78"); }, [s?.color]);
+  useEffect(() => { document.title = s ? `${s.title} · ${s.artist}` : "Nortch Music"; }, [s]);
+  useEffect(() => { document.querySelector("main")?.scrollTo(0, 0); }, [view]);
+  useEffect(() => {
+    const k = (e) => {
+      const typing = e.target.closest?.("input, textarea, select");
+      if (e.ctrlKey && (e.key === "f" || e.key === "k")) { e.preventDefault(); go({ at: "search" }); document.getElementById("find")?.focus(); return; }
+      if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); return step(e.key === "ArrowLeft" ? -1 : 1); }
+      if (typing || document.querySelector(".veil")) return;
+      if (e.code === "Space" && !(e.target.closest?.("button"))) { e.preventDefault(); toggle(); }
+      else if (e.ctrlKey && e.key === "ArrowRight") skip();
+      else if (e.ctrlKey && e.key === "ArrowLeft") previous();
+      else if (e.key === "ArrowRight") seek(Math.min(deck.get().length, deck.get().ms + 5000));
+      else if (e.key === "ArrowLeft") seek(Math.max(0, deck.get().ms - 5000));
+      else if (e.ctrlKey && e.key === "ArrowUp") { e.preventDefault(); setVolume(deck.get().volume + 0.05); }
+      else if (e.ctrlKey && e.key === "ArrowDown") { e.preventDefault(); setVolume(deck.get().volume - 0.05); }
+    };
+    const mouse = (e) => { if (e.button === 3) step(-1); if (e.button === 4) step(1); };
+    addEventListener("keydown", k);
+    addEventListener("mouseup", mouse);
+    return () => { removeEventListener("keydown", k); removeEventListener("mouseup", mouse); };
+  }, []);
+  const View = VIEWS[view.at] || Collection;
+  return (
+    <div className="app" onDragEnter={(e) => e.dataTransfer.types.includes("Files") && setDrop(true)} onDragOver={(e) => e.preventDefault()} onDrop={async (e) => { e.preventDefault(); setDrop(false); const f = await dropped(e.dataTransfer); if (f.length) { addFiles(f); go({ at: "upload" }); } }}>
+      <nav className="rail">
+        <div className="brand"><Mark size={26} /><b>Nortch Music</b></div>
+        <Link to={{ at: "home" }} icon={<House />}>Home</Link>
+        <Link to={{ at: "search" }} icon={<Glass />}>Search</Link>
+        <Link to={{ at: "library" }} icon={<LibraryBig />}>Library</Link>
+        <Link to={{ at: "upload" }} icon={<Up />} n={busy}>Add songs</Link>
+        <Link to={{ at: "wrapped", id: new Date().getMonth() === 0 ? new Date().getFullYear() - 1 : new Date().getFullYear() }} icon={<Sparkles />}>Wrapped</Link>
+        <h2>Playlists <Tap label="New playlist" onClick={makeList}><Plus /></Tap></h2>
+        <div className="mine">
+          {lists.map((l) => <button key={l.id} className={view.id === l.id ? "on" : ""} onClick={() => go({ at: "list", id: l.id })}><Mosaic songs={l.songs.map((x) => song[x]).filter(Boolean)} className="tiny" /><span>{l.name}</span></button>)}
+          {!lists.length && <p className="soft">Your playlists show here.</p>}
+        </div>
+        {down > 0 && <p className="status"><ArrowDownToLine />Downloading {down}</p>}
+        {!online && <p className="status"><WifiOff />Offline. Downloaded songs still play.</p>}
+        <Link to={{ at: "settings" }} icon={<Gear />}>{me.name}</Link>
+      </nav>
+      <main>
+        <div className="top"><Tap label="Back" disabled={!i} onClick={() => step(-1)}><ArrowLeft /></Tap><Tap label="Forward" disabled={i >= stack.length - 1} onClick={() => step(1)}><ArrowRight /></Tap></div>
+        <View key={view.at + (view.id || "")} {...view} />
+      </main>
+      <Island />
+      <Now />
+      <Menu />
+      <Dialog />
+      {drop && <div className="dropzone" onDragLeave={() => setDrop(false)}><Up /><b>Drop your songs</b><span>Folders work too</span></div>}
+    </div>
+  );
+}
+
+/** Dropped files, also the ones inside folders. */
+async function dropped(dt) {
+  const out = [];
+  const walk = async (e) => {
+    if (e.isFile) return out.push(await new Promise((ok, no) => e.file(ok, no)));
+    const r = e.createReader();
+    for (let part; (part = await new Promise((ok, no) => r.readEntries(ok, no))).length; ) for (const x of part) await walk(x);
+  };
+  const entries = [...dt.items].map((x) => x.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entries.length) return [...dt.files];
+  for (const e of entries) await walk(e).catch(() => {});
+  return out;
+}

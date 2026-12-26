@@ -1,0 +1,118 @@
+import { useMemo, useState } from "react";
+import { ArrowDownToLine, CircleCheck, Disc3, Heart, ListEnd, ListPlus, ListStart, MicVocal, MoreHorizontal, Pause, Pencil, Play, Plus, Trash2, User, X } from "lucide-react";
+import { addToList, cloud, editSong, like, newList, removeSong, takeFromList, uid } from "../lib/cloud.js";
+import { addLast, addNext, deck, playList, queue, toggle } from "../lib/player.js";
+import { download, forget, getting, saved } from "../lib/files.js";
+import { sendCover } from "../lib/upload.js";
+import { clock } from "../lib/words.js";
+import { singers } from "../lib/wrapped.js";
+import { toast } from "../lib/store.js";
+import { ask, Cover, go, nav, openMenu, shut, sure, Tap } from "./bits.jsx";
+
+export const songMenu = (s, extra = []) => {
+  const v = cloud.get();
+  const own = s.by === uid();
+  const here = saved.get()[s.id]?.keep;
+  return [
+    [<ListStart />, "Play next", () => addNext([s.id])],
+    [<ListEnd />, "Add to queue", () => addLast([s.id])],
+    [<ListPlus />, "Add to playlist", () => ask(<PickList songs={[s.id]} />)],
+    [<Heart />, v.liked[s.id] ? "Remove from liked" : "Like", () => like(s.id, !v.liked[s.id])],
+    null,
+    ...singers(s.artist).slice(0, 3).map((a) => [<User />, `Go to ${a}`, () => go({ at: "artist", id: a })]),
+    ...(s.album ? [[<Disc3 />, "Go to album", () => go({ at: "album", id: s.album })]] : []),
+    null,
+    here ? [<X />, "Remove download", () => forget(s.id)] : [<ArrowDownToLine />, "Download", () => download([s])],
+    [<Pencil />, "Edit details", () => ask(<EditSong s={s} />)],
+    ...extra,
+    ...(own ? [[<Trash2 />, "Delete from cloud", () => sure(`Delete "${s.title}"?`, "It's removed from the cloud for everyone, and from all playlists.", "Delete", () => removeSong(s).then(() => { forget(s.id); toast("Deleted."); }, () => toast("Couldn't delete it. Try again with internet."))), "bad"]] : []),
+  ];
+};
+
+export function PickList({ songs }) {
+  const lists = cloud.use((v) => v.lists);
+  const [name, setName] = useState("");
+  const add = (l) => {
+    const fresh = songs.filter((id) => !l.songs.includes(id));
+    if (fresh.length) addToList(l.id, fresh);
+    toast(fresh.length ? `Added to ${l.name}.` : `Already in ${l.name}.`);
+    shut();
+  };
+  return (
+    <>
+      <h2>Add to playlist</h2>
+      <form className="row" onSubmit={(e) => { e.preventDefault(); newList(name || "New playlist", songs); toast(`Added to ${name || "New playlist"}.`); shut(); }}>
+        <input autoFocus placeholder="New playlist" value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="btn main"><Plus />Create</button>
+      </form>
+      <div className="picks">
+        {lists.map((l) => <button key={l.id} onClick={() => add(l)}><b>{l.name}</b><small>{l.songs.length} {l.together ? "· together" : ""}</small></button>)}
+      </div>
+    </>
+  );
+}
+
+function EditSong({ s }) {
+  const [v, set] = useState({ title: s.title, artist: s.artist, album: s.album });
+  const [pic, setPic] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    let more = {};
+    if (pic) try { more = await sendCover(pic); } catch { toast("The picture couldn't be sent. The rest is saved."); }
+    editSong(s.id, { title: v.title.trim() || s.title, artist: v.artist.trim(), album: v.album.trim(), ...more });
+    shut();
+  };
+  return (
+    <form onSubmit={save}>
+      <h2>Edit details</h2>
+      <label>Title<input autoFocus value={v.title} onChange={(e) => set({ ...v, title: e.target.value })} /></label>
+      <label>Artist<input value={v.artist} placeholder="Several: separate them with commas" onChange={(e) => set({ ...v, artist: e.target.value })} /></label>
+      <label>Album or film<input value={v.album} onChange={(e) => set({ ...v, album: e.target.value })} /></label>
+      <label>Cover<input type="file" accept="image/*" onChange={(e) => setPic(e.target.files[0])} /></label>
+      <div className="row end"><button type="button" className="btn" onClick={shut}>Cancel</button><button className="btn main" disabled={busy}>Save</button></div>
+    </form>
+  );
+}
+
+export function LikeButton({ id }) {
+  const on = cloud.use((v) => !!v.liked[id]);
+  return <Tap label={on ? "Remove from liked" : "Like"} on={on} className="like" onClick={(e) => { e.stopPropagation(); like(id, !on); }}><Heart fill={on ? "currentColor" : "none"} /></Tap>;
+}
+
+function Row({ s, i, ids, from, list, plays, album }) {
+  const now = queue.use((q) => q.now === s.id);
+  const on = deck.use((d) => now && d.on);
+  const kept = saved.use((v) => !!v[s.id]?.keep);
+  const part = getting.use((v) => v[s.id]);
+  const play = () => (now ? toggle() : playList(ids, s.id, from));
+  const extra = list ? [[<X />, "Remove from this playlist", () => takeFromList(list.id, s.id)]] : [];
+  return (
+    <div className={`song ${now ? "now" : ""}`} onDoubleClick={play} onContextMenu={(e) => openMenu(e, songMenu(s, extra))}>
+      <button className="num" aria-label={on ? "Pause" : `Play ${s.title}`} onClick={play}>
+        <span className="n">{on ? <span className="bars"><i /><i /><i /></span> : i + 1}</span>
+        <span className="p">{on ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</span>
+      </button>
+      {!album && <Cover path={s.cover} size={42} />}
+      <span className="who"><b>{s.title}</b><Artists of={s.artist} /></span>
+      <span className="alb">{plays ? `${plays} plays` : s.album && <button onClick={() => go({ at: "album", id: s.album })}>{s.album}</button>}</span>
+      <span className="state">{part !== undefined ? <span className="ring" style={{ "--p": part }} title="Downloading" /> : kept ? <CircleCheck className="here" aria-label="Downloaded" /> : null}</span>
+      <LikeButton id={s.id} />
+      <span className="len">{clock(s.ms)}</span>
+      <Tap label="More" onClick={(e) => openMenu(e, songMenu(s, extra))}><MoreHorizontal /></Tap>
+    </div>
+  );
+}
+
+export function Artists({ of }) {
+  const names = singers(of);
+  return <span className="artists">{names.map((a, i) => <span key={a + i}>{i > 0 && ", "}<button onClick={(e) => { e.stopPropagation(); go({ at: "artist", id: a }); }}>{a}</button></span>)}</span>;
+}
+
+export function Songs({ songs, from, list, plays, album }) {
+  const ids = useMemo(() => songs.map((s) => s.id), [songs]);
+  return <div className="songs">{songs.map((s, i) => <Row key={s.id} s={s} i={i} ids={ids} from={from} list={list} plays={plays?.[s.id]} album={album} />)}</div>;
+}
+export const openNow = () => nav.set({ now: true });
+export { MicVocal };

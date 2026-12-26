@@ -1,0 +1,78 @@
+/*
+ * Lyrics for a song: pasted ones first (they sync), else the ones found online. When there are
+ * none yet, it looks again on later days.
+ */
+import { store, prefs } from "./store.js";
+import { cloud, watchLyrics } from "./cloud.js";
+import { openLyrics } from "./lrc.js";
+import { pickLyrics } from "../../../../src/lib/lyricsPick.js";
+
+const call = (cmd, args) => (window.__TAURI_INTERNALS__ ? import("@tauri-apps/api/core").then((t) => t.invoke(cmd, args)) : window.__findLyrics ? window.__findLyrics(args) : Promise.reject(new Error("only in the app")));
+const box = () => caches.open("nm-lyrics");
+const at = (id) => `https://nortch.local/lyrics/${id}`;
+const DAY = 864e5;
+
+/** song, state: load | found | none | offline | instrumental, shown: { synced, lines, plain, source }, mine, others, modes */
+export const lyrics = store({ song: null, state: "none", shown: null });
+let stop = null, found = null, mine = null, turn = 0;
+
+export function showLyrics(song) {
+  if (lyrics.get().song === (song?.id ?? null)) return;
+  stop?.();
+  stop = null;
+  found = mine = null;
+  const t = ++turn;
+  lyrics.set({ song: song?.id ?? null, state: song ? "load" : "none", shown: null, mine: false, others: 0, modes: [] });
+  if (!song) return;
+  stop = watchLyrics(song.id, (l) => { if (t === turn) { mine = l?.body?.trim() ? l : null; put(); } });
+  look(song, t);
+}
+async function look(song, t, fresh) {
+  const c = await box();
+  const old = fresh ? null : await c.match(at(song.id)).then((r) => r?.json()).catch(() => null);
+  if (t !== turn) return;
+  if (old) { found = old; put(); }
+  // Found with timings: that's it. Else look again: nothing found after an hour, words only after 3 days.
+  const good = old?.hits?.some((h) => h.synced);
+  const wait = old?.hits?.length ? 3 * DAY : DAY / 24;
+  if (old && (good || Date.now() - old.at < wait)) return;
+  if (!navigator.onLine) { if (!old) { found = { hits: [], offline: true }; put(); } return; }
+  try {
+    const got = await call("find_lyrics", { title: song.title, artist: song.artist, album: song.album, seconds: (song.ms || 0) / 1000 });
+    if (!got.hits.length && !got.online) throw new Error("offline");
+    const now = { hits: got.hits.length || !old ? got.hits : old.hits, instrumental: got.instrumental, skip: fresh ? 0 : old?.skip || 0, at: Date.now() };
+    await c.put(at(song.id), new Response(JSON.stringify(now)));
+    if (t === turn) { found = now; put(); }
+  } catch (e) {
+    console.warn("lyrics", e);
+    if (t === turn && !old) { found = { hits: [], offline: true }; put(); }
+  }
+}
+function put() {
+  if (mine) {
+    const l = openLyrics(mine.body);
+    const pasted = { ...l, source: "you", script: /[\u0B80-\u0BFF]/.test(mine.body) ? "native" : "latin", lines: l.lines };
+    return lyrics.set({ state: "found", shown: pasted, mine: true, others: 0, modes: [] });
+  }
+  if (!found) return;
+  const hits = found.hits.slice(found.skip || 0);
+  const { shown, modes } = pickLyrics(found.skip ? hits.slice(0, 1) : hits, prefs.get().letters);
+  lyrics.set({ state: shown ? "found" : found.instrumental ? "instrumental" : found.offline ? "offline" : "none", shown, mine: false, others: found.hits.length - 1, modes });
+}
+let letters = prefs.get().letters;
+prefs.sub(() => { if (prefs.get().letters !== letters) { letters = prefs.get().letters; put(); } });
+
+const song = () => cloud.get().song[lyrics.get().song];
+/** Not the right ones: the next that was found. */
+export async function another() {
+  if (!found?.hits?.length) return;
+  found = { ...found, skip: ((found.skip || 0) + 1) % found.hits.length };
+  put();
+  (await box()).put(at(lyrics.get().song), new Response(JSON.stringify(found)));
+}
+export function lookAgain() {
+  if (!song()) return;
+  found = null;
+  lyrics.set({ state: "load", shown: null });
+  look(song(), turn, true);
+}

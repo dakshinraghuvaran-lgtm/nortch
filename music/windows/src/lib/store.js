@@ -1,0 +1,43 @@
+import { useSyncExternalStore } from "react";
+
+/** A small store: `get`, `set` (part of it) and `use(what)` for components. */
+export function store(start) {
+  let v = start;
+  const subs = new Set();
+  const sub = (f) => (subs.add(f), () => subs.delete(f));
+  return {
+    get: () => v,
+    set(part) {
+      v = { ...v, ...(typeof part === "function" ? part(v) : part) };
+      subs.forEach((f) => f());
+    },
+    sub,
+    use: (pick = (x) => x) => useSyncExternalStore(sub, () => pick(v)),
+  };
+}
+
+const read = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem("nm." + k)) }; } catch { return d; } };
+export const keep = (k, v) => { try { localStorage.setItem("nm." + k, JSON.stringify(v)); } catch { /* full: not worth stopping for */ } };
+/** The same, and it's still there next time. */
+export function kept(k, start) {
+  const s = store(read(k, start));
+  s.sub(() => keep(k, s.get()));
+  return s;
+}
+
+export const prefs = kept("prefs", {
+  quality: "good", // uploads: small | good | original
+  fade: 0, // seconds songs overlap
+  letters: "auto", // lyrics
+  lyricSize: 1,
+  device: "",
+  tray: true,
+});
+
+let n = 0;
+export const toasts = store({ list: [] });
+export function toast(text, action) {
+  const id = ++n;
+  toasts.set((v) => ({ list: [...v.list.slice(-2), { id, text, action }] }));
+  setTimeout(() => toasts.set((v) => ({ list: v.list.filter((t) => t.id !== id) })), action ? 7000 : 3800);
+}
