@@ -160,7 +160,8 @@ class MainActivity : ComponentActivity() {
     // Under the full player nothing needs drawing.
     val full = remember { MutableTransitionState(false) }
     full.targetState = Nav.now && s != null
-    val behind = Behind(androidx.compose.ui.graphics.rememberGraphicsLayer())
+    val layer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val behind = remember(layer) { Behind(layer) }
     Box(Modifier.fillMaxSize().drawWithContent { if (!(full.currentState && full.targetState)) drawContent() }) {
     Glow(Color(s?.color ?: 0xFF5A4A78.toInt()), Modifier.behindGlass(behind)) {
         Crossfade(v, animationSpec = tween(180), label = "view") { x ->
@@ -181,7 +182,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(150.dp)) { drawRect(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.75f)))) }
+        Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp)) { drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Ink.copy(alpha = 0.6f), 1f to Ink.copy(alpha = 0.97f))) }
     }
     // Glass, over the page.
     CompositionLocalProvider(LocalBehind provides behind) {

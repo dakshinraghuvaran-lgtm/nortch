@@ -103,7 +103,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Room for the island and the bar at the bottom. */
-val Below = 176.dp
+val Below = 212.dp
 private val Liked get() = Brush.linearGradient(listOf(Hot, Color(0xFFB5315F)))
 
 class Group(val name: String, val songs: List<Song>)
@@ -117,9 +117,9 @@ private fun group(songs: List<Song>, keys: (Song) -> List<String>): List<Group> 
 private var madeFor: Triple<Any, Any, String>? = null
 private var madeNow = emptyList<Mix>()
 /** The day's mixes (added up again only when songs or likes change, or on another day). */
-@Composable fun made(c: CloudState): List<Mix> {
+@Composable fun made(c: CloudState): List<Mix>? {
     val key = Triple(c.songs, c.liked, dayName(System.currentTimeMillis()) + (c.plays.size / 5))
-    val m by produceState(madeNow, key) { if (madeFor != key) { madeNow = withContext(Dispatchers.Default) { mixes(c.songs, c.song, c.plays, c.liked) }; madeFor = key }; value = madeNow }
+    val m by produceState(if (madeFor != null) madeNow else null, key) { if (madeFor != key) { madeNow = withContext(Dispatchers.Default) { mixes(c.songs, c.song, c.plays, c.liked) }; madeFor = key }; value = madeNow }
     return m
 }
 fun often(c: CloudState): List<Song> {
@@ -223,9 +223,10 @@ private fun LazyListScope.songs(all: List<Song>, from: String, d: com.nortch.mus
                 }
             }
         }
-        if (made.isNotEmpty() || others.isNotEmpty()) shelf("Made for you") {
-            items(made, { it.id }) { m -> Tile(m.name, m.sub, m.songs, Wide) { Nav.go(View.Made(m.id)) } }
-            items(others.take(4), { it.id }) { m -> Column(Wide.clip(RoundedCornerShape(14.dp)).clickable { Nav.go(View.Blend(m.id)) }, Arrangement.spacedBy(3.dp)) { Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Color.hsl((c.me?.hue ?: 0).toFloat(), 0.35f, 0.3f), Color.hsl(m.hue.toFloat(), 0.4f, 0.22f)))), Alignment.Center) { Faces2(listOfNotNull(c.me, m), 66) }; Name("You + ${m.name.substringBefore(' ')}", Modifier.padding(top = 6.dp, start = 2.dp), size = 14.5.sp); Small("Blend", Modifier.padding(start = 2.dp), size = 13.sp) } }
+        if (made != null && (made.isNotEmpty() || others.isNotEmpty())) shelf("Made for you") {
+            // (No keys: the row should start at its first one, also when more come in.)
+            items(made) { m -> Tile(m.name, m.sub, m.songs, Wide) { Nav.go(View.Made(m.id)) } }
+            items(others.take(4)) { m -> Column(Wide.clip(RoundedCornerShape(14.dp)).clickable { Nav.go(View.Blend(m.id)) }, Arrangement.spacedBy(3.dp)) { Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Color.hsl((c.me?.hue ?: 0).toFloat(), 0.35f, 0.3f), Color.hsl(m.hue.toFloat(), 0.4f, 0.22f)))), Alignment.Center) { Faces2(listOfNotNull(c.me, m), 66) }; Name("You + ${m.name.substringBefore(' ')}", Modifier.padding(top = 6.dp, start = 2.dp), size = 14.5.sp); Small("Blend", Modifier.padding(start = 2.dp), size = 13.sp) } }
         }
         if ((month == 11 || month == 0) && c.plays.isNotEmpty()) item("wrap") {
             val y = cal.get(Calendar.YEAR) - if (month == 0) 1 else 0
@@ -328,14 +329,14 @@ private class Page(val kind: String, val title: String, val sub: String, val son
     val saved by Files.saved.collectAsStateWithLifecycle()
     val albums = albums(c)
     val made = made(c)
-    val key = if (v is View.Made) made else if (v == View.Downloaded) saved.keys else 0
+    val key = if (v is View.Made) (made ?: 0) else if (v == View.Downloaded) saved.keys else 0
     val p = remember(v, c.songs, c.lists, c.liked, c.plays, key) {
         when (v) {
             is View.Album -> byTrack(c.songs.filter { it.album == v.name }).let { l -> Page("Album", v.name, l.flatMap { singers(it.artist) }.distinct().take(4).joinToString(", ") + (l.firstOrNull { it.year > 0 }?.let { " · ${it.year}" } ?: ""), l) }
             is View.Artist -> Page("Artist", v.name, "", c.songs.filter { v.name in singers(it.artist) }, true)
             is View.Tape -> c.lists.firstOrNull { it.id == v.id }?.let { l -> Page(if (l.together) "Playlist, together" else "Playlist", l.name, if (l.owner == c.me?.id) "" else "By " + (c.members.firstOrNull { it.id == l.owner }?.name ?: "a friend"), l.songs.mapNotNull { c.song[it] }, none = "Hold a song, then Add to playlist.", list = l) }
             View.Liked -> Page("Playlist", "Liked songs", "", c.songs.filter { it.id in c.liked }.sortedByDescending { c.liked[it.id] }, none = "Tap the heart on a song to keep it here.")
-            is View.Made -> made.firstOrNull { it.id == v.id }?.let { Page("Made for you", it.name, "${it.sub}. New every day.", it.songs) } ?: Page("Made for you", "Your mix", "", emptyList(), none = "Play some music first.")
+            is View.Made -> made?.firstOrNull { it.id == v.id }?.let { Page("Made for you", it.name, "${it.sub}. New every day.", it.songs) } ?: Page("Made for you", "Your mix", "", emptyList(), none = "Play some music first.")
             View.Often -> Page("Made for you", "On repeat", "What you play most this month", often(c), none = "Play some music first.")
             else -> Page("On this phone", "Downloaded", "These play without internet", c.songs.filter { it.id in saved }, none = "Tap the arrow on an album or playlist, or hold a song.")
         }
@@ -412,6 +413,7 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
 
 /* ---------------- settings ---------------- */
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable fun Settings() {
     val c by Cloud.state.collectAsStateWithLifecycle()
     val saved by Files.saved.collectAsStateWithLifecycle()
@@ -461,7 +463,7 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
                 Title("On this phone", Modifier.padding(top = 14.dp), 19.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Download on Wi-Fi only"); Small("Playing still uses mobile data.") }; Check(wifi) { Files.onlyWifi(it) } }
                 Small("${many(saved.count { it.value >= 1f }, "song")} downloaded, ${size(used.first)}. ${size(used.second)} kept because you played them; the oldest make room by themselves.", lines = 4)
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), Arrangement.spacedBy(10.dp)) {
+                androidx.compose.foundation.layout.FlowRow(Modifier.padding(vertical = 6.dp), Arrangement.spacedBy(10.dp), Arrangement.spacedBy(8.dp)) {
                     Pill("Download everything") { Files.download(c.songs) }
                     if (saved.isNotEmpty()) Pill("Remove downloads") { Nav.open { Sure("Remove all downloads?", "The songs stay in your cloud.", "Remove") { Files.forget(saved.keys.toList()) } } }
                     if (used.second > 0) Pill("Clear the rest") { work.launch(Dispatchers.IO) { Files.clearLately(); fresh++ } }

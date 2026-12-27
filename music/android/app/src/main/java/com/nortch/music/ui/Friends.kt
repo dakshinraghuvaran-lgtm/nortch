@@ -142,8 +142,8 @@ fun together(m: Member) { Nav.now = false; Deck.follow(m.id); say("You're listen
             Column(Modifier.fillMaxWidth().padding(20.dp, 0.dp, 20.dp, 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                 Faces2(people, if (who.size > 2) 62 else 92)
                 Small("Blend, new every day", Modifier.padding(top = 8.dp)); Title(name, size = 28.sp)
-                if (who.size == 1 && quiet.isEmpty() && minOf(mine.ms, all!!.getValue(who[0].id).share.ms) > 600_000) compare(mine, all!!.getValue(who[0].id).share).let { (match, both) -> Small("$match% the same taste." + (c.song[both]?.let { " The song you share: ${it.title}" } ?: ""), color = Paper, size = 15.sp, lines = 3) }
-                if (quiet.isNotEmpty()) Small("${quiet.joinToString(" and ") { it.name }} ${if (quiet.size > 1) "haven't" else "hasn't"} played much yet, so this is mostly you.", size = 14.sp, lines = 3)
+                if (who.size == 1 && quiet.isEmpty() && minOf(mine.ms, all!!.getValue(who[0].id).share.ms) > 600_000) compare(mine, all!!.getValue(who[0].id).share).let { (match, both) -> Small("$match% the same taste." + (c.song[both]?.let { " The song you share: ${it.title}" } ?: ""), color = Paper, size = 15.sp, lines = 3, middle = true) }
+                if (quiet.isNotEmpty()) Small("${quiet.joinToString(" and ") { it.name }} ${if (quiet.size > 1) "haven't" else "hasn't"} played much yet, so this is mostly you.", size = 14.sp, lines = 3, middle = true)
                 if (songs.isNotEmpty()) Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(10.dp)) { Pill("Play", main = true, icon = Icons.Rounded.PlayArrow) { Deck.play(songs, null, name) }; Pill("Keep it", icon = Icons.AutoMirrored.Rounded.PlaylistAdd) { Nav.go(View.Tape(Cloud.newList(name, songs.map { it.id }, true))); say("Saved as a playlist you share.") } }
             }
         }
@@ -177,7 +177,7 @@ fun together(m: Member) { Nav.now = false; Deck.follow(m.id); say("You're listen
         Arrangement.spacedBy(13.dp), Alignment.CenterVertically,
     ) {
         Cover(s.cover, Modifier.size(if (big) 74.dp else 54.dp), shape = RoundedCornerShape(14.dp))
-        Column(Modifier.weight(1f)) { Small(if (mine) "You sent ${other?.name ?: "a friend"}" else "${other?.name ?: "A friend"} sent you" + if (dear) " ♥" else "", color = if (dear) Paper else Soft); Name(s.title, size = 16.5.sp); if (n.text.isNotEmpty()) Small(n.text, color = Paper, size = 15.sp, lines = 6) }
+        Column(Modifier.weight(1f)) { Small(if (mine) "You sent ${other?.name ?: "a friend"}" else "${other?.name ?: "A friend"} sent you" + if (dear) " ♡" else "", color = if (dear) Paper else Soft); Name(s.title, size = 16.5.sp); if (n.text.isNotEmpty()) Small(n.text, color = Paper, size = 15.sp, lines = 6) }
         if (big) Tap(Icons.Rounded.Close, "Close", size = 21.dp) { Cloud.seeNote(n.id) } else Tap(Icons.Rounded.Delete, "Remove", size = 20.dp) { Nav.open { Sure("Remove this message?", "It goes away for both of you.", "Remove") { Cloud.dropNote(n.id) } } }
     }
 }

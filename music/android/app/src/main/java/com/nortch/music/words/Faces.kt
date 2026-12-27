@@ -5,7 +5,7 @@ package com.nortch.music.words
 /** A face, and how it looks for a moment now and then (a blink). */
 val FACES = mapOf(
     "hi" to ("><" to "\"-\""), "morning" to ("(˶ᵔ ᵕ ᵔ˶)" to "(˶- ᵕ -˶)"), "late" to ("(¬_¬)" to "(-_-)"), "missed" to ("(｡•́︿•̀｡)" to "(｡-︿-｡)"),
-    "offline" to ("(╥﹏╥)" to "(-﹏-)"), "love" to ("(づ｡◕‿‿◕｡)づ ♡" to "(づ｡-‿‿-｡)づ ♡"), "dance" to ("♪ ┌(^-^)┘ ♪" to "♪ └(^-^)┐ ♪"),
+    "offline" to ("(╥﹏╥)" to "(-﹏-)"), "love" to ("(づ｡◕‿‿◕｡)づ ♡" to "(づ｡-‿‿-｡)づ ♡"), "dance" to ("┌(^-^)┘" to "└(^-^)┐"),
     "liked" to ("(♡‿♡)" to "(-‿-)"), "night" to ("(-_-) zZ" to "(-_-) Zz"), "nolyrics" to ("¯\\_(ツ)_/¯" to "¯\\_(ツ)_/¯"), "cool" to ("(⌐■_■)" to "( •_•)"),
 )
 /** Tapping goes through these. */

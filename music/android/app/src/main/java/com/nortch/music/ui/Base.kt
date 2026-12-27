@@ -100,8 +100,8 @@ val Body = FontFamily(Font(R.font.figtree_400, FontWeight.Normal), Font(R.font.f
     Text(text, m, color, size, fontFamily = Head, fontWeight = FontWeight.Bold, lineHeight = size * 1.14, letterSpacing = (-0.3).sp, maxLines = lines, overflow = TextOverflow.Ellipsis)
 @Composable fun Name(text: String, m: Modifier = Modifier, color: Color = Color.Unspecified, size: TextUnit = 15.5.sp, lines: Int = 1) =
     Text(text, m, color, size, fontFamily = Body, fontWeight = FontWeight.SemiBold, maxLines = lines, overflow = TextOverflow.Ellipsis, lineHeight = size * 1.3)
-@Composable fun Small(text: String, m: Modifier = Modifier, color: Color = Soft, size: TextUnit = 13.5.sp, lines: Int = 1) =
-    Text(text, m, color, size, fontFamily = Body, maxLines = lines, overflow = TextOverflow.Ellipsis, lineHeight = size * 1.35)
+@Composable fun Small(text: String, m: Modifier = Modifier, color: Color = Soft, size: TextUnit = 13.5.sp, lines: Int = 1, middle: Boolean = false) =
+    Text(text, m, color, size, fontFamily = Body, textAlign = if (middle) androidx.compose.ui.text.style.TextAlign.Center else null, maxLines = lines, overflow = TextOverflow.Ellipsis, lineHeight = size * 1.35)
 
 /* ---------------- things to tap ---------------- */
 

@@ -157,7 +157,16 @@ private fun pages(y: Year, song: Map<String, Song>, name: String, friends: List<
     if (y.age > 0) add(PageOf(Color(0xFFE8B04A)) { Say("Your listening age is"); Huge("${y.age}"); Say((if (y.age < 25) "You live in the newest songs." else if (y.age < 40) "Your songs are from when people your listening age were 20." else "An old soul with good taste.") + " Half of what you played is from ${year - y.age + 20} or before.") })
     if (y.chapters.count { it != null } > 1) add(PageOf(Color(0xFFC98B6B)) {
         Say("Your year, as a book"); Big("The chapters")
-        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { y.chapters.forEachIndexed { m, id -> if (id != null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { Small(MONTHS[m], Modifier.width(78.dp), Pale, 13.sp); Cover(song[id]?.cover, Modifier.size(34.dp), shape = RoundedCornerShape(8.dp)); Name(song[id]?.title.orEmpty(), Modifier.weight(1f)) } } }
+        // (Two columns, so the whole year fits on a small phone too.)
+        val told = y.chapters.withIndex().filter { it.value != null }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) {
+            told.chunked(if (told.size > 6) (told.size + 1) / 2 else 6).forEach { part ->
+                Column(Modifier.weight(1f), Arrangement.spacedBy(9.dp)) { part.forEach { (m, id) -> Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Cover(song[id]?.cover, Modifier.size(38.dp), shape = RoundedCornerShape(8.dp))
+                    Column(Modifier.weight(1f)) { Small(MONTHS[m], color = Pale, size = 11.5.sp); Name(song[id]?.title ?: "A removed song", size = 14.sp) }
+                } } }
+            }
+        }
     })
     add(PageOf(Color(0xFFA78BFA)) {
         val peak = y.hours.indices.maxByOrNull { y.hours[it] } ?: 0
@@ -170,7 +179,7 @@ private fun pages(y: Year, song: Map<String, Song>, name: String, friends: List<
     friends.forEach { (m, s) ->
         val (match, both) = compare(y.share, s)
         if (gift?.from == m.id || m.id in gifts) {
-            add(PageOf(Color(0xFFFF7FA8)) { Face("love", size = 32.sp, color = Color.White); Say("Our $year"); Big("You and ${gifts[m.id]?.nick?.ifEmpty { null } ?: m.name}"); song[both]?.let { b -> Cover(b.cover, Modifier.size(180.dp), true, RoundedCornerShape(24.dp)); Say("The song you both kept playing: ${b.title}", 16) }; Say("${minutes(y.ms + s.ms)} minutes of music between the two of you, $match% the same taste.", 16) })
+            add(PageOf(Color(0xFFFF7FA8)) { Face("love", size = 32.sp, color = Color.White); Say("Our $year"); Big("You and ${gifts[m.id]?.nick?.ifEmpty { null } ?: m.name}"); song[both]?.let { b -> Cover(b.cover, Modifier.size(132.dp), true, RoundedCornerShape(24.dp)); Say("The song you both kept playing: ${b.title}", 16) }; Say("${minutes(y.ms + s.ms)} minutes of music between the two of you, $match% the same taste.", 16) })
             return@forEach
         }
         add(PageOf(Color(0xFF5FD0D6)) { Say("You and ${m.name}"); Huge("$match%"); Say("the same taste."); song[both]?.let { b -> Cover(b.cover, Modifier.size(120.dp), true, RoundedCornerShape(20.dp)); Say("You both played ${b.title}.", 16) }; Small("${m.name}: ${minutes(s.ms)} minutes. You: ${minutes(y.ms)}.", color = Pale) })

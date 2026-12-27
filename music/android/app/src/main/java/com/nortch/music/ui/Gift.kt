@@ -82,7 +82,7 @@ fun addOurs(to: String, song: String) {
             Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(6.dp)) {
                 Small("Only you and ${to.name} can see this.", size = 15.sp)
                 Labeled("What you call them") { Field(g.nick, { put(g.copy(nick = it.take(40))) }, hint = to.name.substringBefore(' ')) }
-                Labeled("Their greetings") { Small("One a line. The app picks a different one each time. {name} becomes $who.", lines = 3); Field(lines, { lines = it; dirty = true }, hint = "Hi {name} ♥\nDid you eat, {name}?", lines = 4) }
+                Labeled("Their greetings") { Small("One a line. The app picks a different one each time. {name} becomes $who.", lines = 3); Field(lines, { lines = it; dirty = true }, hint = "Hi {name} ♡\nDid you eat, {name}?", lines = 4) }
                 Labeled("A letter") { Small("It opens over the whole app, once. Later it's in the hidden playlist.", lines = 2); Field(g.letter, { put(g.copy(letter = it)) }, lines = 6) }
                 Labeled("Their color") { Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) { COLORS.forEach { x -> Box(Modifier.size(44.dp).clip(CircleShape).background(colorOf(x)).clickable { put(g.copy(color = x)) }.semantics { contentDescription = "Color ${x.ifEmpty { "of the app" }}" }, Alignment.Center) { if (g.color == x) Icon(Icons.Rounded.Check, "Chosen", Modifier.size(24.dp), OnHot) } } } }
                 Labeled("Special days") {

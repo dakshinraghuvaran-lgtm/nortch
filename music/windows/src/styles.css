@@ -73,7 +73,7 @@ main { overflow-y: auto; min-width: 0; padding-bottom: 130px; } .top { position:
 /* Liquid glass: a clear body, a sheen from above, a rim that catches the light twice. What's
    behind is blurred and bent by glass.js; without that (or switched off) it's a dark sheet. */
 .glass { background: linear-gradient(#ffffff1f, #ffffff0a 45%, #ffffff14), radial-gradient(120% 90% at 20% -40%, #ffffff30, transparent 60%), color-mix(in oklab, var(--song) 26%, #0b0a0e99); backdrop-filter: blur(16px) saturate(1.7); box-shadow: 0 24px 60px #000a, inset 0 1px 1px #ffffff66, inset 0 -1px 1px #ffffff2e, inset 0 0 0 1px #ffffff1a, inset 0 -14px 24px #0000002e; }
-.noglass .glass { background: color-mix(in oklab, var(--song) 16%, #0b0a0ef5); backdrop-filter: none; }
+.noglass .glass { background: color-mix(in oklab, var(--song) 16%, #121017); backdrop-filter: none; }
 
 /* the whole window */
 .full { position: fixed; inset: 0; z-index: 12; display: flex; flex-direction: column; background: color-mix(in oklab, var(--song) 42%, #0a090d); overflow: hidden; animation: full 0.42s cubic-bezier(0.2, 0.9, 0.3, 1); } @keyframes full { from { transform: translateY(60px) scale(0.98); opacity: 0; } }

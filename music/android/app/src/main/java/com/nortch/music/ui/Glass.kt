@@ -145,7 +145,7 @@ fun Modifier.glassPlain(radius: Dp) = rim(radius, Color.Transparent, true)
 private fun Modifier.rim(radius: Dp, tint: Color, plain: Boolean) = drawWithCache {
     val r = radius.toPx().coerceAtMost(size.minDimension / 2)
     val shape = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r))) }
-    val dim = if (plain) Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x17FFFFFF))) else Brush.verticalGradient(listOf(Color(0x52141118), Color(0x7A0E0C12)))
+    val dim = if (plain) Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x17FFFFFF))) else Brush.verticalGradient(listOf(Color(0x80141118), Color(0xA60E0C12)))
     val sheen = Brush.radialGradient(listOf(Color(0x30FFFFFF), Color(0x0AFFFFFF), Color.Transparent), Offset(size.width * 0.22f, -size.height * 0.35f), max(size.width, size.height) * 0.95f)
     val w = 1.1.dp.toPx()
     val edge = Brush.linearGradient(0f to Color(0xA6FFFFFF), 0.28f to Color(0x2BFFFFFF), 0.62f to Color(0x14FFFFFF), 1f to Color(0x66FFFFFF), start = Offset.Zero, end = Offset(size.width, size.height))
