@@ -142,7 +142,7 @@ fun today(): String = Calendar.getInstance().run { "%02d-%02d".format(java.util.
         m.clearAndSetSemantics { contentDescription = "${g.text} ${g.name}".trim(); heading(); onClick("Say hi back") { taps++; true } },
         horizontalArrangement = Arrangement.spacedBy(9.dp), verticalArrangement = Arrangement.Center,
     ) {
-        val size = (g.text.length + g.name.length).let { if (it > 21) 22 else if (it > 13) 24 else 29 }.sp
+        val size = (g.text.length + g.name.length).let { if (it > 21) 20 else if (it > 13) 22 else 29 }.sp
         // (The letters to come already have their place, so nothing moves.)
         Text(buildAnnotatedString { append(g.text.take(seen)); pushStyle(SpanStyle(Color.Transparent)); append(g.text.drop(seen)); pop() }, color = Paper, fontSize = size, fontFamily = Head, fontWeight = FontWeight.Bold, lineHeight = size * 1.2)
         if (g.name.isNotEmpty()) Text(g.name, Modifier.graphicsLayer { scaleX = 0.4f + 0.6f * pop.value; scaleY = scaleX; alpha = pop.value.coerceIn(0f, 1f); translationY = (1 - pop.value) * 24 }, Hot, size, fontFamily = Head, fontWeight = FontWeight.Bold, lineHeight = size * 1.2, maxLines = 1)

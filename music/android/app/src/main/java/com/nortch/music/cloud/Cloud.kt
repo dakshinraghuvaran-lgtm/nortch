@@ -98,6 +98,8 @@ object Cloud {
     val state: StateFlow<CloudState> = _state
     val now get() = _state.value
     val online = MutableStateFlow(true)
+    /** On Wi-Fi (or another network that isn't paid by the MB). */
+    val free = MutableStateFlow(false)
     val files = BuildConfig.FILES.trimEnd('/')
 
     private lateinit var auth: FirebaseAuth
@@ -111,10 +113,13 @@ object Cloud {
         val net = c.getSystemService(ConnectivityManager::class.java)
         val has = HashSet<Network>()
         online.value = net.activeNetwork != null
+        fun paid() { free.value = runCatching { !net.isActiveNetworkMetered }.getOrDefault(false) && net.activeNetwork != null }
+        paid()
         runCatching {
             net.registerNetworkCallback(android.net.NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(n: Network) { has += n; online.value = true }
-                override fun onLost(n: Network) { has -= n; online.value = has.isNotEmpty() }
+                override fun onAvailable(n: Network) { has += n; online.value = true; paid() }
+                override fun onLost(n: Network) { has -= n; online.value = has.isNotEmpty(); paid() }
+                override fun onCapabilitiesChanged(n: Network, c: NetworkCapabilities) = paid()
             })
         }
         if (!ready) return

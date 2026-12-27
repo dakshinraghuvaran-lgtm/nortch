@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
         i?.data?.takeIf { it.scheme == "nortchmusic" }?.getQueryParameter("t")?.let { t -> work.launch { Cloud.googleBack(t) } }
         if (i?.getBooleanExtra("now", false) == true) Nav.now = true
     }
-    override fun onStart() { super.onStart(); Deck.connect(this) }
+    override fun onStart() { super.onStart(); Deck.connect(this); Files.goOn() }
     override fun onStop() { super.onStop(); Deck.disconnect(); Seen.left(); Widget.update() }
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_UI_HIDDEN) Files.trim() }
 }

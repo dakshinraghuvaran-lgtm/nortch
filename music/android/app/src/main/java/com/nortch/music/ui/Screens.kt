@@ -188,7 +188,8 @@ private fun LazyListScope.songs(all: List<Song>, from: String, d: com.nortch.mus
     val repeat = remember(c.plays, c.song) { often(c) }
     val now = remember(c) { System.currentTimeMillis() }
     val other = c.left?.takeIf { it.device != Prefs.device.value && now - it.at < 12 * 3_600_000 && it.song in c.song && d.song != it.song }
-    val friends = c.members.filter { it.id != c.me?.id && it.now?.on == true && now - it.now.at < 100_000 && it.now.song in c.song }
+    val online by Cloud.online.collectAsStateWithLifecycle()
+    val friends = c.members.filter { online && it.id != c.me?.id && it.now?.on == true && now - it.now.at < 100_000 && it.now.song in c.song }
     val made = made(c)
     val sent = c.notes.filter { it.to == c.me?.id && !it.seen && it.song in c.song }.take(3)
     val others = c.members.filter { it.id != c.me?.id }

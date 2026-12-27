@@ -31,6 +31,9 @@ import androidx.media3.exoplayer.scheduler.Requirements
 import com.nortch.music.Prefs
 import com.nortch.music.R
 import com.nortch.music.app
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import com.nortch.music.main
 import com.nortch.music.say
 import com.nortch.music.work
@@ -70,13 +73,16 @@ object Files {
         lately = SimpleCache(File(c.cacheDir, "lately"), LeastRecentlyUsedCacheEvictor(700L * 1024 * 1024), db)
         downloads = DownloadManager(c, db, kept, web(), Executors.newFixedThreadPool(3)).apply {
             maxParallelDownloads = 3
-            requirements = Requirements(if (Prefs.wifi.value) Requirements.NETWORK_UNMETERED else Requirements.NETWORK)
+            // (Not Media3's own network check: it waits for Android to call the internet "tested", which some networks never get.)
+            requirements = Requirements(0)
             addListener(object : DownloadManager.Listener {
                 override fun onDownloadChanged(m: DownloadManager, d: Download, e: Exception?) { list(); watch() }
                 override fun onDownloadRemoved(m: DownloadManager, d: Download) = list()
                 override fun onInitialized(m: DownloadManager) = list()
             })
         }
+        // Downloads stop without internet (or Wi-Fi, if asked) and go on by themselves after.
+        work.launch(Dispatchers.Main) { combine(Cloud.online, Cloud.free, Prefs.wifi) { _, _, _ -> may() }.distinctUntilChanged().collect { if (it) goOn() else downloads.pauseDownloads() } }
         NotificationManagerCompat.from(c).createNotificationChannel(NotificationChannelCompat.Builder("files", NotificationManagerCompat.IMPORTANCE_LOW).setName("Uploads and downloads").build())
     }
 
@@ -113,20 +119,32 @@ object Files {
     }
 
     fun download(songs: List<Song>) {
-        val new = songs.filter { it.id !in saved.value }
+        val new = songs.filter { (saved.value[it.id] ?: 0f) < 1f }
         if (new.isEmpty()) return say("Already on this phone.")
         // Added straight to the list; the service keeps it going with the app closed.
         new.forEach { downloads.addDownload(DownloadRequest.Builder(it.id, songUri(it.id)).setCustomCacheKey(it.id).build()) }
-        downloads.resumeDownloads()
-        runCatching { DownloadService.startForeground(app, SaveService::class.java) }
-        say(if (!Cloud.online.value) "They download when there's internet." else if (downloads.isWaitingForRequirements && Prefs.wifi.value) "They download once you're on Wi-Fi. (Settings: mobile data too.)" else if (new.size == 1) "Downloading ${new[0].title}." else "Downloading ${new.size} songs.")
+        if (may()) { downloads.resumeDownloads(); runCatching { DownloadService.startForeground(app, SaveService::class.java) } }
+        say(if (!Cloud.online.value) "They download when there's internet." else if (!may()) "They download once you're on Wi-Fi. (Settings: mobile data too.)" else if (new.size == 1) "Downloading ${new[0].title}." else "Downloading ${new.size} songs.")
         work.launch { new.forEach { s -> s.cover?.let { runCatching { coverFile(it) } } } }
     }
-    fun forget(ids: List<String>) = ids.forEach { downloads.removeDownload(it) }
-    fun onlyWifi(on: Boolean) {
-        Prefs.wifi(on)
-        downloads.requirements = Requirements(if (on) Requirements.NETWORK_UNMETERED else Requirements.NETWORK)
+    private fun may() = Cloud.online.value && (Cloud.free.value || !Prefs.wifi.value)
+    private var going: kotlinx.coroutines.Job? = null
+    /** Called when the app opens: what wasn't finished goes on (Media3 waits for this after a restart), and what failed gets another try. */
+    fun goOn() {
+        if (going?.isActive == true) return
+        going = work.launch(Dispatchers.Main) {
+            // (A download needs its song's address, so the list has to be here first.)
+            Cloud.state.first { it.songs.isNotEmpty() }
+            val left = withContext(Dispatchers.IO) { runCatching { downloads.downloadIndex.getDownloads().use { c -> buildList { while (c.moveToNext()) c.download.let { if (it.state != Download.STATE_COMPLETED && it.state != Download.STATE_REMOVING && it.request.id in Cloud.now.song) add(it) } } } }.getOrDefault(emptyList()) }
+            if (left.isEmpty() || !may()) return@launch
+            left.filter { it.state == Download.STATE_FAILED }.forEach { downloads.addDownload(it.request) }
+            downloads.resumeDownloads()
+            runCatching { DownloadService.startForeground(app, SaveService::class.java) }
+            watch()
+        }
     }
+    fun forget(ids: List<String>) = ids.forEach { downloads.removeDownload(it) }
+    fun onlyWifi(on: Boolean) = Prefs.wifi(on)
     fun keptBytes() = kept.cacheSpace
     fun latelyBytes() = lately.cacheSpace
     fun clearLately() = lately.keys.toList().forEach { runCatching { lately.removeResource(it) } }
