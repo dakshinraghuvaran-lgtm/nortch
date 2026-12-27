@@ -44,3 +44,20 @@ fun cleanTag(s: String?) = (s ?: "").replace(ADDRESS, "").replace(Regex("\\s+"),
 /** Pasted lyrics: timed ones (LRC) give lines, plain words give none. */
 fun openLyrics(text: String): List<com.nortch.app.lyrics.LLine> =
     com.nortch.app.lyrics.Lrc.parse(text).takeIf { l -> l.count { it.text.isNotEmpty() } > 1 }.orEmpty()
+
+/**
+ * Pasted words without times, spread over the song: longer lines last longer, empty ones are a
+ * breath. A guess (nobody timed them), until someone taps along. (Windows: lrc.js.)
+ */
+fun spread(text: String, length: Long): List<com.nortch.app.lyrics.LLine> {
+    val rows = text.replace("\r", "").split("\n").map { it.trim() }.dropWhile { it.isEmpty() }.dropLastWhile { it.isEmpty() }
+    if (rows.size < 2 || length <= 20000) return emptyList()
+    val from = minOf(18000.0, length * 0.07)
+    val to = length * 0.95
+    val weight = rows.map { l -> if (l.isEmpty()) 7 else 8 + l.codePoints().filter { Character.isLetterOrDigit(it) || Character.getType(it) in NUMBERS }.count().toInt() }
+    val all = weight.sum()
+    var sum = 0
+    val lines = rows.mapIndexed { i, l -> com.nortch.app.lyrics.LLine(Math.round(from + (to - from) * sum / all), l).also { sum += weight[i] } }
+    return lines.filterIndexed { i, l -> l.text.isNotEmpty() || lines.getOrNull(i - 1)?.text?.isNotEmpty() == true }
+}
+private val NUMBERS = setOf(Character.LETTER_NUMBER.toInt(), Character.OTHER_NUMBER.toInt())

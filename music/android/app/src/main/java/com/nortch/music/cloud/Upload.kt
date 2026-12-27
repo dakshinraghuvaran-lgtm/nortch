@@ -51,8 +51,8 @@ enum class Step { Wait, Read, Shrink, Send, Done, Have, Bad }
 @Immutable data class Up(val id: String, val uri: Uri, val name: String, val by: String = "", val step: Step = Step.Wait, val part: Float = 0f, val why: String = "")
 
 /**
- * Songs from this phone into the cloud: reads their name, singer and cover, makes big files
- * smaller (AAC), and sends them. The same rules as the Windows app (upload.js).
+ * Songs from this phone into the cloud: reads their name, singer and cover, and sends them as they
+ * are (or smaller, as AAC, when that's chosen). The same rules as the Windows app (upload.js).
  */
 object Upload {
     val items = MutableStateFlow<List<Up>>(emptyList())
@@ -116,6 +116,7 @@ object Upload {
                 }
             }
         }.joinAll()
+        Cloud.putAway()
         busy.value = false
         val n = items.value.count { it.step == Step.Done }
         if (n > 0) say(if (n == 1) "The song is in your cloud." else "$n songs are in your cloud.")
@@ -134,6 +135,8 @@ object Upload {
             val sha = MessageDigest.getInstance("SHA-256")
             DigestInputStream(app.contentResolver.openInputStream(x.uri) ?: throw FileNotFoundException(), sha).use { i -> copy.outputStream().use { i.copyTo(it, 128 * 1024) } }
             val hash = hex(sha.digest())
+            // (What's already there isn't known in the first second after signing in.)
+            while (!Cloud.now.loaded && Cloud.online.value) delay(200)
             if (!got.add(hash) || Cloud.now.songs.any { it.hash == hash }) return set(x.id) { it.copy(step = Step.Have) }
             try {
                 send(x, copy, small, hash)
@@ -167,6 +170,7 @@ object Upload {
         val ms = tag(MediaMetadataRetriever.METADATA_KEY_DURATION).toLongOrNull() ?: 0
         set(x.id) { it.copy(name = title, by = artist) }
 
+        val loud = runCatching { loudness(copy) }.getOrDefault(0f)
         var mime = KINDS[x.name.substringAfterLast('.').lowercase()] ?: tag(MediaMetadataRetriever.METADATA_KEY_MIMETYPE).ifEmpty { app.contentResolver.getType(x.uri) ?: "audio/mpeg" }
         var file = copy
         val rate = if (ms > 0) copy.length() * 8000 / ms else 0
@@ -182,13 +186,18 @@ object Upload {
         var told = 0L
         file.inputStream().use { Files.ask("PUT", path, it, file.length(), mime) { p -> val t = System.nanoTime(); if (t - told > 200_000_000) { told = t; set(x.id) { u -> u.copy(part = p) } } } }
         Cloud.addSong(x.id, mapOf(
-            "title" to title, "artist" to artist, "album" to cleanTag(tag(MediaMetadataRetriever.METADATA_KEY_ALBUM)).take(300),
-            "track" to tag(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER).substringBefore('/').trim().toLongOrNull(),
-            "year" to Regex("\\d{4}").find(tag(MediaMetadataRetriever.METADATA_KEY_YEAR).ifEmpty { tag(MediaMetadataRetriever.METADATA_KEY_DATE) })?.value?.toLong(),
-            "genre" to tag(MediaMetadataRetriever.METADATA_KEY_GENRE).take(60), "ms" to ms, "file" to path, "mime" to mime, "bytes" to file.length(),
-            "cover" to art?.first, "color" to art?.second, "hash" to hash,
+            "t" to title, "a" to artist, "l" to cleanTag(tag(MediaMetadataRetriever.METADATA_KEY_ALBUM)).take(300),
+            "k" to tag(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER).substringBefore('/').trim().toLongOrNull(),
+            "y" to Regex("\\d{4}").find(tag(MediaMetadataRetriever.METADATA_KEY_YEAR).ifEmpty { tag(MediaMetadataRetriever.METADATA_KEY_DATE) })?.value?.toLong(),
+            "g" to tag(MediaMetadataRetriever.METADATA_KEY_GENRE).take(60), "m" to ms, "f" to "${x.id}.$ext", "u" to mime, "b" to file.length(),
+            "c" to art?.first, "o" to art?.second, "h" to hash, "v" to loud.takeIf { it < 0 }?.toDouble(),
         ))
         set(x.id) { it.copy(step = Step.Done, part = 1f) }
+    }
+
+    /** Another picture for a song that's already there. */
+    suspend fun newCover(s: com.nortch.music.cloud.Song, pic: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching { val (path, color) = cover(app.contentResolver.openInputStream(pic)!!.use { it.readBytes() }); Cloud.editCover(s, path, color) }.onFailure { android.util.Log.w("NortchMusic", it) }.isSuccess
     }
 
     /** To AAC in an m4a. False when this phone can't. */

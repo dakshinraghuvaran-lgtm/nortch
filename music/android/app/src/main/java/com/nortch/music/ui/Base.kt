@@ -70,12 +70,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nortch.music.R
 import com.nortch.music.cloud.Files
+import com.nortch.music.cloud.Member
 import com.nortch.music.cloud.Song
 
 val Ink = Color(0xFF0E0D12)
 val Paper = Color(0xFFF3F0EA)
 val Soft = Color(0xFFA7A1AF)
-val Hot = Color(0xFFFF7A59)
+/** The app's color, or the one somebody chose for you. */
+var Hot by mutableStateOf(Color(0xFFFF7A59))
+val OWN = Color(0xFFFF7A59)
 val OnHot = Color(0xFF21100A)
 val Mint = Color(0xFF7FD6A4)
 val Bad = Color(0xFFFF9B9D)
@@ -184,6 +187,12 @@ private val blank = Brush.linearGradient(listOf(Color(0xFF2B2833), Color(0xFF1A1
     listOf(Triple(15f, 8f, Hot), Triple(21f, 15f, Color(0xFFFFC15E)), Triple(27f, 11f, Mint), Triple(33f, 6f, Color(0xFF7DB4FF))).forEach { (x, h, c) -> drawRoundRect(c, Offset((x - 1.6f) * u, (14 - h / 2) * u), Size(3.2f * u, h * u), CornerRadius(1.6f * u)) }
 }
 
+/** A person: their first letter in their color. */
+@Composable fun Person(m: Member?, size: Dp = 44.dp) = Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(listOf(Color.hsl((m?.hue ?: 0).toFloat(), 0.62f, 0.66f), Color.hsl(((m?.hue ?: 0) + 40f) % 360, 0.55f, 0.44f)))), Alignment.Center) {
+    val n = m?.name.orEmpty().ifEmpty { "?" }
+    Text(n.substring(0, n.offsetByCodePoints(0, 1)).uppercase(), color = Color.White, fontSize = (size.value * 0.44f).sp, fontFamily = Head, fontWeight = FontWeight.Bold, lineHeight = (size.value * 0.5f).sp)
+}
+
 /* ---------------- where you are ---------------- */
 
 sealed interface View {
@@ -195,6 +204,12 @@ sealed interface View {
     data object Liked : View
     data object Often : View
     data object Downloaded : View
+    data object Friends : View
+    data class Blend(val id: String) : View
+    data object Bring : View
+    data class Special(val id: String?) : View
+    data object Ours : View
+    data class Made(val id: String) : View
     data class Wrapped(val year: Int) : View
     data class Artist(val name: String) : View
     data class Album(val name: String) : View
@@ -205,14 +220,16 @@ object Nav {
     val stack = mutableStateListOf<View>(View.Home)
     /** The full player. */
     var now by mutableStateOf(false)
-    var side by mutableStateOf("lyrics")
+    var side by mutableStateOf("song")
+    /** Tapping along with a song, to time its lyrics. */
+    var timing by mutableStateOf<Pair<Song, String>?>(null)
     var libraryTab by mutableStateOf("songs")
     var sheet by mutableStateOf<(@Composable () -> Unit)?>(null)
     fun go(v: View) {
         now = false
         if (stack.last() == v) return
         // The bottom bar starts over.
-        if (v is View.Home || v is View.Search || v is View.Library || v is View.Wrapped) { stack.clear(); if (v != View.Home) stack += View.Home }
+        if (v is View.Home || v is View.Search || v is View.Library || v is View.Friends) { stack.clear(); if (v != View.Home) stack += View.Home }
         if (stack.lastOrNull() != v) stack += v
     }
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }

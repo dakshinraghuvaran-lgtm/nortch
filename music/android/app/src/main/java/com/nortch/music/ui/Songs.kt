@@ -1,5 +1,11 @@
 package com.nortch.music.ui
 
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -68,7 +74,7 @@ import com.nortch.music.words.singers
 
 /** [playing]: it's the song that's on. [part]: downloaded (1) or on its way. */
 @OptIn(ExperimentalFoundationApi::class)
-@Composable fun SongRow(s: Song, playing: Boolean, on: Boolean, part: Float?, list: Playlist? = null, number: Int = 0, onClick: () -> Unit) {
+@Composable fun SongRow(s: Song, playing: Boolean, on: Boolean, part: Float?, list: Playlist? = null, number: Int = 0, tag: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val buzz = LocalHapticFeedback.current
     val menu = { Nav.open { SongMenu(s, list) } }
     Row(
@@ -84,6 +90,7 @@ import com.nortch.music.words.singers
                 Small(s.artist.ifEmpty { "Unknown" })
             }
         }
+        tag?.invoke()
         if (playing && number == 0) Bars(on)
         Tap(Icons.Rounded.MoreVert, "More", onClick = menu, size = 21.dp)
     }
@@ -109,7 +116,8 @@ import com.nortch.music.words.singers
     val c by Cloud.state.collectAsStateWithLifecycle()
     val on = id in c.liked
     val buzz = LocalHapticFeedback.current
-    Tap(if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (on) "Unlike" else "Like", tint = if (on) Hot else Soft, size = size) { buzz.performHapticFeedback(HapticFeedbackType.TextHandleMove); Cloud.like(id, !on) }
+    var spot by remember { mutableStateOf(Offset.Zero) }
+    Tap(if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (on) "Unlike" else "Like", m = Modifier.onGloballyPositioned { spot = it.boundsInRoot().center }, tint = if (on) Hot else Soft, size = size) { buzz.performHapticFeedback(HapticFeedbackType.TextHandleMove); Cloud.like(id, !on); if (!on) { Mood.feel("liked"); hearts(spot, 6) } }
 }
 
 /* ---------------- sheets ---------------- */
@@ -124,6 +132,8 @@ import com.nortch.music.words.singers
     Choice(Icons.AutoMirrored.Rounded.QueueMusic, "Add to queue") { Deck.playLast(listOf(s)) }
     Line(onClick = { Nav.open { PickList(listOf(s)) } }) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, Modifier.size(23.dp), Soft); Name("Add to playlist") }
     if (list != null) Choice(Icons.Rounded.RemoveCircleOutline, "Remove from this playlist") { Cloud.takeFromList(list.id, s.id) }
+    if (c.members.size > 1) Line(onClick = { Nav.open { SendSong(s) } }) { Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(23.dp), Soft); Name("Send to a friend") }
+    c.gifts.forEach { (to, g) -> Choice(Icons.Rounded.Favorite, "Hide for ${g.nick.ifEmpty { c.members.firstOrNull { it.id == to }?.name.orEmpty() }}") { addOurs(to, s.id) } }
     if (s.id in saved) Choice(Icons.Rounded.CheckCircle, "Remove the download") { Files.forget(listOf(s.id)) } else Choice(Icons.Rounded.Download, "Download") { Files.download(listOf(s)) }
     singers(s.artist).take(4).forEach { a -> Choice(Icons.Rounded.Person, "Go to $a") { Nav.go(View.Artist(a)) } }
     if (s.album.isNotEmpty()) Choice(Icons.Rounded.Album, "Go to album") { Nav.go(View.Album(s.album)) }
@@ -165,14 +175,21 @@ import com.nortch.music.words.singers
     }
 }
 
-@Composable fun EditSong(s: Song) = Column(Modifier.padding(horizontal = 22.dp)) {
+@Composable fun EditSong(s: Song) = Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
     var title by remember { mutableStateOf(s.title) }
     var artist by remember { mutableStateOf(s.artist) }
     var album by remember { mutableStateOf(s.album) }
+    var busy by remember { mutableStateOf(false) }
+    val c by Cloud.state.collectAsStateWithLifecycle()
+    val shown = c.song[s.id] ?: s
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u ->
+        if (u != null) { busy = true; com.nortch.music.work.launch { val ok = com.nortch.music.cloud.Upload.newCover(shown, u); busy = false; say(if (ok) "New cover saved for everyone." else "That picture couldn't be saved. Try again.") } }
+    }
     Title("Edit details", size = 23.sp)
+    Row(Modifier.padding(vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Cover(shown.cover, Modifier.size(84.dp), shape = RoundedCornerShape(16.dp)); Pill(if (busy) "Saving…" else "Change the cover", icon = Icons.Rounded.Image, on = !busy) { runCatching { pick.launch("image/*") }.onFailure { say("This phone has no picture picker.") } } }
     Labeled("Name") { Field(title, { title = it }) }
     Labeled("Singers") { Field(artist, { artist = it }, hint = "With commas between them") }
     Labeled("Album or film") { Field(album, { album = it }) }
     Spacer(Modifier.height(8.dp))
-    Pill("Save", Modifier.fillMaxWidth(), true, on = title.isNotBlank()) { Nav.shut(); Cloud.editSong(s.id, title.trim(), artist.trim(), album.trim()) }
+    Pill("Save", Modifier.fillMaxWidth(), true, on = title.isNotBlank()) { Nav.shut(); Cloud.editSong(Cloud.now.song[s.id] ?: s, title.trim(), artist.trim(), album.trim()) }
 }

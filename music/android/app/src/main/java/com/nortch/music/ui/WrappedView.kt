@@ -1,5 +1,7 @@
 package com.nortch.music.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import com.nortch.music.cloud.Gift
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.LinearGradient
@@ -97,17 +99,17 @@ private class PageOf(val color: Color, val body: @Composable () -> Unit)
     val c by Cloud.state.collectAsStateWithLifecycle()
     val plays by produceState<List<Play>?>(null, year) { value = runCatching { Cloud.playsOf(year) }.getOrDefault(emptyList()) }
     val friends by produceState<List<Pair<Member, Share>>>(emptyList(), year) { value = runCatching { Cloud.friendYears(year) }.getOrDefault(emptyList()) }
-    val y by produceState<Year?>(null, plays, c.song) { val p = plays; if (p != null) value = withContext(Dispatchers.Default) { yearOf(p, year) { id -> c.song[id]?.let { About(it.artist, it.album, it.ms) } } } }
+    val y by produceState<Year?>(null, plays, c.song) { val p = plays; if (p != null) value = withContext(Dispatchers.Default) { yearOf(p, year) { id -> c.song[id]?.let { About(it.artist, it.album, it.ms, it.genre, it.year) } } } }
     LaunchedEffect(y?.ms) { y?.let { if (it.ms > 0) Cloud.shareYear(year, it.share) } }
     val now = y
     if (now == null) return Box(Modifier.fillMaxSize(), Alignment.Center) { Title("Adding up your year…", size = 21.sp) }
     if (now.plays == 0) return Box(Modifier.fillMaxSize(), Alignment.Center) { Empty("Your $year starts now", "Play some music and this fills up: your top songs, your singers, the hours you listen.") { Pill("Open the library") { Nav.go(View.Library) } } }
     val name = c.me?.name.orEmpty()
-    val pages = remember(now, friends, c.song) { pages(now, c.song, name, friends, year) }
+    val pages = remember(now, friends, c.song, c.gift, c.gifts) { pages(now, c.song, name, friends, year, c.gift, c.gifts) }
     val at = rememberPagerState { pages.size }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(bottom = 142.dp)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(bottom = 146.dp)) {
         Row(Modifier.fillMaxWidth().padding(24.dp, 14.dp, 24.dp, 10.dp), Arrangement.spacedBy(4.dp)) { repeat(pages.size) { i -> Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(if (i <= at.currentPage) Paper else Color(0x26FFFFFF))) } }
         HorizontalPager(at, Modifier.weight(1f), PaddingValues(horizontal = 16.dp), pageSpacing = 10.dp) { i ->
             val p = pages[i]
@@ -129,11 +131,12 @@ private class PageOf(val color: Color, val body: @Composable () -> Unit)
 @Composable private fun Say(text: String, size: Int = 18) = Text(text, color = Paper, fontFamily = Body, fontSize = size.sp, lineHeight = (size * 1.35).sp, textAlign = TextAlign.Center)
 @Composable private fun Huge(text: String) = Text(text, color = Paper, fontFamily = Head, fontWeight = FontWeight.Bold, fontSize = (if (text.length > 6) 66 else 88).sp, letterSpacing = (-3).sp, maxLines = 1)
 @Composable private fun Big(text: String) = Text(text, color = Paper, fontFamily = Head, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 38.sp, textAlign = TextAlign.Center, maxLines = 3)
+private val MONTHS = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 private val Pale = Color(0xBFFFFFFF)
 
-private fun pages(y: Year, song: Map<String, Song>, name: String, friends: List<Pair<Member, Share>>, year: Int): List<PageOf> = buildList {
+private fun pages(y: Year, song: Map<String, Song>, name: String, friends: List<Pair<Member, Share>>, year: Int, gift: Gift?, gifts: Map<String, Gift>): List<PageOf> = buildList {
     val best = y.topSongs.firstOrNull()?.let { t -> song[t.key]?.let { it to t } }
-    add(PageOf(Hot) { Say("$name, in $year you listened for"); Huge(minutes(y.ms)); Say("minutes. " + if (y.ms > 86_400_000) "That's ${"%.1f".format(Locale.US, y.ms / 86_400_000.0)} whole days of music." else "On ${many(y.days, "day")}, to ${many(y.songs, "different song")}.") })
+    add(PageOf(OWN) { Face("cool", size = 38.sp, color = Color.White); Say("$name, in $year you listened for"); Huge(minutes(y.ms)); Say("minutes. " + if (y.ms > 86_400_000) "That's ${"%.1f".format(Locale.US, y.ms / 86_400_000.0)} whole days of music." else "On ${many(y.days, "day")}, to ${many(y.songs, "different song")}.") })
     y.first?.let { f -> song[f.song]?.let { s -> add(PageOf(Color(0xFF7DB4FF)) { Say("It started on ${day(f.at, false)} with"); Cover(s.cover, Modifier.size(190.dp), true, RoundedCornerShape(24.dp)); Big(s.title); Say(s.artist) }) } }
     y.topArtists.firstOrNull()?.let { a ->
         add(PageOf(Color(0xFFFFC15E)) {
@@ -147,6 +150,15 @@ private fun pages(y: Year, song: Map<String, Song>, name: String, friends: List<
         Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { y.topSongs.take(5).forEachIndexed { i, x -> val s = song[x.key]; Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { Title("${i + 1}", Modifier.width(22.dp), 20.sp); Cover(s?.cover, Modifier.size(48.dp)); Column(Modifier.weight(1f)) { Name(s?.title.orEmpty()); Small(s?.artist.orEmpty(), color = Pale) }; Small("${x.plays}×", color = Pale) } } }
         Pill("Play them") { Deck.play(y.topSongs.mapNotNull { song[it.key] }, null, "Top songs of $year") }
     })
+    if (y.genres.size > 1) add(PageOf(Color(0xFF4FB3D9)) {
+        Say("You went everywhere"); Big("Your top " + (if (y.genres.size == 5) "five " else "") + "genres")
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(10.dp)) { y.genres.forEach { (g, ms) -> Box(Modifier.fillMaxWidth().height(46.dp)) { Box(Modifier.fillMaxWidth((ms / y.genres[0].second.toFloat()).coerceIn(0.12f, 1f)).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(Color(0x40FFFFFF))); Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) { Name(g, Modifier.weight(1f), size = 17.sp); Small("${minutes(ms)} min", color = Pale) } } } }
+    })
+    if (y.age > 0) add(PageOf(Color(0xFFE8B04A)) { Say("Your listening age is"); Huge("${y.age}"); Say((if (y.age < 25) "You live in the newest songs." else if (y.age < 40) "Your songs are from when people your listening age were 20." else "An old soul with good taste.") + " Half of what you played is from ${year - y.age + 20} or before.") })
+    if (y.chapters.count { it != null } > 1) add(PageOf(Color(0xFFC98B6B)) {
+        Say("Your year, as a book"); Big("The chapters")
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { y.chapters.forEachIndexed { m, id -> if (id != null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { Small(MONTHS[m], Modifier.width(78.dp), Pale, 13.sp); Cover(song[id]?.cover, Modifier.size(34.dp), shape = RoundedCornerShape(8.dp)); Name(song[id]?.title.orEmpty(), Modifier.weight(1f)) } } }
+    })
     add(PageOf(Color(0xFFA78BFA)) {
         val peak = y.hours.indices.maxByOrNull { y.hours[it] } ?: 0
         Say("You're a"); Big(mood(y.hours))
@@ -157,9 +169,13 @@ private fun pages(y: Year, song: Map<String, Song>, name: String, friends: List<
     if (y.bigDay != null && y.days > 2) add(PageOf(Color(0xFFFF9D6C)) { Say("Your biggest day was"); Big(day(y.bigDay.first, true)); Say("${minutes(y.bigDay.second)} minutes of music" + (y.topAlbum?.let { ", and the album of your year is ${it.key}" } ?: "") + ".") })
     friends.forEach { (m, s) ->
         val (match, both) = compare(y.share, s)
+        if (gift?.from == m.id || m.id in gifts) {
+            add(PageOf(Color(0xFFFF7FA8)) { Face("love", size = 32.sp, color = Color.White); Say("Our $year"); Big("You and ${gifts[m.id]?.nick?.ifEmpty { null } ?: m.name}"); song[both]?.let { b -> Cover(b.cover, Modifier.size(180.dp), true, RoundedCornerShape(24.dp)); Say("The song you both kept playing: ${b.title}", 16) }; Say("${minutes(y.ms + s.ms)} minutes of music between the two of you, $match% the same taste.", 16) })
+            return@forEach
+        }
         add(PageOf(Color(0xFF5FD0D6)) { Say("You and ${m.name}"); Huge("$match%"); Say("the same taste."); song[both]?.let { b -> Cover(b.cover, Modifier.size(120.dp), true, RoundedCornerShape(20.dp)); Say("You both played ${b.title}.", 16) }; Small("${m.name}: ${minutes(s.ms)} minutes. You: ${minutes(y.ms)}.", color = Pale) })
     }
-    add(PageOf(Hot) {
+    add(PageOf(OWN) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Mark(46.dp); Title("$year", size = 26.sp) }
         best?.let { Cover(it.first.cover, Modifier.size(120.dp), true, RoundedCornerShape(20.dp)) }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) {

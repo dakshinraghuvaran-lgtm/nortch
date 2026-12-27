@@ -26,6 +26,7 @@ import org.json.JSONObject
 @Immutable data class Words(
     val song: String? = null, val state: String = "none", val lines: List<LLine> = emptyList(), val plain: String = "", val source: String = "",
     val mine: Boolean = false, val others: Int = 0, val modes: List<String> = emptyList(),
+    /** Timed by a guess: nobody tapped along yet. */ val guess: Boolean = false,
 ) { val synced get() = lines.isNotEmpty() }
 
 private const val DAY = 86_400_000L
@@ -117,7 +118,9 @@ object Lyrics {
         val s = song ?: return
         mine?.let { m ->
             val l = openLyrics(m)
-            state.value = Words(s.id, "found", l, if (l.isEmpty()) m.trim() else "", "you", mine = true)
+            // Only words: they move by a guess, until someone taps along.
+            val guess = if (l.isEmpty()) spread(m, s.ms) else emptyList()
+            state.value = Words(s.id, "found", l.ifEmpty { guess }, if (l.isEmpty()) m.trim() else "", "you", mine = true, guess = guess.isNotEmpty())
             return
         }
         val f = found ?: return

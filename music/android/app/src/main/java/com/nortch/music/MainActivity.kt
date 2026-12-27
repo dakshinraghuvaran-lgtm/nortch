@@ -1,5 +1,29 @@
 package com.nortch.music
 
+import kotlinx.coroutines.launch
+import com.nortch.music.ui.colorOf
+import com.nortch.music.ui.Hot
+import com.nortch.music.ui.Ours
+import com.nortch.music.ui.Special
+import com.nortch.music.ui.Bring
+import com.nortch.music.ui.Blend
+import com.nortch.music.ui.Friends
+import com.nortch.music.ui.TapAlong
+import com.nortch.music.ui.Letter
+import com.nortch.music.ui.Hearts
+import com.nortch.music.ui.LocalBehind
+import com.nortch.music.ui.glass
+import com.nortch.music.ui.behindGlass
+import com.nortch.music.ui.Behind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.spring
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -78,19 +102,24 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
-        if (b == null) opened(intent)
+        if (b == null) { Seen.open(); opened(intent) }
         setContent { Look { Root { if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) ask.launch(Manifest.permission.POST_NOTIFICATIONS) } } }
     }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); opened(i) }
-    private fun opened(i: Intent?) { if (i?.getBooleanExtra("now", false) == true) Nav.now = true }
+    private fun opened(i: Intent?) {
+        i?.data?.takeIf { it.scheme == "nortchmusic" }?.getQueryParameter("t")?.let { t -> work.launch { Cloud.googleBack(t) } }
+        if (i?.getBooleanExtra("now", false) == true) Nav.now = true
+    }
     override fun onStart() { super.onStart(); Deck.connect(this) }
-    override fun onStop() { super.onStop(); Deck.disconnect() }
+    override fun onStop() { super.onStop(); Deck.disconnect(); Seen.left(); Widget.update() }
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_UI_HIDDEN) Files.trim() }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun Root(signedIn: () -> Unit) {
     val c by Cloud.state.collectAsStateWithLifecycle()
+    // The color somebody chose for you.
+    LaunchedEffect(c.gift?.color) { Hot = colorOf(c.gift?.color) }
     Box(Modifier.fillMaxSize().background(Ink)) {
         when (c.phase) {
             Phase.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { Mark(76.dp) }
@@ -101,6 +130,9 @@ class MainActivity : ComponentActivity() {
             else -> Door(c.phase)
         }
         Nav.sheet?.let { s -> ModalBottomSheet({ Nav.shut() }, sheetState = rememberModalBottomSheetState(true), containerColor = Sheet, contentColor = Paper) { DarkBar(); Box(Modifier.navigationBarsPadding().imePadding().padding(bottom = 14.dp)) { s() } } }
+        if (c.phase == Phase.In && c.loaded) Letter()
+        Nav.timing?.let { (s, text) -> BackHandler { Nav.timing = null }; TapAlong(s, text) }
+        Hearts()
         val t by toasts.collectAsStateWithLifecycle()
         var shown by remember { mutableStateOf(false) }
         LaunchedEffect(t) { if (t != null) { shown = true; delay(2800); shown = false } }
@@ -128,7 +160,9 @@ class MainActivity : ComponentActivity() {
     // Under the full player nothing needs drawing.
     val full = remember { MutableTransitionState(false) }
     full.targetState = Nav.now && s != null
-    Glow(Color(s?.color ?: 0xFF5A4A78.toInt()), Modifier.drawWithContent { if (!(full.currentState && full.targetState)) drawContent() }) {
+    val behind = Behind(androidx.compose.ui.graphics.rememberGraphicsLayer())
+    Box(Modifier.fillMaxSize().drawWithContent { if (!(full.currentState && full.targetState)) drawContent() }) {
+    Glow(Color(s?.color ?: 0xFF5A4A78.toInt()), Modifier.behindGlass(behind)) {
         Crossfade(v, animationSpec = tween(180), label = "view") { x ->
             keep.SaveableStateProvider(x.toString()) {
                 when (x) {
@@ -138,21 +172,35 @@ class MainActivity : ComponentActivity() {
                     View.Add -> AddSongs()
                     View.Settings -> Settings()
                     is View.Wrapped -> Wrapped(x.year)
+                    View.Friends -> Friends()
+                    is View.Blend -> Blend(x.id)
+                    View.Bring -> Bring()
+                    is View.Special -> Special(x.id)
+                    View.Ours -> Ours()
                     else -> Collection(x)
                 }
             }
         }
-        Column(Modifier.align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.94f), Ink))).padding(top = 18.dp).navigationBarsPadding()) {
+        Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(150.dp)) { drawRect(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.75f)))) }
+    }
+    // Glass, over the page.
+    CompositionLocalProvider(LocalBehind provides behind) {
+        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp, 0.dp, 12.dp, 8.dp), Arrangement.spacedBy(8.dp)) {
             Island()
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.SpaceAround) {
-                val year = remember { Calendar.getInstance().run { get(Calendar.YEAR) - if (get(Calendar.MONTH) == 0) 1 else 0 } }
+            Row(Modifier.fillMaxWidth().glass(30.dp).padding(6.dp, 5.dp)) {
                 val root = Nav.stack.getOrNull(1) ?: View.Home
-                listOf(Triple(View.Home, Icons.Rounded.Home, "Home"), Triple(View.Search, Icons.Rounded.Search, "Search"), Triple(View.Library, Icons.Rounded.LibraryMusic, "Library"), Triple(View.Wrapped(year), Icons.Rounded.AutoAwesome, "Wrapped")).forEach { (to, icon, name) ->
-                    val on = if (to == View.Home) root != View.Search && root != View.Library && root !is View.Wrapped else root == to
-                    Column(Modifier.clip(CircleShape).clickable { Nav.go(to) }.padding(18.dp, 7.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) { Icon(icon, null, Modifier.size(25.dp), if (on) Hot else Soft); Small(name, color = if (on) Paper else Soft, size = 11.5.sp) }
+                val news = Cloud.state.collectAsStateWithLifecycle().value.let { c -> c.notes.any { it.to == c.me?.id && !it.seen } }
+                listOf(Triple(View.Home, Icons.Rounded.Home, "Home"), Triple(View.Search, Icons.Rounded.Search, "Search"), Triple(View.Library, Icons.Rounded.LibraryMusic, "Library"), Triple(View.Friends, Icons.Rounded.Group, "Friends")).forEach { (to, icon, name) ->
+                    val on = if (to == View.Home) root != View.Search && root != View.Library && root != View.Friends else root == to
+                    val lit by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, spring(0.6f, 500f), label = "tab")
+                    Column(Modifier.weight(1f).clip(CircleShape).drawBehind { drawRoundRect(Color.White.copy(alpha = 0.13f * lit.coerceIn(0f, 1f)), Offset(size.width * (1 - lit) / 2, 0f), size.copy(width = size.width * lit), CornerRadius(size.height / 2)) }.clickable { Nav.go(to) }.padding(vertical = 6.dp), Arrangement.spacedBy(1.dp), Alignment.CenterHorizontally) {
+                        Box { Icon(icon, null, Modifier.size(25.dp).graphicsLayer { scaleX = 1 + 0.1f * lit; scaleY = scaleX }, if (on) Hot else Color(0xCCFFFFFF)); if (name == "Friends" && news) Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(Hot)) }
+                        Small(name, color = if (on) Paper else Color(0xB3FFFFFF), size = 11.5.sp)
+                    }
                 }
             }
         }
+    }
     }
     AnimatedVisibility(full, enter = slideInVertically(tween(320)) { it }, exit = slideOutVertically(tween(260)) { it }) { BackHandler { Nav.now = false }; NowPlaying() }
 }

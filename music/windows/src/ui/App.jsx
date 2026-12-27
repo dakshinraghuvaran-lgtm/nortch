@@ -61,7 +61,7 @@ const Google = () => <svg viewBox="0 0 24 24" aria-hidden><path fill="#4285f4" d
 
 function Link({ to, icon, children, n }) {
   const on = nav.use((v) => { const x = v.stack[v.i]; return x.at === to.at && (!to.id || to.id === x.id); });
-  return <button className={on ? "on" : ""} onClick={() => go(to)}>{icon}<span>{children}</span>{n > 0 && <em>{n}</em>}</button>;
+  return <button aria-label={typeof children === "string" ? children : undefined} title={typeof children === "string" ? children : undefined} className={on ? "on" : ""} onClick={() => go(to)}>{icon}<span>{children}</span>{n > 0 && <em>{n}</em>}</button>;
 }
 
 const VIEWS = { home: Home, search: Search, library: Library, upload: Uploads, settings: Settings, wrapped: Wrapped, friends: Friends, blend: Blend, bring: Bring, gift: GiftMaker, ours: Ours };

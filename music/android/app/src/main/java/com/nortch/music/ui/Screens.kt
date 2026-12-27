@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudUpload
@@ -84,6 +85,10 @@ import com.nortch.music.cloud.Step
 import com.nortch.music.cloud.Upload
 import com.nortch.music.play.Deck
 import com.nortch.music.say
+import com.nortch.music.words.Mix
+import com.nortch.music.words.Want
+import com.nortch.music.words.dayName
+import com.nortch.music.words.mixes
 import com.nortch.music.words.clock
 import com.nortch.music.words.counts
 import com.nortch.music.words.long
@@ -99,7 +104,7 @@ import kotlinx.coroutines.withContext
 
 /** Room for the island and the bar at the bottom. */
 val Below = 176.dp
-private val Liked = Brush.linearGradient(listOf(Hot, Color(0xFFB5315F)))
+private val Liked get() = Brush.linearGradient(listOf(Hot, Color(0xFFB5315F)))
 
 class Group(val name: String, val songs: List<Song>)
 private fun group(songs: List<Song>, keys: (Song) -> List<String>): List<Group> {
@@ -109,6 +114,14 @@ private fun group(songs: List<Song>, keys: (Song) -> List<String>): List<Group> 
 }
 @Composable fun artists(c: CloudState) = remember(c.songs) { group(c.songs) { singers(it.artist).distinct() } }
 @Composable fun albums(c: CloudState) = remember(c.songs) { group(c.songs) { if (it.album.isEmpty()) emptyList() else listOf(it.album) } }
+private var madeFor: Triple<Any, Any, String>? = null
+private var madeNow = emptyList<Mix>()
+/** The day's mixes (added up again only when songs or likes change, or on another day). */
+@Composable fun made(c: CloudState): List<Mix> {
+    val key = Triple(c.songs, c.liked, dayName(System.currentTimeMillis()) + (c.plays.size / 5))
+    val m by produceState(madeNow, key) { if (madeFor != key) { madeNow = withContext(Dispatchers.Default) { mixes(c.songs, c.song, c.plays, c.liked) }; madeFor = key }; value = madeNow }
+    return m
+}
 fun often(c: CloudState): List<Song> {
     val since = System.currentTimeMillis() - 30L * 86_400_000
     return c.plays.filter { p -> p.at > since && c.song[p.song]?.let { counts(p.ms, it.ms) } == true }.groupingBy { it.song }.eachCount().filter { it.value > 1 }.entries.sortedByDescending { it.value }.take(30).mapNotNull { c.song[it.key] }
@@ -171,26 +184,29 @@ private fun LazyListScope.songs(all: List<Song>, from: String, d: com.nortch.mus
     val d by Deck.state.collectAsStateWithLifecycle()
     val artists = artists(c)
     val albums = albums(c)
-    val hello = remember { when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) { in 0..4 -> "Still up"; in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" } }
     val recent = remember(c.plays, c.song) { c.plays.asSequence().map { it.song }.distinct().mapNotNull { c.song[it] }.take(8).toList() }
     val repeat = remember(c.plays, c.song) { often(c) }
     val now = remember(c) { System.currentTimeMillis() }
-    val other = c.me?.now?.takeIf { it.device != Prefs.device.value && now - it.at < 12 * 3_600_000 && it.song in c.song && d.song != it.song }
+    val other = c.left?.takeIf { it.device != Prefs.device.value && now - it.at < 12 * 3_600_000 && it.song in c.song && d.song != it.song }
     val friends = c.members.filter { it.id != c.me?.id && it.now?.on == true && now - it.now.at < 100_000 && it.now.song in c.song }
+    val made = made(c)
+    val sent = c.notes.filter { it.to == c.me?.id && !it.seen && it.song in c.song }.take(3)
+    val others = c.members.filter { it.id != c.me?.id }
     val cal = remember { Calendar.getInstance() }
     val month = cal.get(Calendar.MONTH)
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = Below)) {
         item("top") {
-            Top("$hello, ${c.me?.name?.substringBefore(' ').orEmpty()}", 25) { Tap(Icons.Rounded.CloudUpload, "Add songs") { Nav.go(View.Add) }; Tap(Icons.Rounded.Settings, "Settings") { Nav.go(View.Settings) } }
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) { Hello(Modifier.weight(1f)); Tap(Icons.Rounded.CloudUpload, "Add songs") { Nav.go(View.Add) }; Tap(Icons.Rounded.Settings, "Settings") { Nav.go(View.Settings) } }
         }
         if (c.songs.isEmpty()) {
             item { if (c.loaded) Empty("Your cloud is empty", "Add songs from this phone. They're then on every device where you're signed in.") { Pill("Add songs", main = true) { Nav.go(View.Add) } } else Small("Getting your music…", Modifier.padding(20.dp)) }
             return@LazyColumn
         }
+        items(sent, { "n" + it.id }) { NoteCard(it, c, true) }
         if (other != null || friends.isNotEmpty()) item("live") {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(20.dp, 4.dp, 20.dp, 12.dp), Arrangement.spacedBy(10.dp)) {
                 if (other != null) Live({ Deck.takeOver(other) }, { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp), Hot) }, "Continue ${c.song[other.song]?.title}, from ${other.device}")
-                friends.forEach { f -> Live({ Deck.play(c.songs, f.now!!.song, "All songs") }, { Box(Modifier.size(10.dp).clip(CircleShape).background(Color.hsl(f.hue.toFloat(), 0.75f, 0.65f))) }, "${f.name} is listening to ${c.song[f.now!!.song]?.title}") }
+                friends.forEach { f -> Live({ together(f) }, { Person(f, 24.dp) }, "${f.name} is listening to ${c.song[f.now!!.song]?.title}") }
             }
         }
         item("quick") {
@@ -207,9 +223,13 @@ private fun LazyListScope.songs(all: List<Song>, from: String, d: com.nortch.mus
                 }
             }
         }
+        if (made.isNotEmpty() || others.isNotEmpty()) shelf("Made for you") {
+            items(made, { it.id }) { m -> Tile(m.name, m.sub, m.songs, Wide) { Nav.go(View.Made(m.id)) } }
+            items(others.take(4), { it.id }) { m -> Column(Wide.clip(RoundedCornerShape(14.dp)).clickable { Nav.go(View.Blend(m.id)) }, Arrangement.spacedBy(3.dp)) { Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Color.hsl((c.me?.hue ?: 0).toFloat(), 0.35f, 0.3f), Color.hsl(m.hue.toFloat(), 0.4f, 0.22f)))), Alignment.Center) { Faces2(listOfNotNull(c.me, m), 66) }; Name("You + ${m.name.substringBefore(' ')}", Modifier.padding(top = 6.dp, start = 2.dp), size = 14.5.sp); Small("Blend", Modifier.padding(start = 2.dp), size = 13.sp) } }
+        }
         if ((month == 11 || month == 0) && c.plays.isNotEmpty()) item("wrap") {
             val y = cal.get(Calendar.YEAR) - if (month == 0) 1 else 0
-            Column(Modifier.padding(20.dp, 20.dp, 20.dp, 0.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Hot, Color(0xFFFFC15E), Mint))).clickable { Nav.go(View.Wrapped(y)) }.padding(20.dp, 18.dp)) { Title("Your $y Wrapped", size = 24.sp, color = OnHot); Small("See what you played this year", color = OnHot) }
+            Column(Modifier.padding(20.dp, 24.dp, 20.dp, 0.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Hot, Color(0xFFFFC15E), Mint))).clickable { Nav.go(View.Wrapped(y)) }.padding(20.dp, 18.dp)) { Title("Your $y Wrapped", size = 24.sp, color = OnHot); Small("See what you played this year", color = OnHot) }
         }
         if (repeat.size > 3) shelf("On repeat", { Nav.go(View.Often) }) { items(repeat.take(12)) { s -> Tile(s.title, s.artist, listOf(s), Wide) { Deck.play(repeat, s.id, "On repeat") } } }
         shelf("New in your cloud", { Nav.libraryTab = "songs"; Nav.go(View.Library) }) { items(c.songs.take(14), { it.id }) { s -> Tile(s.title, s.artist, listOf(s), Wide) { Deck.play(c.songs, s.id, "All songs") } } }
@@ -221,7 +241,7 @@ private fun LazyListScope.songs(all: List<Song>, from: String, d: com.nortch.mus
         if (artists.size > 1) shelf("Artists", { Nav.libraryTab = "artists"; Nav.go(View.Library) }) { items(artists.sortedByDescending { it.songs.size }.take(12), { it.name }) { ArtistTile(it) } }
     }
 }
-@Composable private fun Live(onClick: () -> Unit, icon: @Composable () -> Unit, text: String) = Row(Modifier.clip(CircleShape).background(Color.Black).clickable(onClick = onClick).padding(16.dp, 11.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { icon(); Small(text, color = Paper, size = 14.sp) }
+@Composable private fun Live(onClick: () -> Unit, icon: @Composable () -> Unit, text: String) = Row(Modifier.clip(CircleShape).background(Color(0xB3000000)).clickable(onClick = onClick).padding(14.dp, 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { icon(); Small(text, color = Paper, size = 14.sp) }
 
 /* ---------------- search ---------------- */
 
@@ -287,6 +307,7 @@ private class Found(val songs: List<Song>, val artists: List<Group>, val albums:
             }
             "lists" -> LazyVerticalGrid(GridCells.Adaptive(140.dp), contentPadding = grid, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item { Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { Nav.open { EditList(null) } }, Arrangement.spacedBy(3.dp)) { Box(Modifier.fillMaxWidth().aspectRatio(1f).border(1.5.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp)), Alignment.Center) { Icon(Icons.Rounded.Add, null, Modifier.size(40.dp), Soft) }; Name("New playlist", Modifier.padding(top = 6.dp), size = 14.5.sp); Small("Yours, or together", size = 13.sp) } }
+                item { Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { Nav.go(View.Bring) }, Arrangement.spacedBy(3.dp)) { Box(Modifier.fillMaxWidth().aspectRatio(1f).border(1.5.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp)), Alignment.Center) { Icon(Icons.Rounded.Download, null, Modifier.size(38.dp), Soft) }; Name("From Spotify", Modifier.padding(top = 6.dp), size = 14.5.sp); Small("Bring your playlists", size = 13.sp) } }
                 item { Tile("Liked songs", many(c.songs.count { it.id in c.liked }, "song"), emptyList(), liked = true) { Nav.go(View.Liked) } }
                 item { Tile("Downloaded", many(saved.count { it.value >= 1f }, "song"), remember(saved.keys, c.songs) { c.songs.filter { it.id in saved } }) { Nav.go(View.Downloaded) } }
                 items(c.lists, { it.id }) { ListTile(it, c, Modifier) }
@@ -306,13 +327,15 @@ private class Page(val kind: String, val title: String, val sub: String, val son
     val d by Deck.state.collectAsStateWithLifecycle()
     val saved by Files.saved.collectAsStateWithLifecycle()
     val albums = albums(c)
-    val key = if (v == View.Downloaded) saved.keys else 0
+    val made = made(c)
+    val key = if (v is View.Made) made else if (v == View.Downloaded) saved.keys else 0
     val p = remember(v, c.songs, c.lists, c.liked, c.plays, key) {
         when (v) {
             is View.Album -> byTrack(c.songs.filter { it.album == v.name }).let { l -> Page("Album", v.name, l.flatMap { singers(it.artist) }.distinct().take(4).joinToString(", ") + (l.firstOrNull { it.year > 0 }?.let { " · ${it.year}" } ?: ""), l) }
             is View.Artist -> Page("Artist", v.name, "", c.songs.filter { v.name in singers(it.artist) }, true)
             is View.Tape -> c.lists.firstOrNull { it.id == v.id }?.let { l -> Page(if (l.together) "Playlist, together" else "Playlist", l.name, if (l.owner == c.me?.id) "" else "By " + (c.members.firstOrNull { it.id == l.owner }?.name ?: "a friend"), l.songs.mapNotNull { c.song[it] }, none = "Hold a song, then Add to playlist.", list = l) }
             View.Liked -> Page("Playlist", "Liked songs", "", c.songs.filter { it.id in c.liked }.sortedByDescending { c.liked[it.id] }, none = "Tap the heart on a song to keep it here.")
+            is View.Made -> made.firstOrNull { it.id == v.id }?.let { Page("Made for you", it.name, "${it.sub}. New every day.", it.songs) } ?: Page("Made for you", "Your mix", "", emptyList(), none = "Play some music first.")
             View.Often -> Page("Made for you", "On repeat", "What you play most this month", often(c), none = "Play some music first.")
             else -> Page("On this phone", "Downloaded", "These play without internet", c.songs.filter { it.id in saved }, none = "Tap the arrow on an album or playlist, or hold a song.")
         }
@@ -332,6 +355,10 @@ private class Page(val kind: String, val title: String, val sub: String, val son
             if (p.songs.isEmpty()) Empty("Nothing here yet", p.none) { if (p.list != null && p.list.owner == c.me?.id) Pill("Playlist options") { Nav.open { ListMenu(p.list) } } }
         }
         songs(p.songs, p.title, d, saved, p.list, v is View.Album)
+        if (p.list != null && p.list.want.isNotEmpty()) {
+            item { Column(Modifier.padding(20.dp, 20.dp, 20.dp, 6.dp)) { Name("${many(p.list.want.size, "song")} not in your cloud yet"); Small("They join by themselves when someone adds them.", lines = 2) } }
+            items(p.list.want.take(200)) { w -> val x = Want.open(w); Small("${x.title}  ·  ${x.artist}", Modifier.padding(20.dp, 5.dp), Color(0x80F3F0EA), 14.sp) }
+        }
         if (v is View.Artist) albums.filter { a -> a.songs.any { v.name in singers(it.artist) } }.let { theirs -> if (theirs.isNotEmpty()) shelf("Albums") { items(theirs, { it.name }) { AlbumTile(it) } } }
     }
 }
@@ -362,7 +389,7 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
                 val used = remember(c.songs) { c.songs.sumOf { it.bytes } }
                 Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(Card2)) { Box(Modifier.fillMaxWidth((used / ROOM.toFloat()).coerceIn(0.005f, 1f)).fillMaxHeight().background(Hot)) }
                 Small("${size(used)} of ${size(ROOM)} used")
-                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Make big files smaller"); Small("You'll hardly hear it, and they take a third of the room and data.", lines = 2) }; Check(shrink) { Prefs.shrink(it) } }
+                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Make big files smaller"); Small(if (shrink) "You'll hardly hear it, and they take a third of the room and data." else "Off: your files are kept exactly as they are.", lines = 2) }; Check(shrink) { Prefs.shrink(it) } }
             }
         }
         if (items.isNotEmpty()) item {
@@ -392,6 +419,10 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
     val letters by Prefs.letters.collectAsStateWithLifecycle()
     var device by remember { mutableStateOf(Prefs.device.value) }
     var name by remember { mutableStateOf(c.me?.name.orEmpty()) }
+    var user by remember(c.me?.user) { mutableStateOf(c.me?.user.orEmpty()) }
+    val level by Prefs.level.collectAsStateWithLifecycle()
+    val eq by Prefs.eq.collectAsStateWithLifecycle()
+    val glass by Prefs.glass.collectAsStateWithLifecycle()
     var fresh by remember { mutableStateOf(0) }
     val used by produceState(0L to 0L, saved.size, fresh) { value = withContext(Dispatchers.IO) { Files.keptBytes() to Files.latelyBytes() } }
     val focus = LocalFocusManager.current
@@ -402,12 +433,28 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
             Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(8.dp)) {
                 Title("You", size = 19.sp)
                 Labeled("Name (your friends see it)") { Field(name, { name = it.take(40) }, keys = keys, done = KeyboardActions { focus.clearFocus(); if (name.isNotBlank() && name != c.me?.name) { Cloud.rename(name); say("Name saved.") } }) }
+                Labeled("Your @name") {
+                    fun take() { val u = Cloud.cleanUser(user); val was = c.me?.user.orEmpty(); focus.clearFocus(); if (u == was) user = u else if (u.length < 3) { user = was; say("Use at least 3 letters or numbers.") } else work.launch { try { say(if (Cloud.setUser(u)) "You are @$u now." else "@$u is taken.") } catch (e: Exception) { say("That needs internet. Try again later.") }; user = Cloud.now.me?.user.orEmpty() } }
+                    Field(user, { user = Cloud.cleanUser(it) }, before = { Name("@", color = Soft, size = 16.sp) }, keys = keys, done = KeyboardActions { take() })
+                    if (user != c.me?.user.orEmpty()) Pill("Take @$user", main = true) { take() }
+                }
                 Labeled("This phone's name") { Field(device, { device = it.take(40); Prefs.device(device) }, keys = keys, done = KeyboardActions { focus.clearFocus() }) }
                 Small("Signed in as ${c.email}. In this cloud: " + c.members.joinToString(", ") { it.name + if (it.id == c.me?.id) " (you)" else "" } + ".", lines = 5)
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), Arrangement.spacedBy(10.dp)) {
                     Pill("Change password") { work.launch { runCatching { Cloud.forgot(c.email) }.onSuccess { say("Check your email for the link.") }.onFailure { say(Cloud.why(it)) } } }
                     Pill("Sign out") { Nav.open { Sure("Sign out?", "Downloaded songs stay on this phone.", "Sign out") { Deck.clear(); Nav.go(View.Home); Cloud.leave() } } }
                 }
+                Title("What friends see", Modifier.padding(top = 14.dp), 19.sp)
+                Switched("Show what I'm playing", "Friends can listen together with you.", c.me?.quiet != true) { Cloud.quiet(!it) }
+                Switched("Show my listening time", "Your time a day, for the last 30 days.", c.me?.time == true) { Cloud.showTime(it) }
+                Title("More", Modifier.padding(top = 14.dp), 19.sp)
+                Go("Something special", "Greetings, a letter, special days and a hidden playlist for one person.") { Nav.go(View.Special(null)) }
+                Go("Playlists from Spotify", "Bring their names, and find the songs in your cloud.") { Nav.go(View.Bring) }
+                Go("Your Wrapped", "The year in music, so far.") { Nav.go(View.Wrapped(Calendar.getInstance().run { get(Calendar.YEAR) - if (get(Calendar.MONTH) == 0) 1 else 0 })) }
+                Title("How it sounds and looks", Modifier.padding(top = 14.dp), 19.sp)
+                Tabs(Deck.EQ.map { it.key to it.value.first }, eq, Modifier.horizontalScroll(rememberScrollState())) { Prefs.eq(it) }
+                Switched("Same loudness for every song", "Loud songs are turned down a little.", level) { Prefs.level(it) }
+                Switched("Liquid glass", "Turn it off if this phone feels slow.", glass) { Prefs.glass(it) }
                 Title("Lyrics letters", Modifier.padding(top = 14.dp), 19.sp)
                 Tabs(listOf("auto" to "Auto", "latin" to "English", "native" to "As written", "both" to "Both"), letters, Modifier.horizontalScroll(rememberScrollState())) { Prefs.letters(it) }
                 Small("Auto: Tamil in Tamil, other languages in English letters.", lines = 2)
@@ -425,3 +472,5 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
         }
     }
 }
+@Composable private fun Switched(name: String, about: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name(name); Small(about, lines = 2) }; Check(on, set) }
+@Composable private fun Go(name: String, about: String, open: () -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).clickable(onClick = open).padding(16.dp, 13.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name(name); Small(about, lines = 2) }; Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(24.dp), Soft) }

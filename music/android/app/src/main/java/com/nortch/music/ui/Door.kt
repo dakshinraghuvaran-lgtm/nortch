@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
     var good by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val coding = phase == Phase.Code
+    androidx.compose.runtime.LaunchedEffect(coding) { if (coding && name.isEmpty()) name = Cloud.myName }
     fun run(f: suspend () -> Unit) { busy = true; err = ""; good = ""; scope.launch { try { f() } catch (e: CancellationException) { throw e } catch (e: Exception) { err = Cloud.why(e) }; busy = false } }
     val full = if (coding) name.isNotBlank() && code.isNotBlank() else email.isNotBlank() && password.isNotEmpty() && (!joining || name.isNotBlank() && code.isNotBlank())
     fun go() { if (full && !busy) run { if (coding) Cloud.useCode(code, name) else if (joining) Cloud.join(email, password, name, code) else Cloud.signIn(email, password) } }
@@ -61,6 +62,11 @@ import kotlinx.coroutines.launch
         if (err.isNotEmpty()) Small(err, Modifier.padding(top = 8.dp), Bad, 14.sp, 3)
         if (good.isNotEmpty()) Small(good, Modifier.padding(top = 8.dp), Mint, 14.sp, 3)
         Pill(if (busy) "One moment…" else if (coding) "Open" else if (joining) "Create account" else "Sign in", Modifier.fillMaxWidth().padding(top = 16.dp), true, on = full && !busy) { go() }
+        if (!coding && Cloud.google) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            Small("or", Modifier.padding(vertical = 10.dp))
+            Pill("Continue with Google", Modifier.fillMaxWidth()) { runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(Cloud.googlePage()))) }.onFailure { err = "This phone has no browser to sign in with." } }
+        }
         Row(Modifier.padding(top = 14.dp), Arrangement.spacedBy(6.dp)) {
             @Composable fun Way(t: String, f: () -> Unit) = Small(t, Modifier.clickable(onClick = f).padding(10.dp), size = 14.5.sp)
             if (coding) Way("Use another account") { Cloud.leave() }

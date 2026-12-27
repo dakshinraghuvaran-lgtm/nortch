@@ -9,13 +9,14 @@ import kotlin.math.sqrt
 // both are checked with music/cloud/wrapped-check.json.)
 
 data class Play(val song: String, val at: Long, val ms: Long, val device: String)
-class About(val artist: String, val album: String, val ms: Long)
+class About(val artist: String, val album: String, val ms: Long, val genre: String = "", val year: Int = 0)
 data class Top(val key: String, val plays: Int, val ms: Long, val song: String, val songs: Int)
 class Share(val ms: Long, val artists: Map<String, Long>, val songs: Map<String, Long>)
 class Year(
     val ms: Long, val plays: Int, val songs: Int, val artists: Int, val days: Int,
     val topSongs: List<Top>, val topArtists: List<Top>, val topAlbum: Top?,
     val first: Play?, val bigDay: Pair<Long, Long>?, val streak: Pair<Int, Long>, val hours: LongArray, val share: Share,
+    val genres: List<Pair<String, Long>>, /** 0: not known */ val age: Int, /** The song of each month. */ val chapters: List<String?>,
 )
 
 private val AND = Regex("\\s*[,;]\\s*|\\s+(?:feat|ft)\\.?\\s+", RegexOption.IGNORE_CASE)
@@ -43,6 +44,10 @@ fun yearOf(plays: List<Play>, year: Int, zone: TimeZone = TimeZone.getDefault(),
     val byArtist = LinkedHashMap<String, Sum>()
     val byAlbum = LinkedHashMap<String, Sum>()
     val byDay = java.util.TreeMap<Long, Long>()
+    val byGenre = LinkedHashMap<String, Sum>()
+    val byYear = java.util.TreeMap<Int, Long>()
+    val inMonth = List(12) { HashMap<String, Long>() }
+    val utc = java.util.GregorianCalendar(TimeZone.getTimeZone("UTC"))
     val hours = LongArray(24)
     val from = java.util.GregorianCalendar(TimeZone.getTimeZone("UTC")).apply { clear(); set(year, 0, 1) }.timeInMillis
     val to = java.util.GregorianCalendar(TimeZone.getTimeZone("UTC")).apply { clear(); set(year + 1, 0, 1) }.timeInMillis
@@ -64,6 +69,10 @@ fun yearOf(plays: List<Play>, year: Int, zone: TimeZone = TimeZone.getDefault(),
         add(bySong, p.song, p, n)
         singers(s.artist).toSet().forEach { add(byArtist, it, p, n) }
         if (s.album.isNotEmpty()) add(byAlbum, s.album, p, n)
+        if (s.genre.isNotEmpty()) add(byGenre, s.genre, p, n)
+        if (s.year in 1901..year) byYear.merge(s.year, p.ms) { a, b -> a + b }
+        utc.timeInMillis = local
+        inMonth[utc.get(java.util.Calendar.MONTH)].merge(p.song, p.ms) { a, b -> a + b }
     }
     fun top(x: Sum) = Top(x.key, x.plays, x.ms, x.song, x.songs.size)
     val byTime = compareByDescending<Sum> { it.ms }.thenBy { it.key }
@@ -76,6 +85,10 @@ fun yearOf(plays: List<Play>, year: Int, zone: TimeZone = TimeZone.getDefault(),
         before = d
     }
     val artists = byArtist.values.sortedWith(byTime)
+    // The listening age: most people love the songs of when they were 20.
+    val dated = byYear.values.sum()
+    var half = 0L
+    val middle = byYear.entries.firstOrNull { half += it.value; half * 2 >= dated }?.key
     return Year(
         ms, count, bySong.values.count { it.plays > 0 }, byArtist.values.count { it.plays > 0 }, byDay.size,
         bySong.values.sortedWith(compareByDescending<Sum> { it.plays }.then(byTime)).take(10).map(::top), artists.take(10).map(::top),
@@ -83,6 +96,8 @@ fun yearOf(plays: List<Play>, year: Int, zone: TimeZone = TimeZone.getDefault(),
         byDay.entries.maxWithOrNull(compareBy<Map.Entry<Long, Long>> { it.value }.thenBy { it.key })?.let { it.key * DAY to it.value }, streak, hours,
         // What friends may see of it.
         Share(ms, artists.take(60).associate { it.key to it.ms }, bySong.values.sortedByDescending { it.ms }.take(100).associate { it.key to it.ms }),
+        byGenre.values.sortedWith(byTime).take(5).map { it.key to it.ms }, if (middle != null && dated * 2 > ms) year - middle + 20 else 0,
+        inMonth.map { m -> m.entries.minWithOrNull(compareByDescending<Map.Entry<String, Long>> { it.value }.thenBy { it.key })?.key },
     )
 }
 

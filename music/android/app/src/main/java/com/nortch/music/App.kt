@@ -37,19 +37,44 @@ object Prefs {
     /** Lyrics letters: auto | latin | native | both. */
     val letters by lazy { MutableStateFlow(box.getString("letters", "auto")!!) }
     /** Make big files smaller before they're sent. */
-    val shrink by lazy { MutableStateFlow(box.getBoolean("shrink", true)) }
+    val shrink by lazy { MutableStateFlow(box.getBoolean("shrink2", false)) }
+    /** Every song as loud as the others. */
+    val level by lazy { MutableStateFlow(box.getBoolean("level", true)) }
+    val eq by lazy { MutableStateFlow(box.getString("eq", "flat")!!) }
+    /** Liquid glass: blurs and bends what's behind. */
+    val glass by lazy { MutableStateFlow(box.getBoolean("glass", !app.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice)) }
     /** Downloads wait for Wi-Fi. */
     val wifi by lazy { MutableStateFlow(box.getBoolean("wifi", false)) }
     val device by lazy { MutableStateFlow(box.getString("device", null) ?: android.os.Build.MODEL.orEmpty().ifEmpty { "Phone" }) }
     val sort by lazy { MutableStateFlow(box.getString("sort", "new")!!) }
 
     fun letters(v: String) { letters.value = v; put("letters", v) }
-    fun shrink(v: Boolean) { shrink.value = v; box.edit().putBoolean("shrink", v).apply() }
+    fun shrink(v: Boolean) { shrink.value = v; box.edit().putBoolean("shrink2", v).apply() }
     fun wifi(v: Boolean) { wifi.value = v; box.edit().putBoolean("wifi", v).apply() }
+    fun level(v: Boolean) { level.value = v; box.edit().putBoolean("level", v).apply(); Deck.sound() }
+    fun eq(v: String) { eq.value = v; put("eq", v); Deck.sound() }
+    fun glass(v: Boolean) { glass.value = v; box.edit().putBoolean("glass", v).apply() }
     fun device(v: String) { device.value = v; put("device", v) }
     fun sort(v: String) { sort.value = v; put("sort", v) }
     fun put(k: String, v: String?) = box.edit().putString(k, v).apply()
     fun get(k: String): String? = box.getString(k, null)
+}
+
+/** How long the app wasn't opened (days), and how many times it was: for the greeting. */
+object Seen {
+    var away = 0.0
+        private set
+    var n = 0
+        private set
+    fun open() {
+        val t = System.currentTimeMillis()
+        val (at, times) = Prefs.get("seen")?.split("|")?.let { it[0].toLong() to it[1].toInt() } ?: (0L to 0)
+        away = if (at > 0) (t - at) / 86_400_000.0 else 0.0
+        n = times
+        Prefs.put("seen", "$t|${times + 1}")
+    }
+    /** (Still here: called when the app is left.) */
+    fun left() = Prefs.put("seen", "${System.currentTimeMillis()}|${n + 1}")
 }
 
 /** The short messages at the bottom. */

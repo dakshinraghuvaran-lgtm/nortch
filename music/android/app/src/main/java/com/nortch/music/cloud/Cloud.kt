@@ -14,7 +14,9 @@ import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -28,9 +30,16 @@ import com.nortch.music.app
 import com.nortch.music.say
 import com.nortch.music.words.Play
 import com.nortch.music.words.Share
+import com.nortch.music.words.Want
+import com.nortch.music.words.b64
+import com.nortch.music.words.daysOf
+import com.nortch.music.words.finder
+import com.nortch.music.words.lastDays
 import com.nortch.music.words.openPlay
 import com.nortch.music.words.packPlay
 import com.nortch.music.words.plain
+import com.nortch.music.words.tasteOf
+import com.nortch.music.words.unlock
 import com.nortch.music.work
 import java.util.Calendar
 import java.util.Locale
@@ -42,24 +51,42 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import org.json.JSONObject
 
 @Immutable data class Song(
-    val id: String, val title: String, val artist: String, val album: String, val track: Int, val year: Int, val genre: String, val ms: Long,
-    val file: String, val bytes: Long, val cover: String?, val color: Int, val hash: String, val by: String, val at: Long,
+    val id: String, val title: String, val artist: String, val album: String = "", val track: Int = 0, val year: Int = 0, val genre: String = "", val ms: Long = 0,
+    val file: String = "", val bytes: Long = 0, val cover: String? = null, val color: Int = 0xFF5A4A78.toInt(), val hash: String = "", val by: String = "", val at: Long = 0,
+    /** How loud it is (dB), 0 when nobody measured it. */ val loud: Float = 0f,
+    /** Where and how it's kept. */ val shelf: String = "", val raw: String = "",
 ) {
     /** What searching looks in. */
     val find by lazy(LazyThreadSafetyMode.PUBLICATION) { Triple(plain(title), plain(artist), plain("$album $genre")) }
 }
-@Immutable data class Playlist(val id: String, val owner: String, val name: String, val together: Boolean, val songs: List<String>, val at: Long)
+@Immutable data class Playlist(val id: String, val owner: String, val name: String, val together: Boolean, val songs: List<String>, val at: Long, /** Not in the cloud yet: they join by themselves. */ val want: List<String> = emptyList())
 @Immutable data class Now(val song: String, val ms: Long, val on: Boolean, val device: String, val at: Long)
-@Immutable data class Member(val id: String, val name: String, val hue: Int, val now: Now?)
+/** [quiet]: friends don't see what they play. [time]: friends see how long they listen. */
+@Immutable data class Member(val id: String, val name: String, val hue: Int, val now: Now?, val user: String = "", val quiet: Boolean = false, val time: Boolean = false)
+/** A song sent with a few words. */
+@Immutable data class Note(val id: String, val from: String, val to: String, val song: String, val text: String, val at: Long, val seen: Boolean)
+/** Something special for one person, seen only by the two of them. */
+@Immutable data class Gift(
+    val from: String = "", val nick: String = "", val hellos: List<String> = emptyList(), val color: String = "", val letter: String = "",
+    /** "02-14" and the words for that day. */ val days: List<Pair<String, String>> = emptyList(), /** Songs, each with a few words. */ val ours: List<Pair<String, String>> = emptyList(),
+    /** What the hidden playlist is called. */ val name: String = "", val opened: Long = 0,
+)
+class Taste(val share: Share, val days: Map<String, Long>)
 enum class Phase { Setup, Loading, Out, Code, In }
 @Immutable data class CloudState(
     val phase: Phase, val me: Member? = null, val email: String = "", val members: List<Member> = emptyList(),
     /** Newest first. */
     val songs: List<Song> = emptyList(), val song: Map<String, Song> = emptyMap(), val lists: List<Playlist> = emptyList(),
     val liked: Map<String, Long> = emptyMap(), /** This month's and last's, newest first. */ val plays: List<Play> = emptyList(), val loaded: Boolean = false,
-)
+    /** What was playing last, when friends don't see it. */ val mine: Now? = null,
+    val notes: List<Note> = emptyList(), /** What someone made for me. */ val gift: Gift? = null, /** What I made for others, by their id. */ val gifts: Map<String, Gift> = emptyMap(),
+) {
+    /** Where I left off, on any device. */
+    val left get() = if (me?.quiet == true) mine else me?.now
+}
 
 /**
  * Accounts and everything that syncs (Firebase). Firestore keeps its own copy on the phone, so
@@ -127,6 +154,7 @@ object Cloud {
             "ERROR_USER_NOT_FOUND" -> "There's no account with that email yet."
             "ERROR_EMAIL_ALREADY_IN_USE" -> "That email already has an account. Sign in instead."
             "ERROR_INVALID_EMAIL" -> "That doesn't look like an email address."
+            "ERROR_ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL" -> "That email already has an account with a password. Sign in with that."
             "ERROR_WEAK_PASSWORD" -> "Use at least 6 characters for the password."
             "ERROR_OPERATION_NOT_ALLOWED" -> "Email sign-in is still switched off in Firebase."
             else -> "That didn't work. Try again in a moment."
@@ -143,6 +171,24 @@ object Cloud {
         db.batch().set(doc("joins", me), mapOf("code" to code.trim().uppercase(Locale.ROOT)))
             .set(doc("members", me), mapOf("name" to name.trim().take(40), "hue" to hue, "since" to FieldValue.serverTimestamp())).commit().await()
     }
+    /**
+     * "Continue with Google": the sign-in happens in the browser, on our file server's page. It
+     * comes back through a link, locked with a key only this app knows.
+     */
+    val google get() = files.isNotEmpty()
+    val myName get() = if (ready) auth.currentUser?.displayName.orEmpty() else ""
+    fun googlePage(): String {
+        val key = b64(ByteArray(32).also { java.security.SecureRandom().nextBytes(it) })
+        Prefs.put("google", key)
+        return "$files/sign-in#k=${BuildConfig.APIKEY}&p=${BuildConfig.PROJECTID}&s=$key&to=app"
+    }
+    suspend fun googleBack(box: String) {
+        val key = Prefs.get("google") ?: return
+        val id = runCatching { unlock(box, key) }.getOrNull() ?: return say("Google sign-in didn't finish. Try again.")
+        Prefs.put("google", null)
+        try { auth.signInWithCredential(GoogleAuthProvider.getCredential(id, null)).await() } catch (e: Exception) { say(why(e)) }
+    }
+
     private var joining = false
     suspend fun join(email: String, password: String, name: String, code: String) {
         joining = true
@@ -184,7 +230,7 @@ object Cloud {
                 return@addSnapshotListener
             }
             _state.update { it.copy(phase = Phase.In, me = memberOf(d), email = user.email.orEmpty()) }
-            if (!member) { member = true; com.nortch.music.main.post { if (uid == me) everything(me) } }
+            if (!member) { member = true; com.nortch.music.main.post { if (uid == me) { everything(me); if (now.me?.user.isNullOrEmpty()) work.launch { firstName(now.me?.name.orEmpty()) } } } }
         }
     }
 
@@ -193,15 +239,29 @@ object Cloud {
         stops += db.collection("songs").addSnapshotListener(side) { s, _ ->
             if (s == null) return@addSnapshotListener
             val old = now.song
-            val songs = s.documents.map { d -> songOf(d).let { n -> old[n.id]?.takeIf { it == n } ?: n } }.sortedWith(compareByDescending<Song> { it.at }.thenBy { it.track })
+            shelves = s.documents.associate { it.id to (it.get("s") as? Map<*, *>).orEmpty() }
+            val songs = s.documents.flatMap { d ->
+                val by = d.s("by")
+                (d.get("s") as? Map<*, *>).orEmpty().mapNotNull { (k, v) -> val id = k.toString(); val raw = v.toString(); old[id]?.takeIf { it.raw == raw && it.by == by } ?: runCatching { songOf(id, raw, by, d.id) }.getOrNull() }
+            }.sortedWith(compareByDescending<Song> { it.at }.thenBy { it.track })
             _state.update { it.copy(songs = songs, song = songs.associateBy { x -> x.id }, loaded = it.loaded || !s.metadata.isFromCache || songs.isNotEmpty() || !online.value) }
+            grant()
         }
         var mine = emptyList<Playlist>()
         var ours = emptyList<Playlist>()
         fun lists() = _state.update { it.copy(lists = (mine + ours).distinctBy { l -> l.id }.sortedByDescending { l -> l.at }) }
-        stops += db.collection("lists").whereEqualTo("owner", me).addSnapshotListener(side) { s, _ -> if (s != null) { mine = s.documents.map(::listOf); lists() } }
+        stops += db.collection("lists").whereEqualTo("owner", me).addSnapshotListener(side) { s, _ -> if (s != null) { mine = s.documents.map(::listOf); lists(); grant() } }
         stops += db.collection("lists").whereEqualTo("together", true).addSnapshotListener(side) { s, _ -> if (s != null) { ours = s.documents.map(::listOf); lists() } }
         stops += doc("likes", me).addSnapshotListener(side) { d, _ -> _state.update { it.copy(liked = longs(d?.get("songs"))) } }
+        stops += doc("mine", me).addSnapshotListener(side) { d, _ -> _state.update { it.copy(mine = nowOf(d?.get("now"))) } }
+        var got = emptyList<Note>()
+        var sent = emptyList<Note>()
+        fun notes() = _state.update { it.copy(notes = (got + sent).sortedByDescending { n -> n.at }) }
+        fun noteOf(d: DocumentSnapshot) = Note(d.id, d.s("from"), d.s("to"), d.s("song"), d.s("text"), d.n("at"), d.n("seen") > 0)
+        stops += db.collection("notes").whereEqualTo("to", me).addSnapshotListener(side) { s, _ -> if (s != null) { got = s.documents.map(::noteOf); notes() } }
+        stops += db.collection("notes").whereEqualTo("from", me).addSnapshotListener(side) { s, _ -> if (s != null) { sent = s.documents.map(::noteOf); notes() } }
+        stops += doc("gifts", me).addSnapshotListener(side) { d, _ -> if (d != null) _state.update { it.copy(gift = if (d.exists()) giftOf(d) else null) } }
+        stops += db.collection("gifts").whereEqualTo("from", me).addSnapshotListener(side) { s, _ -> if (s != null) _state.update { it.copy(gifts = s.documents.associate { d -> d.id to giftOf(d) }) } }
         var a = emptyList<Play>()
         var b = emptyList<Play>()
         fun plays() = _state.update { it.copy(plays = (a + b).sortedByDescending { p -> p.at }) }
@@ -214,15 +274,58 @@ object Cloud {
     private fun playsIn(d: DocumentSnapshot?) = (d?.get("p") as? List<*>)?.mapNotNull { openPlay(it.toString()) }.orEmpty()
     private fun DocumentSnapshot.n(k: String) = (get(k) as? Number)?.toLong() ?: 0
     private fun DocumentSnapshot.s(k: String) = get(k) as? String ?: ""
-    private fun memberOf(d: DocumentSnapshot): Member {
-        val w = d.get("now") as? Map<*, *>
-        return Member(d.id, d.s("name"), d.n("hue").toInt(), w?.let { Now(it["song"].toString(), (it["ms"] as? Number)?.toLong() ?: 0, it["on"] == true, it["device"].toString(), (it["at"] as? Number)?.toLong() ?: 0) })
+    private fun nowOf(m: Any?): Now? = (m as? Map<*, *>)?.let { Now(it["song"].toString(), (it["ms"] as? Number)?.toLong() ?: 0, it["on"] == true, it["device"].toString(), (it["at"] as? Number)?.toLong() ?: 0) }
+    private fun memberOf(d: DocumentSnapshot) = Member(d.id, d.s("name"), d.n("hue").toInt(), nowOf(d.get("now")), d.s("user"), d.get("quiet") == true, d.get("time") == true)
+    private fun giftOf(d: DocumentSnapshot): Gift {
+        fun pairs(k: String, a: String, b: String) = (d.get(k) as? List<*>)?.mapNotNull { m -> (m as? Map<*, *>)?.let { (it[a] as? String).orEmpty() to (it[b] as? String).orEmpty() } }.orEmpty()
+        return Gift(d.s("from"), d.s("nick"), (d.get("hellos") as? List<*>)?.map { it.toString() }.orEmpty(), d.s("color"), d.s("letter"), pairs("days", "d", "t"), pairs("ours", "s", "n"), d.s("name"), d.n("opened"))
     }
-    private fun songOf(d: DocumentSnapshot) = Song(
-        d.id, d.s("title"), d.s("artist"), d.s("album"), d.n("track").toInt(), d.n("year").toInt(), d.s("genre"), d.n("ms"), d.s("file"), d.n("bytes"),
-        d.s("cover").ifEmpty { null }, runCatching { android.graphics.Color.parseColor(d.s("color")) }.getOrDefault(0xFF5A4A78.toInt()), d.s("hash"), d.s("by"), d.n("at"),
-    )
-    private fun listOf(d: DocumentSnapshot) = Playlist(d.id, d.s("owner"), d.s("name"), d.get("together") == true, (d.get("songs") as? List<*>)?.map { it.toString() }.orEmpty(), d.n("at"))
+    private fun listOf(d: DocumentSnapshot): Playlist {
+        fun all(k: String) = (d.get(k) as? List<*>)?.map { it.toString() }.orEmpty()
+        return Playlist(d.id, d.s("owner"), d.s("name"), d.get("together") == true, all("songs"), d.n("at"), all("want"))
+    }
+
+    /* ---------------- the songs: many to a document (a "shelf"), each packed small ---------------- */
+
+    private const val ROOM = 200 // songs a shelf
+    @Volatile private var shelves = emptyMap<String, Map<*, *>>()
+    private val fresh = LinkedHashMap<String, String>()
+    private val put = Runnable { putAway() }
+
+    private fun songOf(id: String, raw: String, by: String, shelf: String): Song = JSONObject(raw).run {
+        Song(
+            id, optString("t").ifEmpty { "Song" }, optString("a"), optString("l"), optInt("k"), optInt("y"), optString("g"), optLong("m"), "$by/${optString("f")}", optLong("b"),
+            optString("c").ifEmpty { null }, runCatching { android.graphics.Color.parseColor(optString("o")) }.getOrDefault(0xFF5A4A78.toInt()), optString("h"), by, optLong("d"), optDouble("v", 0.0).toFloat(), shelf, raw,
+        )
+    }
+    /** Added a few at a time, so everyone's app isn't told about every single song. [s]: with the short names of songOf. */
+    fun addSong(id: String, s: Map<String, Any?>) {
+        val o = JSONObject()
+        (s + ("d" to System.currentTimeMillis())).forEach { (k, v) -> if (v != null && v != "" && v != 0L) o.put(k, v) }
+        val n = synchronized(fresh) { fresh[id] = o.toString(); fresh.size }
+        com.nortch.music.main.removeCallbacks(put)
+        if (n >= 12) putAway() else com.nortch.music.main.postDelayed(put, 4000)
+    }
+    fun putAway(): Unit = synchronized(fresh) {
+        val me = uid ?: return
+        var n = 0
+        while (fresh.isNotEmpty()) {
+            val id = "${me}_${n++}"
+            val here = shelves[id].orEmpty()
+            val part = fresh.entries.take((ROOM - here.size).coerceAtLeast(0)).associate { it.key to it.value }
+            if (part.isEmpty()) continue
+            part.keys.forEach { fresh.remove(it) }
+            shelves = shelves + (id to here + part)
+            send(doc("songs", id).set(mapOf("by" to me, "s" to part), SetOptions.merge()))
+        }
+    }
+    private fun change(s: Song, vararg part: Pair<String, Any>) = send(doc("songs", s.shelf).update(FieldPath.of("s", s.id), JSONObject(s.raw).apply { part.forEach { (k, v) -> put(k, v) } }.toString()))
+    fun editSong(s: Song, title: String, artist: String, album: String) = change(s, "t" to title, "a" to artist, "l" to album)
+    fun editCover(s: Song, cover: String, color: String) = change(s, "c" to cover, "o" to color)
+    fun removeSong(s: Song) {
+        send(doc("songs", s.shelf).update(FieldPath.of("s", s.id), FieldValue.delete()))
+        work.launch(Dispatchers.IO) { runCatching { Files.ask("DELETE", s.file) } }
+    }
 
     /* ---------------- changes ---------------- */
 
@@ -231,15 +334,9 @@ object Cloud {
         _state.update { it.copy(liked = if (on) it.liked + (song to t) else it.liked - song) }
         send(doc("likes", uid ?: return).set(mapOf("songs" to mapOf(song to if (on) t else FieldValue.delete())), SetOptions.merge()))
     }
-    fun addSong(id: String, s: Map<String, Any?>) = send(doc("songs", id).set(s + mapOf("by" to uid, "at" to System.currentTimeMillis())))
-    fun editSong(id: String, title: String, artist: String, album: String) = send(doc("songs", id).update(mapOf("title" to title, "artist" to artist, "album" to album)))
-    fun removeSong(s: Song) {
-        send(doc("songs", s.id).delete())
-        work.launch(Dispatchers.IO) { runCatching { Files.ask("DELETE", s.file) } }
-    }
-    fun newList(name: String, songs: List<String> = emptyList(), together: Boolean = false): String {
+    fun newList(name: String, songs: List<String> = emptyList(), together: Boolean = false, want: List<String> = emptyList()): String {
         val id = newId()
-        send(doc("lists", id).set(mapOf("owner" to uid, "name" to name.trim().take(120).ifEmpty { "New playlist" }, "about" to "", "together" to together, "songs" to songs, "at" to System.currentTimeMillis())))
+        send(doc("lists", id).set(mapOf("owner" to uid, "name" to name.trim().take(120).ifEmpty { "New playlist" }, "about" to "", "together" to together, "songs" to songs, "want" to want.take(1500), "at" to System.currentTimeMillis())))
         return id
     }
     private fun change(id: String, vararg part: Pair<String, Any?>) = send(doc("lists", id).update(mapOf(*part, "at" to System.currentTimeMillis())))
@@ -251,11 +348,76 @@ object Cloud {
     fun played(song: String, at: Long, ms: Long) {
         val p = packPlay(Play(song, at, ms, Prefs.device.value))
         send(doc("plays", page(at)).set(mapOf("by" to (uid ?: return), "p" to FieldValue.arrayUnion(p)), SetOptions.merge()))
+        val t = System.currentTimeMillis()
+        if (t - told > 600_000) { told = t; com.nortch.music.main.postDelayed({ work.launch { tellTaste() } }, 3000) }
     }
     fun playingNow(song: String, ms: Long, on: Boolean) {
         if (now.phase != Phase.In) return
-        send(doc("members", uid ?: return).update("now", mapOf("song" to song, "ms" to ms, "on" to on, "device" to Prefs.device.value, "at" to System.currentTimeMillis())))
+        val n = mapOf("song" to song, "ms" to ms, "on" to on, "device" to Prefs.device.value, "at" to System.currentTimeMillis())
+        if (now.me?.quiet == true) send(doc("mine", uid ?: return).set(mapOf("now" to n))) else send(doc("members", uid ?: return).update("now", n))
     }
+    private var told = 0L
+    /** What friends' apps need for Blend, and how long I listen a day if I show that. */
+    private fun tellTaste(time: Boolean = now.me?.time == true) {
+        val c = now
+        val me = uid
+        if (me == null || c.plays.isEmpty()) return
+        val t = tasteOf(c.plays, c.song)
+        val days = if (time) lastDays(daysOf(c.plays), 30).filter { it.ms > 0 }.associate { it.day to it.ms } else null
+        send(doc("taste", me).set(mapOf("ms" to t.ms, "artists" to t.artists, "songs" to t.songs, "days" to days, "at" to System.currentTimeMillis())))
+    }
+    suspend fun tastes(): Map<String, Taste> = db.collection("taste").get().await().documents.associate { it.id to Taste(Share(it.n("ms"), longs(it.get("artists")), longs(it.get("songs"))), longs(it.get("days"))) }
+    fun quiet(on: Boolean) = send(doc("members", uid!!).update(if (on) mapOf("quiet" to true, "now" to null) else mapOf("quiet" to false)))
+    fun showTime(on: Boolean) { send(doc("members", uid!!).update("time", on)); work.launch { tellTaste(on) } }
+
+    private val granting = Runnable {
+        work.launch {
+            val c = now
+            val open = c.lists.filter { it.owner == uid && it.want.isNotEmpty() }
+            if (open.isEmpty() || c.songs.isEmpty()) return@launch
+            val find = finder(c.songs)
+            for (l in open) {
+                val got = l.want.mapNotNull { w -> find(Want.open(w))?.let { w to it } }
+                if (got.isEmpty()) continue
+                send(doc("lists", l.id).update(mapOf("want" to FieldValue.arrayRemove(*got.map { it.first }.toTypedArray()), "songs" to FieldValue.arrayUnion(*got.map { it.second.id }.toTypedArray()))))
+                say(if (got.size == 1) "${got[0].second.title} joined ${l.name}." else "${got.size} songs joined ${l.name}.")
+            }
+        }
+    }
+    private fun grant() { com.nortch.music.main.removeCallbacks(granting); com.nortch.music.main.postDelayed(granting, 3000) }
+
+    /* ---------------- @names ---------------- */
+
+    fun cleanUser(s: String) = s.lowercase(Locale.ROOT).removePrefix("@").replace(Regex("[^a-z0-9_.]"), "").take(20)
+    /** Takes an @name. False when someone has it. */
+    suspend fun setUser(user: String): Boolean {
+        val old = now.me?.user.orEmpty()
+        val me = uid ?: return false
+        if (user == old) return true
+        if (doc("names", user).get().await().exists()) return false
+        db.batch().apply { if (old.isNotEmpty()) delete(doc("names", old)) }.set(doc("names", user), mapOf("by" to me)).update(doc("members", me), "user", user).commit().await()
+        return true
+    }
+    /** Everyone gets one from their name; it can be changed in Settings. */
+    private suspend fun firstName(name: String) {
+        val base = cleanUser(name.replace(" ", "")).take(16).let { if (it.length < 3) it + "music" else it }
+        for (more in listOf("", "1", "2", "3", "${(1000..9999).random()}")) try { if (setUser(base + more)) return } catch (e: Exception) { android.util.Log.w("NortchMusic", e); return }
+    }
+
+    /* ---------------- songs sent with a few words, and something special for one person ---------------- */
+
+    fun sendNote(to: String, song: String, text: String) = send(doc("notes", newId()).set(mapOf("from" to uid, "to" to to, "song" to song, "text" to text.trim().take(1000), "at" to System.currentTimeMillis(), "seen" to 0)))
+    fun seeNote(id: String) = send(doc("notes", id).update("seen", System.currentTimeMillis()))
+    fun dropNote(id: String) = send(doc("notes", id).delete())
+    fun saveGift(to: String, g: Gift) {
+        val m = mapOf(
+            "from" to uid, "nick" to g.nick, "hellos" to g.hellos, "color" to g.color, "letter" to g.letter, "name" to g.name, "at" to System.currentTimeMillis(),
+            "days" to g.days.map { mapOf("d" to it.first, "t" to it.second) }, "ours" to g.ours.map { mapOf("s" to it.first, "n" to it.second) },
+        )
+        send(doc("gifts", to).set(if (g.opened > 0) m + ("opened" to g.opened) else m))
+    }
+    fun dropGift(to: String) = send(doc("gifts", to).delete())
+    fun openedGift() = send(doc("gifts", uid!!).update("opened", System.currentTimeMillis()))
     fun rename(name: String) = send(doc("members", uid!!).update("name", name.trim().take(40)))
 
     /* ---------------- lyrics someone pasted ---------------- */

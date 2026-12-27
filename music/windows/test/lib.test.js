@@ -75,12 +75,22 @@ test("bringing playlists: the shared example", async () => {
   for (const [title, artist, id] of c.find) assert.equal(find({ title, artist })?.id ?? null, id, title);
   for (const f of c.files) assert.deepEqual(readLists(f.name, f.text).map((l) => [l.name, l.tracks.map(wish)]), f.lists, f.name);
   assert.deepEqual(unwish("a|b|c"), { title: "a|b", artist: "c" });
-  // The ZIP Spotify sends (made by the zip program).
-  const { execSync } = await import("node:child_process"), { mkdtempSync, writeFileSync } = await import("node:fs");
-  const d = mkdtempSync("/tmp/nm-");
-  for (const f of c.files.slice(0, 2)) writeFileSync(`${d}/${f.name}`, f.text);
-  execSync(`cd ${d} && python3 -m zipfile -c x.zip Playlist1.json YourLibrary.json`);
-  assert.deepEqual((await readFile(new File([readFileSync(d + "/x.zip")], "my_spotify_data.zip"))).map((l) => l.name), ["Trip", "Liked on Spotify"]);
+  // The ZIP Spotify sends (made here: one file packed, one as it is).
+  const { deflateRawSync } = await import("node:zlib");
+  const heads = [], parts = [];
+  let at = 0;
+  c.files.slice(0, 2).forEach((f, i) => {
+    const raw = Buffer.from(f.text), data = i ? raw : deflateRawSync(raw), name = Buffer.from("Spotify Account Data/" + f.name);
+    const h = (sig, skip, n) => { const x = Buffer.alloc(n); x.writeUInt32LE(sig, 0); x.writeUInt16LE(i ? 0 : 8, skip + 4); x.writeUInt32LE(data.length, skip + 14); x.writeUInt32LE(raw.length, skip + 18); x.writeUInt16LE(name.length, skip + 22); return x; };
+    const head = h(0x02014b50, 6, 46);
+    head.writeUInt32LE(at, 42);
+    heads.push(head, name);
+    parts.push(h(0x04034b50, 4, 30), name, data);
+    at += 30 + name.length + data.length;
+  });
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(2, 8); end.writeUInt16LE(2, 10); end.writeUInt32LE(heads.reduce((n, x) => n + x.length, 0), 12); end.writeUInt32LE(at, 16);
+  assert.deepEqual((await readFile(new File([Buffer.concat([...parts, ...heads, end])], "my_spotify_data.zip"))).map((l) => l.name), ["Trip", "Liked on Spotify"]);
   const { spread } = await import("../src/lib/lrc.js");
   assert.deepEqual(spread(c.spread.text, c.spread.length).map((l) => [l.t, l.text]), c.spread.lines);
 });
