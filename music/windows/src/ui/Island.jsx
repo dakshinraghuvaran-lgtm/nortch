@@ -6,7 +6,7 @@ import { another, lookAgain, lyrics, showLyrics } from "../lib/lyrics.js";
 import { lineAt, openLyrics, toLrc } from "../lib/lrc.js";
 import { prefs, toast } from "../lib/store.js";
 import { clock } from "../lib/words.js";
-import { ask, Cover, go, nav, openMenu, shut, Slider, Tap } from "./bits.jsx";
+import { ask, Cover, go, nav, openMenu, shut, Slider, sure, Tap } from "./bits.jsx";
 import { Artists, LikeButton, songMenu } from "./Songs.jsx";
 import { Face } from "./Hello.jsx";
 import { useGlass } from "./glass.js";
@@ -153,7 +153,7 @@ function Lyrics({ s }) {
   const tools = (e) => openMenu(e, [
     ["", "Paste my own lyrics", paste],
     ...(text && (!l.shown.synced || l.mine) ? [["", l.shown.guess ? "Tap along to time them exactly" : "Time them myself", () => ask(<TapSync s={s} text={text} />)]] : []),
-    ...(l.mine ? [["", "Remove my lyrics", () => dropLyrics(s.id)]] : []),
+    ...(l.mine ? [["", "Remove my lyrics", () => sure("Remove these lyrics?", "They go away for everyone in your cloud. The app then looks online for others.", "Remove", () => dropLyrics(s.id))]] : []),
     ...(!l.mine && l.others > 0 ? [["", "Not right, try another", another]] : []),
     ...(!l.mine ? [["", "Look online again", lookAgain]] : []),
     ...(l.modes?.length ? [null, ...l.modes.map((m) => ["", `${m === mode ? "✓ " : ""}${{ auto: "Letters: automatic", latin: "Letters: English", mixed: "Letters: Tamil + English words", native: "Letters: as written", both: "Letters: both" }[m]}`, () => prefs.set({ letters: m })])] : []),

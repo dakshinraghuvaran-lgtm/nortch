@@ -25,9 +25,18 @@ import kotlinx.coroutines.launch
 /** The song on the home screen, with a small hello. */
 class Widget : AppWidgetProvider() {
     override fun onUpdate(c: Context, m: AppWidgetManager, ids: IntArray) = update()
+    override fun onReceive(c: Context, i: Intent) {
+        if (i.action != NEXT) return super.onReceive(c, i)
+        // (With the app closed there's no list yet: play brings it back.)
+        if (Deck.player.mediaItemCount == 0) runCatching { play().send() } else { Deck.connect(app); Deck.next() }
+    }
 
     companion object {
+        private const val NEXT = "com.nortch.music.NEXT"
         private var was = ""
+        /** Whether this phone's home screen lets an app offer its widget (Android 8 and later). */
+        fun canAsk() = android.os.Build.VERSION.SDK_INT >= 26 && AppWidgetManager.getInstance(app)?.isRequestPinAppWidgetSupported == true
+        fun ask() { if (android.os.Build.VERSION.SDK_INT >= 26) AppWidgetManager.getInstance(app)?.requestPinAppWidget(ComponentName(app, Widget::class.java), null, null) }
         fun update() {
             val m = AppWidgetManager.getInstance(app) ?: return
             val me = ComponentName(app, Widget::class.java)
@@ -52,14 +61,14 @@ class Widget : AppWidgetProvider() {
                 v.setImageViewResource(R.id.play, if (d.on) R.drawable.ic_pause else R.drawable.ic_play)
                 v.setContentDescription(R.id.play, if (d.on) "Pause" else "Play")
                 v.setViewVisibility(R.id.next, if (s == null) View.GONE else View.VISIBLE)
-                v.setOnClickPendingIntent(R.id.play, key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
-                v.setOnClickPendingIntent(R.id.next, key(KeyEvent.KEYCODE_MEDIA_NEXT))
+                v.setOnClickPendingIntent(R.id.play, play())
+                v.setOnClickPendingIntent(R.id.next, PendingIntent.getBroadcast(app, 6, Intent(app, Widget::class.java).setAction(NEXT), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
                 v.setOnClickPendingIntent(R.id.widget, PendingIntent.getActivity(app, 5, Intent(app, MainActivity::class.java).putExtra("now", s != null), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
                 runCatching { m.updateAppWidget(me, v) }
             }
         }
-        /** The same as a headset's button: it also starts the music with the app closed. */
-        private fun key(code: Int): PendingIntent = PendingIntent.getBroadcast(app, code, Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(ComponentName(app, MediaButtonReceiver::class.java)).putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, code)), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        /** The same as a headset's button: it also starts the music with the app closed. (Only play works this way, Media3 drops the others.) */
+        private fun play(): PendingIntent = PendingIntent.getBroadcast(app, 5, Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(ComponentName(app, MediaButtonReceiver::class.java)).putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
         /** (Widgets can't use the app's fonts, so the hello is a picture.) */
         private fun hello(text: String, face: String, hue: Int): Bitmap {

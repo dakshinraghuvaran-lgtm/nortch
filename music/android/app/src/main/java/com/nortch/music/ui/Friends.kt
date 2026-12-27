@@ -1,5 +1,6 @@
 package com.nortch.music.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -102,7 +103,7 @@ fun together(m: Member) { Nav.now = false; Deck.follow(m.id); say("You're listen
             }
             Tabs(listOf("7" to "Week", "30" to "Month"), span) { span = it }
         }
-        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Show my listening time to friends"); Small(if (c.me?.time == true) "They see your time a day, for the last 30 days." else "Off: only you see it.", lines = 2) }; Check(c.me?.time == true) { Cloud.showTime(it) } }
+        Row(Modifier.clickable(null, null) { Cloud.showTime(c.me?.time != true) }.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Show my listening time to friends"); Small(if (c.me?.time == true) "They see your time a day, for the last 30 days." else "Off: only you see it.", lines = 2) }; Check(c.me?.time == true) { Cloud.showTime(it) } }
         if (rows.size > 1) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Card).padding(vertical = 6.dp)) {
             val top = rows.maxOf { it.week }.coerceAtLeast(1)
             rows.forEach { r ->

@@ -390,7 +390,7 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
                 val used = remember(c.songs) { c.songs.sumOf { it.bytes } }
                 Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(Card2)) { Box(Modifier.fillMaxWidth((used / ROOM.toFloat()).coerceIn(0.005f, 1f)).fillMaxHeight().background(Hot)) }
                 Small("${size(used)} of ${size(ROOM)} used")
-                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Make big files smaller"); Small(if (shrink) "You'll hardly hear it, and they take a third of the room and data." else "Off: your files are kept exactly as they are.", lines = 2) }; Check(shrink) { Prefs.shrink(it) } }
+                Row(Modifier.clickable(null, null) { Prefs.shrink(!shrink) }, verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Make big files smaller"); Small(if (shrink) "You'll hardly hear it, and they take a third of the room and data." else "Off: your files are kept exactly as they are.", lines = 2) }; Check(shrink) { Prefs.shrink(it) } }
             }
         }
         if (items.isNotEmpty()) item {
@@ -453,6 +453,7 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
                 Go("Something special", "Greetings, a letter, special days and a hidden playlist for one person.") { Nav.go(View.Special(null)) }
                 Go("Playlists from Spotify", "Bring their names, and find the songs in your cloud.") { Nav.go(View.Bring) }
                 Go("Your Wrapped", "The year in music, so far.") { Nav.go(View.Wrapped(Calendar.getInstance().run { get(Calendar.YEAR) - if (get(Calendar.MONTH) == 0) 1 else 0 })) }
+                if (com.nortch.music.Widget.canAsk()) Go("Put it on your home screen", "A small player with a hello.") { com.nortch.music.Widget.ask() }
                 Title("How it sounds and looks", Modifier.padding(top = 14.dp), 19.sp)
                 Tabs(Deck.EQ.map { it.key to it.value.first }, eq, Modifier.horizontalScroll(rememberScrollState())) { Prefs.eq(it) }
                 Switched("Same loudness for every song", "Loud songs are turned down a little.", level) { Prefs.level(it) }
@@ -461,7 +462,7 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
                 Tabs(listOf("auto" to "Auto", "latin" to "English", "native" to "As written", "both" to "Both"), letters, Modifier.horizontalScroll(rememberScrollState())) { Prefs.letters(it) }
                 Small("Auto: Tamil in Tamil, other languages in English letters.", lines = 2)
                 Title("On this phone", Modifier.padding(top = 14.dp), 19.sp)
-                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Download on Wi-Fi only"); Small("Playing still uses mobile data.") }; Check(wifi) { Files.onlyWifi(it) } }
+                Row(Modifier.clickable(null, null) { Files.onlyWifi(!wifi) }, verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Download on Wi-Fi only"); Small("Playing still uses mobile data.") }; Check(wifi) { Files.onlyWifi(it) } }
                 Small("${many(saved.count { it.value >= 1f }, "song")} downloaded, ${size(used.first)}. ${size(used.second)} kept because you played them; the oldest make room by themselves.", lines = 4)
                 androidx.compose.foundation.layout.FlowRow(Modifier.padding(vertical = 6.dp), Arrangement.spacedBy(10.dp), Arrangement.spacedBy(8.dp)) {
                     Pill("Download everything") { Files.download(c.songs) }
@@ -474,5 +475,5 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
         }
     }
 }
-@Composable private fun Switched(name: String, about: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name(name); Small(about, lines = 2) }; Check(on, set) }
+@Composable private fun Switched(name: String, about: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.clickable(null, null) { set(!on) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name(name); Small(about, lines = 2) }; Check(on, set) }
 @Composable private fun Go(name: String, about: String, open: () -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).clickable(onClick = open).padding(16.dp, 13.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name(name); Small(about, lines = 2) }; Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(24.dp), Soft) }

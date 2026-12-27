@@ -276,7 +276,7 @@ private fun melt(b: android.graphics.Bitmap): ImageBitmap {
     val level by Prefs.level.collectAsStateWithLifecycle()
     Title("Sound", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), 23.sp)
     Deck.EQ.forEach { (k, v) -> Line(onClick = { Prefs.eq(k) }) { Name(v.first, Modifier.weight(1f), if (k == eq) Hot else Paper); if (k == eq) Icon(Icons.Rounded.Check, "Chosen", Modifier.size(20.dp), Hot) } }
-    Line { Column(Modifier.weight(1f)) { Name("Same loudness for every song"); Small("Loud songs are turned down a little.") }; Check(level) { Prefs.level(it) } }
+    Line(onClick = { Prefs.level(!level) }) { Column(Modifier.weight(1f)) { Name("Same loudness for every song"); Small("Loud songs are turned down a little.") }; Check(level) { Prefs.level(it) } }
 }
 
 @Composable private fun Seek(s: Song) {
@@ -401,9 +401,10 @@ private fun melt(b: android.graphics.Bitmap): ImageBitmap {
     Title("Lyrics", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), 23.sp)
     if (w.modes.isNotEmpty()) Tabs(w.modes.map { it to mapOf("auto" to "Auto", "latin" to "English", "mixed" to "Mixed", "native" to "As written", "both" to "Both").getValue(it) }, letters, Modifier.padding(20.dp, 6.dp)) { Prefs.letters(it) }
     if (w.guess || w.plain.isNotEmpty()) Line(onClick = { Nav.shut(); Nav.timing = s to w.plain }) { Icon(Icons.Rounded.TouchApp, null, Modifier.size(23.dp), Hot); Column { Name("Tap along to time them"); Small(if (w.guess) "They move by a guess now." else "Then they move with the song.") } }
+    else if (w.mine && w.synced) Choice(Icons.Rounded.TouchApp, "Time them again") { Nav.shut(); Nav.timing = s to w.lines.joinToString("\n") { it.text } }
     Choice(Icons.Rounded.ContentPaste, if (w.mine) "Edit the pasted lyrics" else "Paste lyrics") { Nav.open { Paste(s) } }
     if (w.others > 0) Choice(Icons.Rounded.SwapHoriz, "Not the right ones? Try others") { Lyrics.another() }
-    if (w.mine) Choice(Icons.Rounded.Delete, "Remove the pasted lyrics", true) { Cloud.dropLyrics(s.id) } else Choice(Icons.Rounded.Refresh, "Look again") { Lyrics.again() }
+    if (w.mine) Choice(Icons.Rounded.Delete, "Remove the pasted lyrics", true) { Nav.open { Sure("Remove these lyrics?", "They go away for everyone in your cloud. The app then looks online for others.", "Remove") { Cloud.dropLyrics(s.id) } } } else Choice(Icons.Rounded.Refresh, "Look again") { Lyrics.again() }
 }
 
 private fun toLrc(l: List<Pair<Long, String>>) = l.joinToString("\n") { (t, x) -> "[%02d:%05.2f] %s".format(java.util.Locale.US, t / 60000, t % 60000 / 1000.0, x) }
