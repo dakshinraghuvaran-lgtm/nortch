@@ -4,7 +4,7 @@
  */
 import { store, prefs } from "./store.js";
 import { cloud, watchLyrics } from "./cloud.js";
-import { openLyrics } from "./lrc.js";
+import { openLyrics, spread } from "./lrc.js";
 import { pickLyrics } from "../../../../src/lib/lyricsPick.js";
 
 const call = (cmd, args) => (window.__TAURI_INTERNALS__ ? import("@tauri-apps/api/core").then((t) => t.invoke(cmd, args)) : window.__findLyrics ? window.__findLyrics(args) : Promise.reject(new Error("only in the app")));
@@ -50,8 +50,11 @@ async function look(song, t, fresh) {
 }
 function put() {
   if (mine) {
-    const l = openLyrics(mine.body);
-    const pasted = { ...l, source: "you", script: /[\u0B80-\u0BFF]/.test(mine.body) ? "native" : "latin", lines: l.lines };
+    let l = openLyrics(mine.body);
+    // Only words: they move by a guess, until someone taps along.
+    const guess = l.synced ? [] : spread(l.plain, song()?.ms);
+    if (guess.length) l = { ...l, synced: true, lines: guess, guess: true };
+    const pasted = { ...l, source: "you", script: /[\u0B80-\u0BFF]/.test(mine.body) ? "native" : "latin" };
     return lyrics.set({ state: "found", shown: pasted, mine: true, others: 0, modes: [] });
   }
   if (!found) return;

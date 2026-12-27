@@ -64,10 +64,57 @@ export function rangeOf(header, size) {
   return from <= to ? { from, to } : false;
 }
 
+/**
+ * "Continue with Google" for the apps: Google doesn't allow signing in inside an app's own window,
+ * so the app opens this page in the browser. What it needs is after the # (never sent anywhere):
+ * k (Firebase's public web key), p (the project), to (the app, or its port on the PC), s (a secret
+ * the app made up). The sign-in goes back locked with that secret, so only that app can use it.
+ */
+const PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nortch Music</title>
+<style>:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:18px;text-align:center;font:17px/1.5 system-ui,sans-serif;color:#f3f0ea;background:radial-gradient(900px 600px at 50% -10%,#ff7a5966,transparent 70%),#0e0d12;padding:24px;box-sizing:border-box}h1{font-size:30px;margin:0}p{margin:0;color:#c9c3d0;max-width:26em}button,a{font:600 17px system-ui,sans-serif;color:#21100a;background:#ff7a59;border:0;border-radius:99px;padding:14px 28px;cursor:pointer;text-decoration:none}[hidden]{display:none}</style>
+<h1>Nortch Music</h1><p id="t">Sign in with your Google account, then you go straight back to the app.</p><button id="b" disabled>Continue with Google</button><a id="a" hidden>Back to the app</a>
+<script type="module">
+const q = new URLSearchParams(location.hash.slice(1)), t = document.getElementById("t"), b = document.getElementById("b"), a = document.getElementById("a");
+history.replaceState(null, "", location.pathname);
+const V = "https://www.gstatic.com/firebasejs/13.5.1/";
+try {
+  const [{ initializeApp }, { getAuth, inMemoryPersistence, setPersistence, GoogleAuthProvider, signInWithPopup, signOut }] = await Promise.all([import(V + "firebase-app.js"), import(V + "firebase-auth.js")]);
+  const project = q.get("p"), auth = getAuth(initializeApp({ apiKey: q.get("k"), projectId: project, authDomain: project + ".firebaseapp.com" }));
+  await setPersistence(auth, inMemoryPersistence);
+  b.disabled = false;
+  b.onclick = async () => {
+    b.disabled = true;
+    try {
+      const google = new GoogleAuthProvider();
+      google.setCustomParameters({ prompt: "select_account" });
+      const id = GoogleAuthProvider.credentialFromResult(await signInWithPopup(auth, google)).idToken;
+      signOut(auth);
+      const raw = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+      const key = await crypto.subtle.importKey("raw", raw(q.get("s")), "AES-GCM", false, ["encrypt"]);
+      const iv = crypto.getRandomValues(new Uint8Array(12)), box = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(id)));
+      const sent = btoa(String.fromCharCode(...iv, ...box)).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=/g, "");
+      const to = q.get("to"), url = /^\\d{4,5}$/.test(to) ? "http://127.0.0.1:" + to + "/?t=" + sent : "nortchmusic://sign-in?t=" + sent;
+      t.textContent = "You're signed in. Going back to the app\u2026";
+      b.hidden = true; a.hidden = false; a.href = url;
+      location.href = url;
+    } catch (e) {
+      console.error(e);
+      b.disabled = false;
+      t.textContent = { "auth/operation-not-allowed": "Google sign-in isn't switched on in Firebase yet.", "auth/unauthorized-domain": "This address isn't in Firebase's list of authorized domains yet: " + location.hostname, "auth/popup-closed-by-user": "The Google window was closed. Try again.", "auth/cancelled-popup-request": "The Google window was closed. Try again.", "auth/popup-blocked": "Your browser blocked the Google window. Allow pop-ups here, then try again." }[e.code] || "That didn't work. Try again in a moment.";
+    }
+  };
+} catch (e) {
+  console.error(e);
+  t.textContent = q.get("k") ? "Google can't be reached right now. Check the internet, then try again from the app." : "Open this from the app: Continue with Google.";
+  b.hidden = true;
+}
+</script></html>`;
+
 export async function handle(req, env, check = whoIs) {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   const url = new URL(req.url);
   if (url.pathname === "/") return say(200, "Nortch Music is working.");
+  if (url.pathname === "/sign-in") return new Response(PAGE, { headers: { "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "strict-origin", "X-Frame-Options": "DENY" } });
   const key = decodeURIComponent(url.pathname.slice(1));
   if (!/^[\w-]{1,128}\/[\w.-]{1,100}$/.test(key)) return say(404, "not found");
 

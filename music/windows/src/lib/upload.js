@@ -1,9 +1,9 @@
 /*
- * Songs from this PC into the cloud: reads their name, singer and cover, makes big files
- * smaller (Opus, sounds the same at a third of the size), and sends them.
+ * Songs from this PC into the cloud: reads their name, singer and cover, and sends them as they
+ * are (or smaller, as Opus, when that's chosen).
  */
 import { store, prefs, toast } from "./store.js";
-import { cloud, newId, addSong } from "./cloud.js";
+import { cloud, newId, addSong, putAway } from "./cloud.js";
 import { sendFile, keepCopy } from "./files.js";
 import { cleanTag, fromFileName } from "./words.js";
 
@@ -52,6 +52,7 @@ async function work() {
     }
   };
   await Promise.all([run(), run()]);
+  putAway();
   uploads.set({ busy: false });
   const { items } = uploads.get();
   const n = items.filter((x) => x.step === "done").length;
@@ -64,6 +65,8 @@ const hashes = new Set();
 async function one(id, file) {
   const data = await file.arrayBuffer();
   const hash = hex(await crypto.subtle.digest("SHA-256", data));
+  // (What's already there isn't known in the first second after signing in.)
+  while (!cloud.get().loaded && navigator.onLine) await new Promise((r) => setTimeout(r, 200));
   if (hashes.has(hash) || cloud.get().songs.some((s) => s.hash === hash)) return set(id, { step: "have" });
   hashes.add(hash);
   try {
@@ -72,9 +75,11 @@ async function one(id, file) {
     let blob = new Blob([data], { type: kind(file) });
     const want = RATE[prefs.get().quality];
     const rate = info.ms ? (blob.size * 8000) / info.ms : 0;
-    if (want && (rate > want * 1.25 || blob.size > 24e6)) {
+    const loud = await loudness(data).catch(() => 0);
+    // (Files the cloud wouldn't take whole are made smaller whatever was chosen.)
+    if ((want && rate > want * 1.25) || blob.size > 48e6) {
       set(id, { step: "shrink", part: 0 });
-      const smaller = await shrink(blob, want, (p) => set(id, { part: p })).catch((e) => (console.warn("shrink", e), null));
+      const smaller = await shrink(blob, want || 192000, (p) => set(id, { part: p })).catch((e) => (console.warn("shrink", e), null));
       if (smaller && smaller.size < blob.size) blob = smaller;
     }
     if (blob.size > 50e6) throw Object.assign(new Error("big"), { status: 413 });
@@ -85,12 +90,34 @@ async function one(id, file) {
     const path = await sendFile(blob, `${id}.${ext}`, (p) => set(id, { part: p }));
     await keepCopy(id, blob, blob.type).catch(() => {});
     const { picture, ...rest } = info;
-    addSong(id, { ...rest, file: path, mime: blob.type, bytes: blob.size, cover, color, hash });
+    addSong(id, { ...rest, file: path, mime: blob.type, bytes: blob.size, cover, color, hash, loud });
     set(id, { step: "done", part: 1 });
   } catch (e) {
     hashes.delete(hash);
     throw e;
   }
+}
+
+/**
+ * How loud a song is, in dB: the average of its louder parts. The player turns the loud ones down
+ * a little, so songs from different years sound as loud as each other.
+ */
+let turnOf = Promise.resolve();
+function loudness(data) {
+  // One at a time, and at a low rate: a whole song decoded takes a lot of memory.
+  const job = turnOf.then(async () => {
+    const b = await new OfflineAudioContext(1, 1, 11025).decodeAudioData(data.slice(0));
+    return Math.round(level(b.getChannelData(0), 4410) * 10) / 10;
+  });
+  turnOf = job.catch(() => {});
+  return job;
+}
+export function level(x, block) {
+  const e = [];
+  for (let i = 0; i + block <= x.length; i += block) { let s = 0; for (let j = i; j < i + block; j++) s += x[j] * x[j]; e.push(s / block); }
+  const mean = (l) => l.reduce((a, b) => a + b, 0) / (l.length || 1);
+  const heard = e.filter((v) => v > 1e-5), m = mean(heard.filter((v) => v > mean(heard) / 10));
+  return m > 0 ? 10 * Math.log10(m) : 0;
 }
 
 async function tags(file) {

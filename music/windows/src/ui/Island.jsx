@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ListMusic, MicVocal, Moon, MoreHorizontal, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume1, Volume2, VolumeX, X } from "lucide-react";
+import { ChevronDown, Headphones, ListMusic, MicVocal, Moon, MoreHorizontal, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume1, Volume2, VolumeX, X } from "lucide-react";
 import { cloud, dropLyrics, saveLyrics } from "../lib/cloud.js";
 import { clearExtra, deck, dropExtra, previous, queue, repeat, seek, setVolume, shuffle, skip, skipTo, sleepIn, toggle } from "../lib/player.js";
 import { another, lookAgain, lyrics, showLyrics } from "../lib/lyrics.js";
@@ -8,6 +8,10 @@ import { prefs, toast } from "../lib/store.js";
 import { clock } from "../lib/words.js";
 import { ask, Cover, go, nav, openMenu, shut, Slider, Tap } from "./bits.jsx";
 import { Artists, LikeButton, songMenu } from "./Songs.jsx";
+import { Face } from "./Hello.jsx";
+import { useGlass } from "./glass.js";
+import { coverUrl } from "../lib/files.js";
+
 
 export const useSong = () => { const id = queue.use((q) => q.now); return cloud.use((v) => v.song[id]); };
 
@@ -53,10 +57,11 @@ const sleepMenu = (e) => openMenu(e, [
 export function Island() {
   const s = useSong();
   const open = nav.use((v) => v.now);
+  const glass = useGlass(30, 26);
   const show = (panel) => nav.set((v) => ({ now: true, panel: panel ?? v.panel ?? "lyrics" }));
   if (!s || open) return null;
   return (
-    <div className="island">
+    <div className="island glass" ref={glass}>
       <button className="what" onClick={() => show()} aria-label="Open the player">
         <Cover path={s.cover} size={52} />
         <span className="who"><b>{s.title}</b><small>{s.artist}</small></span>
@@ -85,16 +90,18 @@ export function Now() {
   if (!open || !s) return null;
   return (
     <section className="full" aria-label="Now playing">
+      <Flow path={s.cover} />
+      <div className="melt" key={s.cover}><Cover path={s.cover} /></div>
       <header>
         <Tap label="Close the player" onClick={() => nav.set({ now: false })}><ChevronDown /></Tap>
         {from && <button className="from" onClick={() => go(from.view)}>Playing from <b>{from.label}</b></button>}
         <span className="grow" />
+        <Along />
         <Tap label="Sleep timer" on={!!sleep} onClick={sleepMenu}><Moon /></Tap>
         <div className="tabs"><button className={panel === "lyrics" ? "on" : ""} onClick={() => nav.set({ panel: "lyrics" })}>Lyrics</button><button className={panel === "queue" ? "on" : ""} onClick={() => nav.set({ panel: "queue" })}>Queue</button></div>
       </header>
       <div className="stage">
         <div className="side">
-          <Cover path={s.cover} className="art" />
           <div className="name"><div><h1>{s.title}</h1><Artists of={s.artist} /></div><LikeButton id={s.id} /><Tap label="More" onClick={(e) => openMenu(e, songMenu(s))}><MoreHorizontal /></Tap></div>
           <Seek />
           <Buttons big />
@@ -104,6 +111,18 @@ export function Now() {
       </div>
     </section>
   );
+}
+
+/** The cover's own colors, slowly moving behind everything. */
+function Flow({ path }) {
+  const [url, setUrl] = useState(null);
+  useEffect(() => { let on = true; coverUrl(path).then((u) => on && setUrl(u), () => on && setUrl(null)); return () => { on = false; }; }, [path]);
+  return <div className="flow" aria-hidden>{url && <div key={url}><img src={url} alt="" /><img src={url} alt="" /><img src={url} alt="" /></div>}</div>;
+}
+function Along() {
+  const id = deck.use((d) => d.along), members = cloud.use((v) => v.members);
+  const m = id && members.find((x) => x.id === id);
+  return m ? <button className="btn" onClick={() => deck.set({ along: null })}><Headphones />With {m.name.split(" ")[0]}<X /></button> : null;
 }
 
 function QueuePanel() {
@@ -133,7 +152,7 @@ function Lyrics({ s }) {
   const text = l.shown && (l.shown.synced ? l.shown.lines.map((x) => x.text).join("\n") : l.shown.plain);
   const tools = (e) => openMenu(e, [
     ["", "Paste my own lyrics", paste],
-    ...(text && !l.shown.synced ? [["", "Time them myself", () => ask(<TapSync s={s} text={text} />)]] : []),
+    ...(text && (!l.shown.synced || l.mine) ? [["", l.shown.guess ? "Tap along to time them exactly" : "Time them myself", () => ask(<TapSync s={s} text={text} />)]] : []),
     ...(l.mine ? [["", "Remove my lyrics", () => dropLyrics(s.id)]] : []),
     ...(!l.mine && l.others > 0 ? [["", "Not right, try another", another]] : []),
     ...(!l.mine ? [["", "Look online again", lookAgain]] : []),
@@ -150,10 +169,10 @@ function Lyrics({ s }) {
           <div className="lnote">
             {l.state === "instrumental" ? <p>No words in this one. Just the music.</p>
               : l.state === "offline" ? <p>Lyrics need internet the first time. They'll show here once you're online.</p>
-              : <p>Lyrics aren't available right now. We'll update them once they're available.</p>}
+              : <><Face name="nolyrics" className="bigface" /><p>Lyrics aren't available right now. We'll update them once they're available.</p></>}
             <button className="btn" onClick={paste}>Paste lyrics</button>
           </div>
-        ) : l.shown.synced ? <Timed lines={l.shown.lines} /> : <div className="words">{l.shown.plain.split("\n").map((x, i) => <p key={i}>{x || "\u00a0"}</p>)}</div>}
+        ) : l.shown.synced ? <Timed key={s.id} lines={l.shown.lines} /> : <div className="words">{l.shown.plain.split("\n").map((x, i) => <p key={i}>{x || "\u00a0"}</p>)}</div>}
     </div>
   );
 }
@@ -171,7 +190,7 @@ function Timed({ lines }) {
   return (
     <div className="timed" ref={el} onWheel={hold} onPointerDown={hold}>
       {lines.map((l, n) => (
-        <button key={n} className={n === i ? "on" : n < i ? "was" : ""} onClick={() => { free.current = 0; seek(l.t); }}>
+        <button key={n} className={n === i ? "on" : n < i ? "was" : ""} style={{ "--far": Math.min(4, Math.abs(n - i)) }} onClick={() => { free.current = 0; seek(l.t); }}>
           {n === i && l.ws?.length ? <Words l={l} /> : l.text || "♪"}
           {l.sub && <small>{l.sub}</small>}
         </button>
@@ -194,7 +213,7 @@ function Paste({ s }) {
     <>
       <h2>Lyrics for {s.title}</h2>
       <textarea autoFocus rows={13} value={text} onChange={(e) => setText(e.target.value)} placeholder={"Paste the words here.\nTimed lyrics work too: [01:02.34] words"} />
-      <p className="soft">{!text.trim() ? "They're saved in your cloud, for every device." : l.synced ? `Timed lyrics, ${l.lines.length} lines.` : "Without timings. You can add those next, by tapping along."}</p>
+      <p className="soft">{!text.trim() ? "They're saved in your cloud, for every device." : l.synced ? `Timed lyrics, ${l.lines.length} lines.` : "They'll move with the song by a guess. Tap along to make it exact."}</p>
       <div className="row end"><button className="btn" onClick={shut}>Cancel</button>{text.trim() && !l.synced && <button className="btn" onClick={() => { save(); ask(<TapSync s={s} text={text} />); }}>Save and time them</button>}<button className="btn main" disabled={!text.trim()} onClick={save}>Save</button></div>
     </>
   );

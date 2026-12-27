@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowDownToLine, CircleCheck, Disc3, Heart, ListEnd, ListPlus, ListStart, MicVocal, MoreHorizontal, Pause, Pencil, Play, Plus, Trash2, User, X } from "lucide-react";
+import { ArrowDownToLine, CircleCheck, Disc3, Heart, ListEnd, ListPlus, ListStart, MicVocal, MoreHorizontal, Pause, Pencil, Play, Plus, Send, Sparkles, Trash2, User, X } from "lucide-react";
 import { addToList, cloud, editSong, like, newList, removeSong, takeFromList, uid } from "../lib/cloud.js";
 import { addLast, addNext, deck, playList, queue, toggle } from "../lib/player.js";
 import { download, forget, getting, saved } from "../lib/files.js";
@@ -8,6 +8,9 @@ import { clock } from "../lib/words.js";
 import { singers } from "../lib/wrapped.js";
 import { toast } from "../lib/store.js";
 import { ask, Cover, go, nav, openMenu, shut, sure, Tap } from "./bits.jsx";
+import { feel, hearts } from "./Hello.jsx";
+import { sendSong } from "./Friends.jsx";
+import { addOurs } from "./Gift.jsx";
 
 export const songMenu = (s, extra = []) => {
   const v = cloud.get();
@@ -18,6 +21,8 @@ export const songMenu = (s, extra = []) => {
     [<ListEnd />, "Add to queue", () => addLast([s.id])],
     [<ListPlus />, "Add to playlist", () => ask(<PickList songs={[s.id]} />)],
     [<Heart />, v.liked[s.id] ? "Remove from liked" : "Like", () => like(s.id, !v.liked[s.id])],
+    [<Send />, "Send to a friend", () => sendSong(s)],
+    ...Object.values(v.gifts).map((g) => [<Sparkles />, `Hide for ${g.nick || v.members.find((m) => m.id === g.id)?.name || "them"}`, () => addOurs(g.id, s.id)]),
     null,
     ...singers(s.artist).slice(0, 3).map((a) => [<User />, `Go to ${a}`, () => go({ at: "artist", id: a })]),
     ...(s.album ? [[<Disc3 />, "Go to album", () => go({ at: "album", id: s.album })]] : []),
@@ -78,10 +83,10 @@ function EditSong({ s }) {
 
 export function LikeButton({ id }) {
   const on = cloud.use((v) => !!v.liked[id]);
-  return <Tap label={on ? "Remove from liked" : "Like"} on={on} className="like" onClick={(e) => { e.stopPropagation(); like(id, !on); }}><Heart fill={on ? "currentColor" : "none"} /></Tap>;
+  return <Tap label={on ? "Remove from liked" : "Like"} on={on} className="like" onClick={(e) => { e.stopPropagation(); like(id, !on); if (!on) { const r = e.currentTarget.getBoundingClientRect(); hearts(r.left + r.width / 2, r.top + r.height / 2); feel("liked"); } }}><Heart fill={on ? "currentColor" : "none"} /></Tap>;
 }
 
-function Row({ s, i, ids, from, list, plays, album }) {
+function Row({ s, i, ids, from, list, plays, album, tag }) {
   const now = queue.use((q) => q.now === s.id);
   const on = deck.use((d) => now && d.on);
   const kept = saved.use((v) => !!v[s.id]?.keep);
@@ -96,7 +101,7 @@ function Row({ s, i, ids, from, list, plays, album }) {
       </button>
       {!album && <Cover path={s.cover} size={42} />}
       <span className="who"><b>{s.title}</b><Artists of={s.artist} /></span>
-      <span className="alb">{plays ? `${plays} plays` : s.album && <button onClick={() => go({ at: "album", id: s.album })}>{s.album}</button>}</span>
+      <span className="alb">{tag ? tag(s) : plays ? `${plays} plays` : s.album && <button onClick={() => go({ at: "album", id: s.album })}>{s.album}</button>}</span>
       <span className="state">{part !== undefined ? <span className="ring" style={{ "--p": part }} title="Downloading" /> : kept ? <CircleCheck className="here" aria-label="Downloaded" /> : null}</span>
       <LikeButton id={s.id} />
       <span className="len">{clock(s.ms)}</span>
@@ -110,9 +115,9 @@ export function Artists({ of }) {
   return <span className="artists">{names.map((a, i) => <span key={a + i}>{i > 0 && ", "}<button onClick={(e) => { e.stopPropagation(); go({ at: "artist", id: a }); }}>{a}</button></span>)}</span>;
 }
 
-export function Songs({ songs, from, list, plays, album }) {
+export function Songs({ songs, from, list, plays, album, tag }) {
   const ids = useMemo(() => songs.map((s) => s.id), [songs]);
-  return <div className="songs">{songs.map((s, i) => <Row key={s.id} s={s} i={i} ids={ids} from={from} list={list} plays={plays?.[s.id]} album={album} />)}</div>;
+  return <div className="songs">{songs.map((s, i) => <Row key={s.id} s={s} i={i} ids={ids} from={from} list={list} plays={plays?.[s.id]} album={album} tag={tag} />)}</div>;
 }
 export const openNow = () => nav.set({ now: true });
 export { MicVocal };

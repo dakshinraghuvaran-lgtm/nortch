@@ -15,7 +15,33 @@ let start = +(localStorage.getItem("nm.at") || 0); // where the last song was le
 
 const songOf = (id) => cloud.get().song[id];
 export const current = () => songOf(queue.get().now);
-const loud = (v) => v * v; // ears aren't linear
+/** How loud song `id` plays: ears aren't linear, and loud songs are turned down to match the rest. */
+const loud = (v, id = A.id) => v * v * (prefs.get().level ? Math.min(1, 10 ** ((-14 - (songOf(id)?.loud || -11)) / 20)) : 1);
+
+/* ---------- equalizer ---------- */
+
+const BANDS = [60, 230, 910, 3600, 14000];
+/** dB for each band. */
+export const EQ = { flat: ["Off", [0, 0, 0, 0, 0]], bass: ["More bass", [6, 4, 0, 0, 1]], voice: ["Clear voices", [-3, 0, 4, 3, 0]], bright: ["Bright", [0, 0, 0, 3, 5]], party: ["Party", [5, 2, -1, 2, 4]], soft: ["Soft night", [1, 1, 0, -3, -5]] };
+let eq = null;
+/** Made the first time it's needed: without it the sound goes straight out. */
+function equal() {
+  const [, db] = EQ[prefs.get().eq] || EQ.flat;
+  if (!eq && !db.some(Boolean)) return;
+  if (!eq) {
+    const c = new AudioContext({ latencyHint: "playback" });
+    const f = BANDS.map((hz, i) => new BiquadFilterNode(c, { type: i ? (i === 4 ? "highshelf" : "peaking") : "lowshelf", frequency: hz, Q: 0.9 }));
+    // Room for what's boosted, so it doesn't crackle.
+    const room = new GainNode(c);
+    [room, ...f].reduce((a, b) => a.connect(b)).connect(c.destination);
+    for (const p of [A, B]) c.createMediaElementSource(p.a).connect(room);
+    eq = { c, f, room };
+  }
+  eq.room.gain.value = 10 ** (-Math.max(0, ...db) / 20);
+  eq.f.forEach((n, i) => { n.gain.value = db[i]; });
+  if (eq.c.state === "suspended") eq.c.resume().catch(() => {});
+}
+{ let was = ""; prefs.sub(() => { const { eq: e, level } = prefs.get(), k = e + level; if (k !== was) { was = k; equal(); if (!fading) A.a.volume = loud(deck.get().volume); } }); }
 
 /* ---------- listening time (Wrapped) ---------- */
 
@@ -85,6 +111,7 @@ let asked = 0;
 async function play(id, from = 0) {
   const mine = ++asked;
   endFade();
+  equal();
   if (B.id === id) [A, B] = [B, A];
   B.a.pause();
   if (A.id !== id) A.a.pause();
@@ -150,9 +177,8 @@ function turn(auto, fade = 0) {
     const t0 = performance.now();
     fading = setInterval(() => {
       const x = Math.min(1, (performance.now() - t0) / (fade * 1000));
-      const v = loud(deck.get().volume);
-      A.a.volume = v * Math.sin((x * Math.PI) / 2);
-      old.a.volume = v * Math.cos((x * Math.PI) / 2);
+      A.a.volume = loud(deck.get().volume) * Math.sin((x * Math.PI) / 2);
+      old.a.volume = loud(deck.get().volume, old.id) * Math.cos((x * Math.PI) / 2);
       if (x === 1) endFade();
     }, 40);
     deck.set({ ms: 0, length: songOf(q.now)?.ms || 0, on: true });
@@ -179,6 +205,7 @@ for (const p of [A, B]) {
 
 /** Plays a list from `id`. from: { label, view } where it's from. */
 export function playList(ids, id, from) {
+  alone();
   const here = ids.filter(songOf);
   if (!here.length) return;
   flush();
@@ -194,6 +221,7 @@ export function pause() {
   show();
 }
 export function toggle() {
+  alone();
   const id = queue.get().now;
   if (!id) {
     const all = cloud.get().songs.map((s) => s.id);
@@ -203,14 +231,16 @@ export function toggle() {
   play(id, A.id === id ? A.a.currentTime * 1000 : deck.get().ms || start);
   start = 0;
 }
-export const skip = () => { if (queue.get().now) { flush(); turn(false); } };
+export const skip = () => { alone(); if (queue.get().now) { flush(); turn(false); } };
 export function previous() {
+  alone();
   if (A.a.currentTime > 4 || !queue.get().now) return seek(0);
   flush();
   queue.set(Q.back(queue.get()));
   play(queue.get().now);
 }
-export function seek(ms) {
+export function seek(ms, by) {
+  if (by !== "along") alone();
   endFade();
   const id = queue.get().now;
   if (A.id === id) { A.a.currentTime = ms / 1000; deck.set({ ms }); if (deck.get().on) playingNow(id, ms, true); } else { deck.set({ ms }); start = ms; }
@@ -230,6 +260,7 @@ export const dropExtra = (i) => queue.set({ extra: queue.get().extra.filter((_, 
 export const clearExtra = () => queue.set({ extra: [] });
 /** A song from the queue screen. */
 export function skipTo(id, extra = false) {
+  alone();
   const q = queue.get();
   flush();
   if (extra) { const i = q.extra.indexOf(id); queue.set({ now: id, extra: q.extra.slice(i + 1) }); }
@@ -243,11 +274,38 @@ export function sleepIn(m) {
 }
 /** Carry on from where another device is. */
 export function takeOver(now) {
+  alone();
   const all = cloud.get().songs.map((s) => s.id);
   flush();
   queue.set(Q.begin({ ...queue.get(), shuffle: false }, all, now.song, { label: "All songs", view: { at: "library" } }));
   play(now.song, now.ms);
 }
+
+/* ---------- listening together: this app does what a friend's does ---------- */
+
+/** deck.along: the friend's id. Touching the player yourself ends it. */
+export function follow(id) {
+  deck.set({ along: id });
+  heardOf = 0;
+  keepUp();
+}
+const alone = () => deck.get().along && deck.set({ along: null });
+let heardOf = 0;
+function keepUp() {
+  const { along } = deck.get();
+  const f = along && cloud.get().members.find((m) => m.id === along), now = f?.now;
+  if (!now || now.at === heardOf) return;
+  heardOf = now.at;
+  if (!songOf(now.song)) return;
+  const at = now.ms + (now.on ? Math.max(0, Math.min(90000, Date.now() - now.at)) : 0);
+  if (queue.get().now !== now.song) {
+    flush();
+    queue.set(Q.begin({ ...queue.get(), shuffle: false, extra: [] }, [now.song], now.song, { label: `${f.name}, together`, view: { at: "friends" } }));
+    if (now.on) play(now.song, at); else deck.set({ on: false, ms: at });
+  } else if (now.on !== deck.get().on) now.on ? play(now.song, at) : pause();
+  else if (now.on && Math.abs(A.a.currentTime * 1000 - at) > 3500) seek(at, "along");
+}
+cloud.sub(keepUp);
 
 /* ---------- Windows' media keys and flyout (and the Nortch) ---------- */
 

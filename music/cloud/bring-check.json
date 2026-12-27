@@ -1,0 +1,30 @@
+{
+  "songs": [
+    { "id": "1", "title": "Morning Lamp", "artist": "Ravi, Meena", "album": "Kite Season" },
+    { "id": "2", "title": "Vaanam Vanthathu", "artist": "Kaviya", "album": "" },
+    { "id": "3", "title": "Home", "artist": "The Paper Cups", "album": "" },
+    { "id": "4", "title": "Home", "artist": "Late Trams", "album": "" },
+    { "id": "5", "title": "Unsigned Song", "artist": "", "album": "" },
+    { "id": "6", "title": "மழை பாடல்", "artist": "Kaviya", "album": "" },
+    { "id": "7", "title": "Slow River (Remix)", "artist": "DJ Olive", "album": "" }
+  ],
+  "find": [
+    ["Morning Lamp - From \"Kite Season\"", "Someone Else", "1"],
+    ["Morning Lamp (feat. Meena)", "Ravi", "1"],
+    ["Vanam Vandhathu", "Kaviya", null],
+    ["Vaanam Vantathu", "Kaviya", "2"],
+    ["Home - 2011 Remaster", "Late Trams", "4"],
+    ["Home", "Nobody Known", null],
+    ["Unsigned Song", "Whoever", "5"],
+    ["மழை பாடல்", "Kaviya", "6"],
+    ["Slow River", "DJ Olive", "7"],
+    ["Never Heard", "Ravi", null]
+  ],
+  "files": [
+    { "name": "Playlist1.json", "text": "{\"playlists\":[{\"name\":\"Trip\",\"items\":[{\"track\":{\"trackName\":\"Home\",\"artistName\":\"Late Trams\",\"albumName\":\"x\"},\"episode\":null},{\"track\":null}]},{\"name\":\"Empty\",\"items\":[]}]}", "lists": [["Trip", ["Home|Late Trams"]]] },
+    { "name": "YourLibrary.json", "text": "{\"tracks\":[{\"artist\":\"Ravi\",\"album\":\"Kite Season\",\"track\":\"Morning Lamp\"}],\"albums\":[]}", "lists": [["Liked on Spotify", ["Morning Lamp|Ravi"]]] },
+    { "name": "road_trip.csv", "text": "\"Track URI\",\"Track Name\",\"Artist Name(s)\"\r\n\"a\",\"He said \"\"hi\"\", then left\",\"A, B\"\r\n\"b\",\"Two\",\"C\"\r\n", "lists": [["road trip", ["He said \"hi\", then left|A, B", "Two|C"]]] },
+    { "name": "mine.txt", "text": "1. Late Trams - Home\nMorning Lamp\n", "lists": [["mine", ["Home|Late Trams", "Morning Lamp|"]]] }
+  ],
+  "spread": { "text": "\none two three\n\nfour\nfive six\n", "length": 100000, "lines": [[7000, "one two three"], [38547, ""], [50170, "four"], [70094, "five six"]] }
+}

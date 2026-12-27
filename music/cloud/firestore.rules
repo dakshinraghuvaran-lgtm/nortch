@@ -14,20 +14,34 @@ service cloud.firestore {
         && request.resource.data.code is string && request.resource.data.code.size() < 60
         && hashing.sha256(request.resource.data.code).toHexString().lower() == 'INVITE_SHA256';
     }
+    function good(m) {
+      return m.name is string && m.name.size() > 0 && m.name.size() <= 40
+        // The @name is really yours.
+        && (!('user' in m) || (m.user is string && getAfter(/databases/$(db)/documents/names/$(m.user)).data.by == me()));
+    }
     match /members/{uid} {
       allow read: if member() || (request.auth != null && uid == me());
       allow create: if request.auth != null && uid == me()
-        && existsAfter(/databases/$(db)/documents/joins/$(me()))
-        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40;
-      allow update: if member() && uid == me()
-        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40;
+        && existsAfter(/databases/$(db)/documents/joins/$(me())) && good(request.resource.data);
+      allow update: if member() && uid == me() && good(request.resource.data);
+    }
+    // @names: the first who takes one has it.
+    match /names/{user} {
+      allow get: if member() || request.auth != null && existsAfter(/databases/$(db)/documents/members/$(me()));
+      allow create: if request.auth != null && existsAfter(/databases/$(db)/documents/members/$(me()))
+        && user.matches('[a-z0-9_.]{3,20}') && request.resource.data.keys().hasOnly(['by']) && request.resource.data.by == me();
+      allow delete: if member() && resource.data.by == me();
     }
 
-    // Everyone's songs together. Only who added one can remove it.
+    // Everyone's songs together, on shelves: one document holds up to 200 songs of one person
+    // ({ by, s: { song: its details } }), so opening the app is a few reads, not thousands.
+    // Friends may correct a song's details; only whose shelf it is can add or remove songs.
     match /songs/{id} {
       allow read: if member();
-      allow create: if member() && request.resource.data.by == me() && request.resource.data.file.matches(me() + '/.*');
-      allow update: if member() && !changed().hasAny(['by', 'file', 'at']);
+      allow create: if member() && id.matches(me() + '_[0-9]{1,3}') && request.resource.data.by == me() && request.resource.data.s is map;
+      allow update: if member() && !changed().hasAny(['by']) && request.resource.data.s is map
+        && (resource.data.by == me()
+          || (changed().hasOnly(['s']) && request.resource.data.s.keys().hasAll(resource.data.s.keys()) && resource.data.s.keys().hasAll(request.resource.data.s.keys())));
       allow delete: if member() && resource.data.by == me();
     }
 
@@ -51,6 +65,34 @@ service cloud.firestore {
     match /years/{id} {
       allow read: if member();
       allow create, update: if member() && id.matches(me() + '_.*') && request.resource.data.by == me();
+    }
+
+    // What someone likes lately (for Blend), and how long they listen a day if they want to show it.
+    match /taste/{uid} {
+      allow read: if member();
+      allow write: if member() && uid == me();
+    }
+    // Only for yourself: where you left off when you don't show what's playing.
+    match /mine/{uid} { allow read, write: if member() && uid == me(); }
+
+    // A song sent to a friend with a few words. Only the two of them see it.
+    match /notes/{id} {
+      allow read: if member() && (resource.data.from == me() || resource.data.to == me());
+      allow create: if member() && request.resource.data.from == me() && request.resource.data.to is string
+        && request.resource.data.text is string && request.resource.data.text.size() <= 1000;
+      allow update: if member() && resource.data.to == me() && changed().hasOnly(['seen']);
+      allow delete: if member() && (resource.data.from == me() || resource.data.to == me());
+    }
+
+    // Something special for one person: their own greetings, letter, days and hidden playlist.
+    // Only who made it and who it's for can see it.
+    match /gifts/{uid} {
+      allow get: if member() && (resource == null || uid == me() || resource.data.from == me());
+      allow list: if member() && resource.data.from == me();
+      allow create: if member() && uid != me() && request.resource.data.from == me();
+      allow update: if member() && !changed().hasAny(['from'])
+        && (resource.data.from == me() || (uid == me() && changed().hasOnly(['opened'])));
+      allow delete: if member() && resource.data.from == me();
     }
 
     // Lyrics someone pasted.

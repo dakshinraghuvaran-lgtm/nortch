@@ -36,3 +36,18 @@ export function lineAt(lines, ms) {
   }
   return a - 1;
 }
+
+/**
+ * Words without timings, moving with the song: longer lines get more time, empty lines are a
+ * breath. A guess (nobody timed them), until someone taps along. (Android: words/Text.kt.)
+ */
+export function spread(text, length) {
+  const rows = (text || "").replace(/\r/g, "").split("\n").map((l) => l.trim());
+  while (rows.length && !rows[0]) rows.shift();
+  while (rows.length && !rows.at(-1)) rows.pop();
+  if (rows.length < 2 || !(length > 20000)) return [];
+  const from = Math.min(18000, length * 0.07), to = length * 0.95;
+  const weight = rows.map((l) => (l ? 8 + [...l.replace(/[^\p{L}\p{N}]/gu, "")].length : 7)), all = weight.reduce((a, b) => a + b, 0);
+  let sum = 0;
+  return rows.map((l, i) => { const t = Math.round(from + ((to - from) * sum) / all); sum += weight[i]; return { t, text: l }; }).filter((l, i, a) => l.text || a[i - 1]?.text);
+}

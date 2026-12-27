@@ -24,7 +24,7 @@ const best = (map, by) => [...map.values()].sort(by);
  */
 export function yearOf(plays, song, year, off = (at) => -new Date(at).getTimezoneOffset() * 60000) {
   const bySong = new Map(), byArtist = new Map(), byAlbum = new Map(), byDay = new Map();
-  const hours = Array(24).fill(0), months = Array(12).fill(0);
+  const hours = Array(24).fill(0), months = Array(12).fill(0), byGenre = new Map(), byYear = new Map(), inMonth = Array.from({ length: 12 }, () => new Map());
   let ms = 0, count = 0, first = null;
   const add = (map, key, p, n) => {
     const x = map.get(key) || { key, plays: 0, ms: 0, song: p.song, songs: new Set() };
@@ -49,6 +49,10 @@ export function yearOf(plays, song, year, off = (at) => -new Date(at).getTimezon
     add(bySong, p.song, p, n);
     for (const a of new Set(singers(s.artist))) add(byArtist, a, p, n);
     if (s.album) add(byAlbum, s.album, p, n);
+    if (s.genre) add(byGenre, s.genre, p, n);
+    if (s.year > 1900 && s.year <= year) byYear.set(s.year, (byYear.get(s.year) || 0) + p.ms);
+    const m = inMonth[local.getUTCMonth()];
+    m.set(p.song, (m.get(p.song) || 0) + p.ms);
   }
   const top = (x) => ({ key: x.key, plays: x.plays, ms: x.ms, song: x.song, songs: x.songs.size });
   const days = [...byDay.keys()].sort((a, b) => a - b);
@@ -57,6 +61,10 @@ export function yearOf(plays, song, year, off = (at) => -new Date(at).getTimezon
     run = i && days[i - 1] === d - 1 ? run + 1 : 1;
     if (run >= streak.days) streak = { days: run, to: d * 864e5 };
   });
+  // The listening age: most people love the songs of when they were 20.
+  const years = [...byYear].sort((a, b) => a[0] - b[0]), dated = years.reduce((n, x) => n + x[1], 0);
+  let half = 0;
+  const middle = years.find((x) => (half += x[1]) * 2 >= dated)?.[0];
   const big = [...byDay].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0];
   return {
     year, ms, plays: count, songs: [...bySong.values()].filter((x) => x.plays).length, artists: [...byArtist.values()].filter((x) => x.plays).length, days: days.length,
@@ -64,6 +72,10 @@ export function yearOf(plays, song, year, off = (at) => -new Date(at).getTimezon
     topArtists: best(byArtist, (a, b) => b.ms - a.ms || (a.key < b.key ? -1 : 1)).slice(0, 10).map(top),
     topAlbum: best(byAlbum, (a, b) => b.ms - a.ms || (a.key < b.key ? -1 : 1)).slice(0, 1).map(top)[0] || null,
     first, bigDay: big ? { day: big[0] * 864e5, ms: big[1] } : null, streak, hours, months,
+    genres: best(byGenre, (a, b) => b.ms - a.ms || (a.key < b.key ? -1 : 1)).slice(0, 5).map((x) => [x.key, x.ms]),
+    age: middle && dated * 2 > ms ? year - middle + 20 : 0,
+    /** The song of each month (null: nothing played). */
+    chapters: inMonth.map((m) => [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] || null),
     // What friends may see of it.
     share: {
       ms,

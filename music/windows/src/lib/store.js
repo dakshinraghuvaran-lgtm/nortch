@@ -26,7 +26,10 @@ export function kept(k, start) {
 }
 
 export const prefs = kept("prefs", {
-  quality: "good", // uploads: small | good | original
+  quality: "original", // uploads: small | good | original
+  level: true, // every song as loud as the others
+  eq: "flat",
+  glass: true,
   fade: 0, // seconds songs overlap
   letters: "auto", // lyrics
   lyricSize: 1,

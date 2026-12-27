@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { ArrowDownToLine, ArrowLeft, ArrowRight, House, LibraryBig, Plus, Search as Glass, Settings as Gear, Sparkles, Upload as Up, WifiOff } from "lucide-react";
-import { cloud, forgot, join, leave, signIn, useCode, why } from "../lib/cloud.js";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, House, LibraryBig, Plus, Search as Glass, Users, Settings as Gear, Sparkles, Upload as Up, WifiOff } from "lucide-react";
+import { cloud, forgot, google, googleReady, join, leave, myName, signIn, useCode, why } from "../lib/cloud.js";
 import { deck, leftover, previous, seek, setVolume, skip, toggle } from "../lib/player.js";
 import { tidy, waiting } from "../lib/files.js";
 import { prefs } from "../lib/store.js";
@@ -10,6 +10,9 @@ import { Collection, Home, Library, makeList, Search } from "./Views.jsx";
 import { Island, Now, useSong } from "./Island.jsx";
 import { Settings, Uploads } from "./More.jsx";
 import { Wrapped } from "./Wrapped.jsx";
+import { Blend, Friends } from "./Friends.jsx";
+import { Bring } from "./Bring.jsx";
+import { GiftMaker, Letter, Ours } from "./Gift.jsx";
 
 export default function App() {
   const phase = cloud.use((v) => v.phase);
@@ -23,6 +26,7 @@ function Door({ phase }) {
   const [v, set] = useState({ email: "", password: "", name: "", code: "" });
   const [busy, setBusy] = useState(false), [err, setErr] = useState(null), [ok, setOk] = useState(null);
   const code = phase === "code";
+  useEffect(() => { if (code) set((x) => ({ ...x, name: x.name || myName() })); }, [code]);
   const field = (k, p) => <input required value={v[k]} onChange={(e) => set({ ...v, [k]: e.target.value })} {...p} />;
   const run = async (e, f) => {
     e?.preventDefault();
@@ -38,6 +42,7 @@ function Door({ phase }) {
       <form onSubmit={(e) => run(e, () => (code ? useCode(v.code, v.name) : mode === "in" ? signIn(v.email, v.password) : join(v.email, v.password, v.name, v.code)))}>
         {(code || mode === "join") && <><label>Your name{field("name", { maxLength: 40, autoFocus: true })}</label><label>Invite code{field("code", { placeholder: "XXXX-XXXX-XXXX", spellCheck: false })}</label></>}
         {!code && <><label>Email{field("email", { type: "email", autoComplete: "email", autoFocus: mode === "in" })}</label><label>Password{field("password", { type: "password", minLength: 6, autoComplete: mode === "in" ? "current-password" : "new-password" })}</label></>}
+        {!code && googleReady && <p className="or"><button type="button" className="btn wide" disabled={busy} onClick={() => run(null, google)}><Google />Continue with Google</button><span>or</span></p>}
         {err && <p className="err" role="alert">{err}</p>}{ok && <p className="fine">{ok}</p>}
         <button className="btn main wide" disabled={busy}>{busy ? "One moment…" : code ? "Open" : mode === "in" ? "Sign in" : "Create account"}</button>
       </form>
@@ -50,6 +55,8 @@ function Door({ phase }) {
   );
 }
 
+const Google = () => <svg viewBox="0 0 24 24" aria-hidden><path fill="#4285f4" d="M23 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.2a5.3 5.3 0 0 1-2.3 3.5v2.9h3.7c2.2-2 3.4-5 3.4-8.6Z" /><path fill="#34a853" d="M12 23.5c3.1 0 5.7-1 7.6-2.8l-3.7-2.9a7 7 0 0 1-10.4-3.6H1.7v3A11.5 11.5 0 0 0 12 23.5Z" /><path fill="#fbbc05" d="M5.5 14.2a6.9 6.9 0 0 1 0-4.400v-3H1.700a11.5 11.5 0 0 0 0 10.400Z" /><path fill="#ea4335" d="M12 5.100c1.7 0 3.2.6 4.4 1.700l3.3-3.300A11.5 11.5 0 0 0 1.7 6.800l3.8 3A6.9 6.9 0 0 1 12 5.100Z" /></svg>;
+
 /* ---------- the app ---------- */
 
 function Link({ to, icon, children, n }) {
@@ -57,13 +64,15 @@ function Link({ to, icon, children, n }) {
   return <button className={on ? "on" : ""} onClick={() => go(to)}>{icon}<span>{children}</span>{n > 0 && <em>{n}</em>}</button>;
 }
 
-const VIEWS = { home: Home, search: Search, library: Library, upload: Uploads, settings: Settings, wrapped: Wrapped };
+const VIEWS = { home: Home, search: Search, library: Library, upload: Uploads, settings: Settings, wrapped: Wrapped, friends: Friends, blend: Blend, bring: Bring, gift: GiftMaker, ours: Ours };
 
 function Main() {
   const { stack, i } = nav.use();
   const view = stack[i];
   const s = useSong();
-  const lists = cloud.use((v) => v.lists), song = cloud.use((v) => v.song), online = cloud.use((v) => v.online), me = cloud.use((v) => v.me);
+  const lists = cloud.use((v) => v.lists), song = cloud.use((v) => v.song), online = cloud.use((v) => v.online), me = cloud.use((v) => v.me), gift = cloud.use((v) => v.gift);
+  const seen = cloud.use((v) => v.notes.filter((n) => n.to === v.me?.id && !n.seen).length);
+  const glassy = prefs.use((p) => p.glass);
   const busy = uploads.use((u) => u.items.filter((x) => !["done", "have", "bad"].includes(x.step)).length), down = waiting.use((w) => w.n);
   const [drop, setDrop] = useState(false);
   // The menu next to the clock.
@@ -75,6 +84,9 @@ function Main() {
   }, []);
   useEffect(() => { leftover(); const t = setTimeout(tidy, 20000); return () => clearTimeout(t); }, []);
   useEffect(() => { document.documentElement.style.setProperty("--song", s?.color || "#5a4a78"); }, [s?.color]);
+  // Her own color, if someone gave her one.
+  useEffect(() => { const e = document.documentElement.style; if (gift?.color) e.setProperty("--hot", gift.color); else e.removeProperty("--hot"); return () => e.removeProperty("--hot"); }, [gift?.color]);
+  useEffect(() => { document.documentElement.classList.toggle("noglass", !glassy); }, [glassy]);
   useEffect(() => { document.title = s ? `${s.title} · ${s.artist}` : "Nortch Music"; }, [s]);
   useEffect(() => { document.querySelector("main")?.scrollTo(0, 0); }, [view]);
   useEffect(() => {
@@ -104,6 +116,7 @@ function Main() {
         <Link to={{ at: "home" }} icon={<House />}>Home</Link>
         <Link to={{ at: "search" }} icon={<Glass />}>Search</Link>
         <Link to={{ at: "library" }} icon={<LibraryBig />}>Library</Link>
+        <Link to={{ at: "friends" }} icon={<Users />} n={seen}>Friends</Link>
         <Link to={{ at: "upload" }} icon={<Up />} n={busy}>Add songs</Link>
         <Link to={{ at: "wrapped", id: new Date().getMonth() === 0 ? new Date().getFullYear() - 1 : new Date().getFullYear() }} icon={<Sparkles />}>Wrapped</Link>
         <h2>Playlists <Tap label="New playlist" onClick={makeList}><Plus /></Tap></h2>
@@ -123,6 +136,7 @@ function Main() {
       <Now />
       <Menu />
       <Dialog />
+      <Letter />
       {drop && <div className="dropzone" onDragLeave={() => setDrop(false)}><Up /><b>Drop your songs</b><span>Folders work too</span></div>}
     </div>
   );

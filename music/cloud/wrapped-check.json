@@ -1,9 +1,9 @@
 {
   "year": 2026, "offset": 19800000,
   "songs": {
-    "s1": { "title": "One", "artist": "Ani, Dha", "album": "X", "ms": 200000 },
-    "s2": { "title": "Two", "artist": "Ani feat. Zed", "album": "", "ms": 100000 },
-    "s3": { "title": "Short", "artist": "Zed", "album": "Y", "ms": 20000 }
+    "s1": { "title": "One", "artist": "Ani, Dha", "album": "X", "genre": "Tamil", "year": 2024, "ms": 200000 },
+    "s2": { "title": "Two", "artist": "Ani feat. Zed", "album": "", "genre": "Pop", "year": 2010, "ms": 100000 },
+    "s3": { "title": "Short", "artist": "Zed", "album": "Y", "genre": "Tamil", "year": 2000, "ms": 20000 }
   },
   "plays": ["s1|1766345400|200000|PC", "s1|1798142400|200000|PC", "s2|1798192800|9000|Phone", "s2|1798279200|60000|Phone", "s3|1798279300|12000|Phone", "gone|1798279400|50000|PC", "s1|1798300800|40000|PC", "s1|1798741800|40000|PC"],
   "expect": {
@@ -11,6 +11,8 @@
     "bigDay": { "day": 1798156800000, "ms": 209000 }, "streak": { "days": 2, "to": 1798243200000 },
     "topSongs": [["s1", 2, 240000], ["s2", 1, 69000], ["s3", 1, 12000]],
     "topArtists": [["Ani", 3, 309000], ["Dha", 2, 240000], ["Zed", 2, 81000]],
+    "genres": [["Tamil", 252000], ["Pop", 69000]], "age": 22,
+    "chapters": [null, null, null, null, null, null, null, null, null, null, null, "s1"],
     "first": { "song": "s1", "at": 1798142400000 }
   },
   "friend": { "ms": 100, "artists": { "Ani": 50, "Zed": 50 }, "songs": { "s2": 100000, "s1": 5000 } },

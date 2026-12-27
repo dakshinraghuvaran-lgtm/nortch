@@ -68,3 +68,51 @@ test("words", () => {
   assert.deepEqual(search(songs, "coming").map((s) => s.title), ["Coming Home", "Vaathi Coming"]);
   assert.equal(search(songs, "பாடல்").length, 1); assert.equal(search(songs, "ani com").length, 1);
 });
+test("bringing playlists: the shared example", async () => {
+  const { finder, readLists, readFile, wish, unwish } = await import("../src/lib/bring.js");
+  const c = JSON.parse(readFileSync(new URL("../../cloud/bring-check.json", import.meta.url)));
+  const find = finder(c.songs);
+  for (const [title, artist, id] of c.find) assert.equal(find({ title, artist })?.id ?? null, id, title);
+  for (const f of c.files) assert.deepEqual(readLists(f.name, f.text).map((l) => [l.name, l.tracks.map(wish)]), f.lists, f.name);
+  assert.deepEqual(unwish("a|b|c"), { title: "a|b", artist: "c" });
+  // The ZIP Spotify sends (made by the zip program).
+  const { execSync } = await import("node:child_process"), { mkdtempSync, writeFileSync } = await import("node:fs");
+  const d = mkdtempSync("/tmp/nm-");
+  for (const f of c.files.slice(0, 2)) writeFileSync(`${d}/${f.name}`, f.text);
+  execSync(`cd ${d} && python3 -m zipfile -c x.zip Playlist1.json YourLibrary.json`);
+  assert.deepEqual((await readFile(new File([readFileSync(d + "/x.zip")], "my_spotify_data.zip"))).map((l) => l.name), ["Trip", "Liked on Spotify"]);
+  const { spread } = await import("../src/lib/lrc.js");
+  assert.deepEqual(spread(c.spread.text, c.spread.length).map((l) => [l.t, l.text]), c.spread.lines);
+});
+test("mixes and blend", async () => {
+  const { blend, mixes, tasteOf, daysOf, lastDays, dayName } = await import("../src/lib/mix.js");
+  const songs = Array.from({ length: 60 }, (_, i) => ({ id: "s" + i, title: "T" + i, artist: "A" + (i % 6), album: "", ms: 200000 }));
+  const song = Object.fromEntries(songs.map((s) => [s.id, s])), now = Date.now();
+  const p = (id, ms = 100000, at = now - 5000) => ({ song: id, at, ms });
+  const me = tasteOf([p("s0"), p("s6"), p("s1", 50000)], song), you = tasteOf([p("s2", 90000), p("s1", 90000)], song);
+  assert.deepEqual(me.artists, { A0: 200000, A1: 50000 });
+  const b = blend([me, you], songs, "x");
+  assert.equal(b[0].song.id, "s1"); assert.equal(b[0].who, -1);
+  assert.ok(b.some((x) => x.who === 0) && b.some((x) => x.who === 1) && b.every((x) => ["A0", "A1", "A2"].includes(x.song.artist)));
+  assert.deepEqual(b, blend([me, you], songs, "x"));
+  const m = mixes({ songs, song, plays: [p("s0"), p("s6"), p("s1")], liked: { s9: 1, s10: 1, s11: 1, s12: 1, s13: 1, s14: 1 } }, now);
+  assert.deepEqual(m.map((x) => x.id), ["daily", "again", "fresh", "by:A0", "by:A1"]);
+  assert.ok(m[2].songs.every((s) => !["s0", "s6", "s1"].includes(s.id)));
+  assert.deepEqual(mixes({ songs: [], song: {}, plays: [], liked: {} }), []);
+  const d = daysOf([p("s0"), p("s1", 1000, now - 864e5)]);
+  assert.equal(d[dayName(now - 5000)], 100000);
+  assert.equal(lastDays(d, 7, now).list.length, 7); assert.equal(lastDays(d, 7, now).ms, 101000);
+});
+test("greetings", async () => {
+  const { greeting, FACES } = await import("../src/lib/faces.js");
+  const g = (o) => { const x = greeting({ name: "Asha", hour: 14, ...o }); assert.ok(FACES[x.face]); return [x.text, x.name, x.face]; };
+  assert.deepEqual(g({}), ["Hi", "Asha", "hi"]);
+  assert.deepEqual(g({ online: false }), ["No internet,", "Asha", "offline"]);
+  assert.deepEqual(g({ hour: 2 }), ["Still awake,", "Asha", "late"]);
+  assert.deepEqual(g({ hour: 8 }), ["Good morning", "Asha", "morning"]);
+  assert.deepEqual(g({ away: 5 }), ["I missed you", "Asha", "missed"]);
+  const gift = { nick: "Star", hellos: ["Hi {name} ♡", ""], days: [{ d: "02-14", t: "Today is ours, {name}" }] };
+  assert.deepEqual(g({ gift }), ["Hi Star ♡", "", "hi"]);
+  assert.deepEqual(g({ gift, today: "02-14" }), ["Today is ours, Star", "", "love"]);
+  assert.deepEqual(g({ gift, n: 3 }), ["Hi", "Star", "hi"]);
+});
