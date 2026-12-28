@@ -70,7 +70,7 @@ fun together(m: Member) { Nav.now = false; Deck.follow(m.id); say("You're listen
             }
         }
         if (friends.size > 1) item { Pill("Blend with everyone", Modifier.padding(16.dp, 6.dp).fillMaxWidth(), icon = Icons.Rounded.Shuffle) { Nav.go(View.Blend(friends.joinToString(",") { it.id })) } }
-        item { Row(Modifier.padding(16.dp, 6.dp), Arrangement.spacedBy(8.dp)) { Pill("Guess the song", Modifier.weight(1f), icon = Icons.Rounded.QuestionMark) { Nav.go(View.Guess) }; Pill("Your stats", Modifier.weight(1f), icon = Icons.Rounded.BarChart) { Nav.go(View.Stats) } } }
+        item { Row(Modifier.padding(16.dp, 6.dp), Arrangement.spacedBy(8.dp)) { Pill("Guess songs", Modifier.weight(1f), icon = Icons.Rounded.QuestionMark) { Nav.go(View.Guess) }; Pill("Your stats", Modifier.weight(1f), icon = Icons.Rounded.BarChart) { Nav.go(View.Stats) } } }
         item { Time(c, all) }
         if (notes.isNotEmpty()) { item { Title("Songs you sent each other", Modifier.padding(20.dp, 26.dp, 20.dp, 8.dp), 20.sp) }; items(notes, { it.id }) { NoteCard(it, c, false) } }
     }

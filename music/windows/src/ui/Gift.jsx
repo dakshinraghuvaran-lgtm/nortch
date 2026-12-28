@@ -118,7 +118,7 @@ export function ForTwo() {
     <div className="fortwo" style={g.color ? { "--hot": g.color } : undefined}>
       {n > 0 && <span className="chip"><Heart fill="currentColor" /><span><b>{num(n)}</b> days with {who}</span></span>}
       {next && next.left <= 60 && <span className="chip"><span>{next.left === 0 ? <>Today: <b>{name}</b></> : <><b>{many(next.left, "day")}</b> to {next.since || !mine ? name : <i>a surprise</i>}</>}</span></span>}
-      {due && <button className="chip due" onClick={(e) => { hearts(e.clientX, e.clientY, 16); openOne(due); }}><Mail /><span>A letter from {who} opened today</span></button>}
+      {due && <button className="chip due" onClick={(e) => { hearts(e.clientX, e.clientY, 16); openOne(due); }}><Mail /><span>A letter from {who} to open</span></button>}
     </div>
   );
 }

@@ -209,7 +209,7 @@ object Deck {
         finding = com.nortch.music.work.launch(Dispatchers.Main) {
             val more = withContext(Dispatchers.Default) {
                 val near = if (Cloud.online.value) c.songs else Files.saved.value.let { h -> c.songs.filter { (h[it.id] ?: 0f) >= 1f } }
-                radio(ids.takeLast(3).mapNotNull { c.song[it] }, near, c.song, c.plays, System.currentTimeMillis().toString(), 20, ids.takeLast(80).toSet())
+                radio(ids.takeLast(3).mapNotNull { c.song[it] }, near, c.song, c.plays, System.currentTimeMillis().toString(), 20, ids.takeLast(minOf(80, near.size / 2)).toSet())
             }
             if (more.isEmpty() || player.hasNextMediaItem() || player.mediaItemCount == 0 || player.getMediaItemAt(player.mediaItemCount - 1).mediaId != ids.last()) return@launch
             base = base + more.map { it.id }

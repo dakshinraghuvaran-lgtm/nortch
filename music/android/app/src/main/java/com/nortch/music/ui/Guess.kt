@@ -81,7 +81,7 @@ private const val TIME = 10_000L
     val was = remember { best }
     val scope = rememberCoroutineScope()
     val r = rounds.getOrNull(i)
-    val clock = remember { androidx.compose.animation.core.Animatable(1f) }
+    val clock = remember { mutableFloatStateOf(1f) }
     fun answer(id: String?, at: Offset = Offset.Zero) {
         if (state != "on" || r == null) return
         if (id == r.song.id) { score += points(android.os.SystemClock.elapsedRealtime() - from, TIME); right++; hearts(at, 6) }
@@ -93,11 +93,16 @@ private const val TIME = 10_000L
     LaunchedEffect(i) {
         Deck.clipOff()
         if (r == null) { if (score > was) Cloud.best(score); return@LaunchedEffect }
-        clock.snapTo(1f)
+        clock.floatValue = 1f
         Deck.clip(r.song, r.start, { state = "on"; from = android.os.SystemClock.elapsedRealtime() }) { if (state == "load") { say("That song couldn't be loaded. Next one."); i++ } }
     }
-    LaunchedEffect(i, state) { if (state == "on") { clock.animateTo(0f, androidx.compose.animation.core.tween(TIME.toInt(), easing = androidx.compose.animation.core.LinearEasing)); answer(null) } }
-    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp, 18.dp, 20.dp, Below), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+    LaunchedEffect(i, state) { 
+        if (state != "on") return@LaunchedEffect
+        // (A real clock, not an animation: those are over at once on phones that have them off.)
+        while (clock.floatValue > 0) { withFrameMillis { }; clock.floatValue = (1 - (android.os.SystemClock.elapsedRealtime() - from) / TIME.toFloat()).coerceAtLeast(0f) }
+        answer(null)
+     }
+    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp, 18.dp, 20.dp, Below), Arrangement.spacedBy(11.dp), Alignment.CenterHorizontally) {
         if (r == null) {
             Spacer(Modifier.height(50.dp))
             Face(if (right > rounds.size * 0.6) "liked" else if (right > rounds.size * 0.3) "hi" else "missed", size = 40.sp)
@@ -107,9 +112,9 @@ private const val TIME = 10_000L
             return@Column
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(5.dp)) { rounds.indices.forEach { n -> Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(if (n < i) Hot else if (n == i) Paper else Card2)) } }
-        Box(Modifier.size(170.dp).clip(RoundedCornerShape(28.dp)).background(Card2), Alignment.Center) { if (state == "told") Cover(r.song.cover, Modifier.fillMaxSize(), true, RoundedCornerShape(28.dp)) else if (state == "on") Box(Modifier.graphicsLayer { scaleX = 3f; scaleY = 3f }) { Bars(true) } else Icon(Icons.Rounded.MusicNote, null, Modifier.size(56.dp), Soft) }
+        Box(Modifier.size(128.dp).clip(RoundedCornerShape(28.dp)).background(Card2), Alignment.Center) { if (state == "told") Cover(r.song.cover, Modifier.fillMaxSize(), true, RoundedCornerShape(28.dp)) else if (state == "on") Box(Modifier.graphicsLayer { scaleX = 3f; scaleY = 3f }) { Bars(true) } else Icon(Icons.Rounded.MusicNote, null, Modifier.size(56.dp), Soft) }
         val hot = Hot
-        Canvas(Modifier.width(170.dp).height(5.dp)) { drawRoundRect(Card2, cornerRadius = CornerRadius(9f)); if (state == "on") drawRoundRect(hot, size = Size(size.width * clock.value, size.height), cornerRadius = CornerRadius(9f)) }
+        Canvas(Modifier.width(128.dp).height(5.dp)) { drawRoundRect(Card2, cornerRadius = CornerRadius(9f)); if (state == "on") drawRoundRect(hot, size = Size(size.width * clock.floatValue, size.height), cornerRadius = CornerRadius(9f)) }
         Name(if (state == "load") "Getting the song…" else if (state == "on") "Which one is it?" else if (said == r.song.id) "Yes!" else if (said != null) "No, it's ${r.song.title}" else "Too late. It's ${r.song.title}", lines = 2)
         r.choices.forEach { s ->
             val good = state == "told" && s.id == r.song.id

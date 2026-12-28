@@ -96,7 +96,7 @@ private fun openOne(x: Later, at: Offset) {
             val words = if (next.began) many(years, "year") else next.text.replace("{name}", g.nick.ifEmpty { if (mine != null) c.me?.name?.substringBefore(' ').orEmpty() else name })
             Chip(Icons.Rounded.Event, if (next.left == 0) "Today: $words" else "${many(next.left, "day")} to ${if (next.began || mine == null) words else "a surprise"}")
         }
-        if (due != null) { var spot by remember { mutableStateOf(Offset.Zero) }; Chip(Icons.Rounded.Mail, "A letter from $who opened today", Modifier.positioned { spot = it }.clip(CircleShape).clickable { openOne(due, spot) }) }
+        if (due != null) { var spot by remember { mutableStateOf(Offset.Zero) }; Chip(Icons.Rounded.Mail, "A letter from $who to open", Modifier.positioned { spot = it }.clip(CircleShape).clickable { openOne(due, spot) }) }
     }
 }
 

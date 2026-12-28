@@ -61,6 +61,7 @@ object Wake {
     fun may() = Build.VERSION.SDK_INT < 31 || clock.canScheduleExactAlarms()
 
     fun set(a: Alarm) {
+        unsnooze()
         // The song is picked now, so it can be on the phone by then.
         val s = if (a.on) pick(a.from) else null
         if (s != null) Files.download(listOf(s))
@@ -172,7 +173,7 @@ class WakeService : Service() {
     private fun note(s: Song?): Notification {
         if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("wake", "Alarm", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null); lockscreenVisibility = Notification.VISIBILITY_PUBLIC })
         val full = PendingIntent.getActivity(this, 10, Intent(this, WakeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this, "wake").setSmallIcon(R.drawable.ic_note).setContentTitle("Good morning").setContentText(s?.let { "${it.title}, ${it.artist}" } ?: "Time to wake up")
+        return NotificationCompat.Builder(this, "wake").setSmallIcon(R.drawable.ic_note).setContentTitle("Your alarm").setContentText(s?.let { "${it.title}, ${it.artist}" } ?: "Time to wake up")
             .setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_MAX).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setOngoing(true).setSilent(false)
             .setContentIntent(full).setFullScreenIntent(full, true).addAction(0, "${Wake.SNOOZE} more minutes", act("snooze", 11)).addAction(0, "I'm awake", act("stop", 12)).build()
     }

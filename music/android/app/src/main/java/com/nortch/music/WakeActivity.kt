@@ -59,12 +59,14 @@ class WakeActivity : ComponentActivity() {
         var now by remember { mutableStateOf(System.currentTimeMillis()) }
         LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
         val s = r?.song
+        LaunchedEffect(c.gift?.color, s) { Hot = Prefs.accent.value.let { hotOf(c, it, if (it == "song") s?.color else null) } }
+        val early = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 3..11
         val who = c.gift?.nick?.ifEmpty { null } ?: c.me?.name?.substringBefore(' ').orEmpty()
         Glow(Color(s?.color ?: 0xFFE07A4B.toInt())) {
             Column(Modifier.fillMaxSize().systemBarsPadding().padding(26.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                 Spacer(Modifier.weight(0.6f))
                 Title(android.text.format.DateFormat.getTimeFormat(this@WakeActivity).format(java.util.Date(now)), size = 62.sp, lines = 1)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { Title("Good morning $who".trim(), size = 23.sp, lines = 2); Face("morning", size = 22.sp) }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { Title("${if (early) "Good morning" else "Time to wake up"} $who".trim(), size = 23.sp, lines = 2); Face("morning", size = 22.sp) }
                 Spacer(Modifier.height(20.dp))
                 Cover(s?.cover, Modifier.size(210.dp), true, RoundedCornerShape(28.dp))
                 Name(s?.title ?: "Getting your song…", Modifier.padding(top = 12.dp), size = 18.sp)

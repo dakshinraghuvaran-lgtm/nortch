@@ -100,7 +100,7 @@ function goOn() {
   const q = queue.get(), v = cloud.get();
   if (!prefs.get().endless || deck.get().along || q.repeat !== "off" || q.extra.length || !q.now || q.i < q.order.length - 1) return;
   const near = v.online ? v.songs : v.songs.filter((s) => saved.get()[s.id]);
-  const ids = radio(q.order.slice(-3).map(songOf).filter(Boolean), { ...v, songs: near }, String(Date.now()), 20, new Set(q.order.slice(-80))).map((s) => s.id);
+  const ids = radio(q.order.slice(-3).map(songOf).filter(Boolean), { ...v, songs: near }, String(Date.now()), 20, new Set(q.order.slice(-Math.min(80, near.length >> 1 || 1)))).map((s) => s.id);
   if (ids.length) queue.set({ order: [...q.order, ...ids], source: [...q.source, ...ids], like: q.like || ids[0] });
 }
 /** Starts from one song and goes on with ones like it. */

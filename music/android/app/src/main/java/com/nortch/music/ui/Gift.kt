@@ -48,6 +48,9 @@ import kotlinx.coroutines.delay
 val COLORS = listOf("", "#ff8fb1", "#ff6f8f", "#c79bff", "#8fb4ff", "#6fd3c1", "#ffc857", "#ff9b6a")
 fun colorOf(hex: String?): Color = hex?.takeIf { it.isNotEmpty() }?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: OWN
 
+/** Your own pick, or the color somebody chose for you. */
+fun hotOf(c: com.nortch.music.cloud.CloudState, accent: String, cover: Int?) = if (cover != null) androidx.compose.ui.graphics.lerp(Color(cover), Color.White, 0.38f) else colorOf(accent.takeIf { it.isNotEmpty() && it != "song" } ?: c.gift?.color)
+
 @Composable fun BackBar(title: String) = Row(Modifier.padding(8.dp, 8.dp, 20.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) { Tap(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Paper) { Nav.back() }; if (title.isNotEmpty()) Title(title, Modifier.padding(start = 6.dp), 26.sp, 2) }
 
 /** Adds a song to someone's hidden playlist (song menu). */

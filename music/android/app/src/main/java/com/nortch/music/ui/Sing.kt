@@ -72,7 +72,7 @@ import kotlinx.coroutines.*
                     Title(next?.text.orEmpty().ifEmpty { " " }, Modifier.clickable(null, null) { next?.let { Deck.seek(it.t) } }, 23.sp, 3, Color(0x8CFFFFFF))
                 }
             }
-            Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { Pill(if (mood == "sing") "The singer is quiet" else "Make the singer quiet", main = mood == "sing", icon = Icons.Rounded.MicExternalOn) { Deck.alone(); Prefs.mood(if (mood == "sing") "none" else "sing") } }
+            Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) { Pill(if (mood == "sing") "The singer is quiet" else "Make the singer quiet", main = mood == "sing", icon = Icons.Rounded.Mic) { Deck.alone(); Prefs.mood(if (mood == "sing") "none" else "sing") } }
         }
     }
 }

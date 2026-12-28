@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
     // The color somebody chose for you.
     val accent by Prefs.accent.collectAsStateWithLifecycle()
     val cover = if (accent == "song") nowSong()?.color else null
-    LaunchedEffect(c.gift?.color, accent, cover) { Hot = if (cover != null) androidx.compose.ui.graphics.lerp(Color(cover), Color.White, 0.38f) else colorOf(accent.takeIf { it.isNotEmpty() && it != "song" } ?: c.gift?.color) }
+    LaunchedEffect(c.gift?.color, accent, cover) { Hot = hotOf(c, accent, cover) }
     Box(Modifier.fillMaxSize().background(Ink)) {
         when (c.phase) {
             Phase.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { Mark(76.dp) }

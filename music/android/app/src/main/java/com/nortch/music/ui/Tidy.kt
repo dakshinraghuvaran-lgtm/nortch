@@ -56,7 +56,7 @@ object Chosen {
     val l = c.lists.firstOrNull { it.id == Chosen.list && it.rule == null }
     val own = songs.filter { it.by == c.me?.id }
     fun then(f: () -> Unit) { f(); Chosen.stop() }
-    Column(m.fillMaxWidth().glass(26.dp).padding(8.dp, 6.dp)) {
+    Column(m.fillMaxWidth().clickable(null, null) {}.glass(26.dp).padding(8.dp, 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Name(if (songs.isEmpty()) "Tap songs to choose them" else "${many(songs.size, "song")} chosen", Modifier.weight(1f).padding(start = 12.dp)); Tap(Icons.Rounded.Close, "Stop choosing", tint = Paper) { Chosen.stop() } }
         if (songs.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             Tap(Icons.AutoMirrored.Rounded.QueueMusic, "Add to queue", tint = Paper) { then { Deck.playLast(songs) } }

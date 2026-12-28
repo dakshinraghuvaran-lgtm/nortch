@@ -7,7 +7,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.MicExternalOn
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Check
@@ -340,7 +340,7 @@ internal fun melt(b: android.graphics.Bitmap): ImageBitmap {
         }
         Column(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
             Tap(Icons.Rounded.MoreVert, "Lyrics options", tint = Color(0x99FFFFFF)) { Nav.open { LyricsMenu(s) } }
-            if (w.song == s.id && w.synced) Tap(Icons.Rounded.MicExternalOn, "Sing along", tint = Color(0x99FFFFFF)) { Nav.sing = true }
+            if (w.song == s.id && w.synced) Tap(Icons.Rounded.Mic, "Sing along", tint = Color(0x99FFFFFF)) { Nav.sing = true }
         }
     }
 }
