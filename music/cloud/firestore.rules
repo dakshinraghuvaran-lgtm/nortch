@@ -1,5 +1,5 @@
 rules_version = '2';
-// Nortch Music. The app is a public download, so without the invite code an account can't see
+// Nortch Music, and Only Us further down (both apps live in one Firebase project). The app is a public download, so without the invite code an account can't see
 // or do anything. (The code itself isn't here: only its SHA-256, filled in when pasting this.)
 service cloud.firestore {
   match /databases/{db}/documents {
@@ -100,6 +100,82 @@ service cloud.firestore {
       allow read: if member();
       allow create, update: if member() && request.resource.data.by == me() && request.resource.data.body.size() <= 60000;
       allow delete: if member();
+    }
+
+    /* ---------------- Only Us: a place for exactly two ---------------- */
+
+    // Which place is mine.
+    match /homes/{uid} { allow read, write: if request.auth != null && uid == me(); }
+
+    function place(pair) { return get(/databases/$(db)/documents/pairs/$(pair)).data; }
+    // One of the two, and nobody else ever: whoever made the pair (b: '' until the other one is in).
+    function inside(pair) { return request.auth != null && me() in [place(pair).a, place(pair).b]; }
+    function mine() { return request.resource.data.by == me(); }
+    function short(x, n) { return x is string && x.size() <= n; }
+
+    match /pairs/{pair} {
+      // Its name is the secret code: who knows it can look while there's still room for one.
+      allow get: if request.auth != null && (resource == null || me() in [resource.data.a, resource.data.b] || resource.data.b == '');
+      allow create: if request.auth != null && existsAfter(/databases/$(db)/documents/joins/$(me()))
+        && pair.matches('[A-Z2-9]{10}') && request.resource.data.keys().hasOnly(['a', 'b', 'since', 'made'])
+        && request.resource.data.a == me() && request.resource.data.b == '';
+      allow update: if request.auth != null && (
+        (me() in [resource.data.a, resource.data.b] && changed().hasOnly(['since']) && short(request.resource.data.since, 10))
+        || (resource.data.b == '' && resource.data.a != me() && changed().hasOnly(['b']) && request.resource.data.b == me()));
+
+      match /people/{uid} {
+        allow read: if inside(pair);
+        allow create, update: if inside(pair) && uid == me() && short(request.resource.data.name, 40) && request.resource.data.color is int;
+      }
+      // Pictures: the little ones come with the list, the big ones are asked for one by one.
+      match /pics/{id} {
+        allow read: if inside(pair);
+        allow create: if inside(pair) && mine() && request.resource.data.b.size() <= 80000;
+        allow update: if inside(pair) && (changed().hasOnly(['x', 'day', 'md', 'key'])
+          // A heart is only given and taken by whose it is.
+          || (changed().hasOnly(['love']) && request.resource.data.love is list
+            && request.resource.data.love.toSet().difference(resource.data.get('love', []).toSet()).hasOnly([me()])
+            && resource.data.get('love', []).toSet().difference(request.resource.data.love.toSet()).hasOnly([me()])));
+        allow delete: if inside(pair) && resource.data.by == me();
+      }
+      match /full/{id} {
+        allow get: if inside(pair);
+        allow create: if inside(pair) && mine();
+        allow delete: if inside(pair) && resource.data.by == me();
+      }
+      // Notes and letters: only who gets one can love it or have opened it.
+      match /notes/{id} {
+        allow read: if inside(pair);
+        allow create: if inside(pair) && mine() && short(request.resource.data.x, 9000);
+        allow update: if inside(pair) && resource.data.by != me() && changed().hasOnly(['love', 'read']);
+        allow delete: if inside(pair) && resource.data.by == me();
+      }
+      // Plans belong to both.
+      match /wishes/{id} {
+        allow read, delete: if inside(pair);
+        allow create: if inside(pair) && mine() && short(request.resource.data.x, 300);
+        allow update: if inside(pair) && changed().hasOnly(['done']);
+      }
+      match /days/{id} {
+        allow read, delete: if inside(pair);
+        allow create: if inside(pair) && mine() && short(request.resource.data.name, 100);
+        allow update: if inside(pair) && !changed().hasAny(['by']);
+      }
+      // The question of the day: the other one's answer can't be read before giving yours, and
+      // yours can't be changed after.
+      match /sealed/{id} {
+        allow get: if inside(pair) && (id.matches('.*_' + me()) || exists(/databases/$(db)/documents/pairs/$(pair)/sealed/$(id[0:10] + '_' + me())));
+        allow create: if inside(pair) && mine() && id.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}_' + me()) && short(request.resource.data.x, 2000);
+      }
+      match /asks/{day} {
+        function answer(uid) { return get(/databases/$(db)/documents/pairs/$(pair)/sealed/$(day + '_' + uid)).data.x; }
+        allow read: if inside(pair);
+        // Both answers, word for word.
+        allow create, update: if inside(pair) && request.resource.data.day == day
+          && request.resource.data.said.keys().toSet() == [place(pair).a, place(pair).b].toSet()
+          && request.resource.data.said[place(pair).a] == answer(place(pair).a)
+          && request.resource.data.said[place(pair).b] == answer(place(pair).b);
+      }
     }
   }
 }

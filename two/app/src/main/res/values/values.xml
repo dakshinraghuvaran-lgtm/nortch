@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Only Us</string>
+    <color name="back">#FBF6F8</color>
+    <color name="ink">#1D1420</color>
+    <color name="soft">#665F6D</color>
+    <style name="Us" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/back</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

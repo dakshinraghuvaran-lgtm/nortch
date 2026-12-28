@@ -1,0 +1,5 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/all" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/pic" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:contentDescription="Our newest picture" />
+    <TextView android:id="@+id/none" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_back" android:gravity="center" android:padding="16dp" android:text="Your newest picture shows here" android:textColor="@color/ink" android:textSize="15sp" />
+    <TextView android:id="@+id/text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|start" android:layout_margin="12dp" android:background="@drawable/widget_words" android:ellipsize="end" android:maxLines="2" android:paddingHorizontal="12dp" android:paddingVertical="7dp" android:textColor="#FFFFFF" android:textSize="14sp" android:visibility="gone" />
+</FrameLayout>
