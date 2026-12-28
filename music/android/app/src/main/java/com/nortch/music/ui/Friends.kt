@@ -1,5 +1,7 @@
 package com.nortch.music.ui
 
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.QuestionMark
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -58,7 +60,7 @@ fun together(m: Member) { Nav.now = false; Deck.follow(m.id); say("You're listen
             Column(Modifier.padding(16.dp, 5.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(if (s != null) Card2 else Card).padding(14.dp), Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Person(m, 50.dp)
-                    Column(Modifier.weight(1f)) { Name(m.name, size = 17.sp); Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { if (s != null) Bars(true); Small(if (s != null) "${s.title}, ${s.artist}" else if (m.user.isNotEmpty()) "@${m.user}" else "") } }
+                    Column(Modifier.weight(1f)) { Name(m.name + if (m.with.isNotEmpty() && s != null) c.members.firstOrNull { it.id == m.with }?.let { w -> "  with ${if (w.id == c.me?.id) "you" else w.name.substringBefore(' ')}" }.orEmpty() else "", size = 17.sp); Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { if (s != null) Bars(true); Small(if (s != null) "${s.title}, ${s.artist}" else if (m.user.isNotEmpty()) "@${m.user}" else "") } }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (d.along == m.id) Pill("Stop following", Modifier.weight(1.5f), icon = Icons.Rounded.Close) { Deck.alone() }
@@ -68,6 +70,7 @@ fun together(m: Member) { Nav.now = false; Deck.follow(m.id); say("You're listen
             }
         }
         if (friends.size > 1) item { Pill("Blend with everyone", Modifier.padding(16.dp, 6.dp).fillMaxWidth(), icon = Icons.Rounded.Shuffle) { Nav.go(View.Blend(friends.joinToString(",") { it.id })) } }
+        item { Row(Modifier.padding(16.dp, 6.dp), Arrangement.spacedBy(8.dp)) { Pill("Guess the song", Modifier.weight(1f), icon = Icons.Rounded.QuestionMark) { Nav.go(View.Guess) }; Pill("Your stats", Modifier.weight(1f), icon = Icons.Rounded.BarChart) { Nav.go(View.Stats) } } }
         item { Time(c, all) }
         if (notes.isNotEmpty()) { item { Title("Songs you sent each other", Modifier.padding(20.dp, 26.dp, 20.dp, 8.dp), 20.sp) }; items(notes, { it.id }) { NoteCard(it, c, false) } }
     }

@@ -84,6 +84,66 @@ class SumsTest {
         val r = dice("abc2026-12-27")
         assertEquals(listOf(0.823083053, 0.466234699, 0.828579255), List(3) { Math.round(r() * 1e9) / 1e9 })
     }
+    /** 3.0: the same example as the Windows app. */
+    @Test fun next() {
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+        val c = JSONObject(File("../../cloud/next-check.json").readText())
+        fun strings(a: JSONArray) = List(a.length(), a::getString)
+        fun rows(a: JSONArray) = List(a.length(), a::getJSONArray)
+        val now = c.getLong("now")
+        val songs = c.getJSONArray("songs").let { a -> List(a.length()) { a.getJSONObject(it).run { Song(getString("id"), getString("title"), getString("artist"), getString("album"), genre = getString("genre"), year = getInt("year"), ms = getLong("ms"), bytes = getLong("bytes"), at = getLong("at")) } } }
+        val song = songs.associateBy { it.id }
+        val plays = rows(c.getJSONArray("plays")).map { Play(it.getString(0), it.getLong(1), it.getLong(2), "") }
+        val liked = longs(c.getJSONObject("liked"))
+        c.getJSONObject("radio").run { assertEquals(strings(getJSONArray("expect")), radio(strings(getJSONArray("seeds")).map(song::getValue), songs, song, plays, getString("key"), getInt("n"), strings(getJSONArray("skip")).toSet()).map { it.id }) }
+        c.getJSONArray("smart").let { a -> for (i in 0 until a.length()) a.getJSONObject(i).run {
+            val rule = getJSONObject("rule").let { r -> Rule.of(r.keys().asSequence().associateWith { r.get(it) }) }
+            assertEquals("$rule", strings(getJSONArray("expect")), smart(rule, songs, song, plays, liked, now).map { it.id })
+            assertEquals(rule, Rule.of(rule.map()))
+        } }
+        c.getJSONObject("span").run {
+            val s = spanOf(plays, song, getLong("from"), getLong("to"))
+            fun tops(k: String) = rows(getJSONArray(k)).map { Triple(it.getString(0), it.getInt(1), it.getLong(2)) }
+            assertEquals(getLong("ms") to getInt("plays"), s.ms to s.plays)
+            assertEquals(tops("songs"), s.songs.map { Triple(it.id, it.plays, it.ms) })
+            assertEquals(tops("artists"), s.artists.map { Triple(it.id, it.plays, it.ms) })
+            assertEquals(getJSONArray("hours").let { h -> List(24, h::getLong) }, s.hours.toList())
+        }
+        c.getJSONObject("streak").run { assertEquals(getInt("now") to getInt("best"), streak(longs(getJSONObject("days")), now)) }
+        assertEquals(0 to 0, streak(emptyMap(), now))
+        assertEquals(rows(c.getJSONArray("badges")).map { Triple(it.getString(0), it.getDouble(1), it.getInt(2)) }, badges(plays, song).map { Triple(it.id, it.have, it.goal) })
+        assertEquals(rows(c.getJSONArray("doubles")).map(::strings), doubles(songs).map { l -> l.map { it.id } })
+        assertEquals(rows(c.getJSONArray("quiz")).map { Triple(it.getString(0), it.getLong(1), strings(it.getJSONArray(2))) }, quiz(songs, songs, "q7", 5).map { Triple(it.song.id, it.start, it.choices.map { x -> x.id }) })
+        rows(c.getJSONArray("points")).forEach { assertEquals(it.getInt(1), points(it.getLong(0))) }
+        val keys = keysOf(c.getJSONArray("lines").let { a -> List(a.length()) { a.getJSONObject(it).run { getString("text") to getString("en") } } })
+        rows(c.getJSONArray("find")).forEach { assertEquals(it.getString(0), it.getInt(1), findLine(keys, it.getString(0))) }
+        c.getJSONObject("two").run {
+            val g = getJSONObject("gift").run { com.nortch.music.cloud.Gift(since = getString("since"), days = getJSONArray("days").let { a -> List(a.length()) { a.getJSONObject(it).run { getString("d") to getString("t") } } }) }
+            rows(getJSONArray("expect")).forEach { val x = nextDay(g, it.getLong(0))!!; assertEquals(listOf(it.getInt(1), it.getString(2), it.getInt(3), it.getBoolean(4)), listOf(daysSince(g.since, it.getLong(0)), x.day, x.left, x.began)) }
+        }
+    }
+    /** The moods: the middle goes, the low notes stay, it moves around, and the room dies away. */
+    @Test fun moods() {
+        fun loud(hz: Double, side: Double, f: com.nortch.music.play.Fx.() -> Unit): Pair<Double, Double> {
+            val x = com.nortch.music.play.Fx(44100)
+            var a = 0.0
+            var b = 0.0
+            for (i in 0 until 44100) { val v = (0.5 * Math.sin(2 * Math.PI * hz * i / 44100)).toFloat(); x.l = v; x.r = (v * side).toFloat(); x.f(); if (i > 22050) { a += x.l * x.l; b += x.r * x.r } }
+            return Math.sqrt(a / 22050) to Math.sqrt(b / 22050)
+        }
+        assert(loud(1000.0, 1.0) { sing() }.first < 0.02)
+        assert(loud(60.0, 1.0) { sing() }.first > 0.3)
+        assert(loud(1000.0, -1.0) { sing() }.first > 0.5)
+        val x = com.nortch.music.play.Fx(44100)
+        val share = List(12) { var a = 0.0; var b = 0.0; repeat(44100) { x.l = 0.5f; x.r = 0.5f; x.round(); a += x.l; b += x.r }; a / (a + b) }
+        assert(share.max() > 0.8 && share.min() < 0.2)
+        val r = com.nortch.music.play.Fx(44100)
+        val noise = java.util.Random(1)
+        fun second(on: Boolean): Double { var s = 0.0; repeat(44100) { r.l = if (on) (noise.nextFloat() - 0.5f) else 0f; r.r = if (on) (noise.nextFloat() - 0.5f) else 0f; r.slow(); s += r.l * r.l }; return Math.sqrt(s / 44100) }
+        second(true); val full = second(true); val after = second(false); repeat(4) { second(false) }; val gone = second(false)
+        println("room: $full $after $gone")
+        assert(full in 0.15..0.5 && after > 0.01 && after < full && gone < 0.001)
+    }
     @Test fun hello() {
         assertEquals(Greeting("Hi", "Asha", "hi"), greeting("Asha", 14))
         assertEquals("offline", greeting("Asha", 14, online = false).face)

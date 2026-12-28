@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="files">Uploads and downloads</string>
+    <string name="s_liked">Play my likes</string>
+    <string name="s_search">Search</string>
+    <string name="s_guess">Guess the song</string>
     <color name="ink">#0E0D12</color>
     <style name="Theme.Music" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ink</item>

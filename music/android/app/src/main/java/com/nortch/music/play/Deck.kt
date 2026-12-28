@@ -12,6 +12,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -26,10 +27,14 @@ import com.nortch.music.cloud.Now
 import com.nortch.music.cloud.Song
 import com.nortch.music.main
 import com.nortch.music.say
+import com.nortch.music.words.radio
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -38,6 +43,7 @@ import org.json.JSONObject
     /** "Playing from…" */ val from: String = "", val shuffle: Boolean = false, val repeat: Int = Player.REPEAT_MODE_OFF,
     /** When the sleep timer ends, or -1: after this song. */ val sleep: Long = 0,
     /** The friend this phone plays along with. */ val along: String? = null,
+    /** The first song the app added by itself, after the list was over. */ val like: String? = null,
 )
 
 /** The player. Its list is always the real order to come (shuffled or not). For the screen's thread. */
@@ -49,10 +55,8 @@ object Deck {
     private var base = emptyList<String>()
 
     fun start(c: Context) {
-        player = ExoPlayer.Builder(c)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+        player = maker(c, C.USAGE_MEDIA, true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(c).setDataSourceFactory(Files.source()))
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(50_000, 120_000, 700, 2000).build())
             .build()
         player.addListener(object : Player.Listener {
@@ -61,21 +65,25 @@ object Deck {
                 state.value = state.value.copy(song = p.currentMediaItem?.mediaId, index = p.currentMediaItemIndex, on = p.playWhenReady && p.playbackState != Player.STATE_ENDED && p.playbackState != Player.STATE_IDLE, wait = p.playWhenReady && p.playbackState == Player.STATE_BUFFERING, repeat = p.repeatMode)
                 if (e.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                     main.removeCallbacks(beat)
-                    if (p.isPlaying) { last = SystemClock.elapsedRealtime(); main.post(beat) } else tick()
+                    if (p.isPlaying) { last = SystemClock.elapsedRealtime(); main.post(beat); goOn() } else tick()
                     tell()
                     save()
                 }
                 if (e.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) sound()
                 com.nortch.music.Widget.update()
             }
-            override fun onPlayWhenReadyChanged(on: Boolean, why: Int) { if (!following) alone(); if (why == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) sleepIn(0) }
+            override fun onPlayWhenReadyChanged(on: Boolean, why: Int) { if (!following) alone(); if (!on) unmix(); if (why == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) sleepIn(0) }
             // The same song again (repeat) is another play.
-            override fun onPositionDiscontinuity(a: Player.PositionInfo, b: Player.PositionInfo, why: Int) { if (why == Player.DISCONTINUITY_REASON_AUTO_TRANSITION && a.mediaItemIndex == b.mediaItemIndex) { tick(); flush() } }
+            override fun onPositionDiscontinuity(a: Player.PositionInfo, b: Player.PositionInfo, why: Int) { if (why == Player.DISCONTINUITY_REASON_SEEK && !mixing) unmix(); if (why == Player.DISCONTINUITY_REASON_AUTO_TRANSITION && a.mediaItemIndex == b.mediaItemIndex) { tick(); flush() } }
             override fun onPlayerError(e: PlaybackException) = failed(e)
         })
         leftover()
-        com.nortch.music.work.launch(kotlinx.coroutines.Dispatchers.Main) { Cloud.state.map { c -> c.members }.distinctUntilChanged().collect { keepUp() } }
+        com.nortch.music.work.launch(kotlinx.coroutines.Dispatchers.Main) { Cloud.state.map { c -> c.members }.distinctUntilChanged().collect { keepUp(); asked(it) } }
     }
+    /** A player for our songs. [focus]: other apps' sound stops for it. */
+    fun maker(c: Context, usage: Int, focus: Boolean, feel: () -> String = { how().first }) = ExoPlayer.Builder(c, Moods.Factory(c, feel))
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(usage).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), focus)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(c).setDataSourceFactory(Files.source()))
 
     /* ---------------- how it sounds ---------------- */
 
@@ -83,12 +91,23 @@ object Deck {
     val EQ = linkedMapOf("flat" to ("Off" to listOf(0, 0, 0, 0, 0)), "bass" to ("More bass" to listOf(6, 4, 0, 0, 1)), "voice" to ("Clear voices" to listOf(-3, 0, 4, 3, 0)), "bright" to ("Bright" to listOf(0, 0, 0, 3, 5)), "party" to ("Party" to listOf(5, 2, -1, 2, 4)), "soft" to ("Soft night" to listOf(1, 1, 0, -3, -5)))
     private val AT = listOf(60, 230, 910, 3600, 14000)
     private var eq: android.media.audiofx.Equalizer? = null
+    /** The mood and the speed; listening together it's the friend's, so it sounds the same for both. */
+    @Volatile private var feel = "none" to 1f
+    private fun how() = feel
+    /** How fast songs go by. */
+    var pace = 1f
+        private set
     /** Loud songs are turned down to match the rest; the equalizer is only made when it's wanted. */
     fun sound() {
+        val f = state.value.along?.let { id -> Cloud.now.members.firstOrNull { it.id == id }?.now }
+        feel = if (f != null) f.mood to f.speed else Prefs.mood.value to Prefs.speed.value
+        val own = MOODS[feel.first]?.rate ?: 1f
+        pace = if (own == 1f) feel.second else own
+        PlaybackParameters(pace, if (own == 1f) 1f else own).let { if (player.playbackParameters != it) player.playbackParameters = it }
         val db = EQ[Prefs.eq.value]?.second ?: return
         val loud = Cloud.now.song[player.currentMediaItem?.mediaId]?.loud?.takeIf { it < 0 } ?: -11f
         // (Room for what's boosted, so it doesn't crackle.)
-        player.volume = (if (Prefs.level.value) Math.pow(10.0, (-14.0 - loud) / 20).coerceAtMost(1.0) else 1.0).toFloat() * Math.pow(10.0, -maxOf(0, db.max()) / 40.0).toFloat()
+        player.volume = (if (Prefs.level.value) Math.pow(10.0, (-14.0 - loud) / 20).coerceAtMost(1.0) else 1.0).toFloat() * Math.pow(10.0, -maxOf(0, db.max()) / 40.0).toFloat() * into
         if (db.all { it == 0 }) { eq?.enabled = false; return }
         runCatching {
             val e = eq ?: android.media.audiofx.Equalizer(0, player.audioSessionId).also { eq = it }
@@ -106,23 +125,148 @@ object Deck {
 
     /* ---------------- listening together: this phone does what a friend's does ---------------- */
 
+    /** Mood or speed changed here: whoever follows hears it too. */
+    fun told() { if (player.isPlaying) tell() }
+
+    /* ---------------- one song runs into the next ---------------- */
+
+    /** Plays the end of the old song, while [player] already starts the next. */
+    private var tail: ExoPlayer? = null
+    private var step = 0
+    private var stepAt = 0L
+    private var tailAt = 0L
+    private var tailLoud = 1f
+    /** How far the new song has come in (0 to 1). */
+    private var into = 1f
+    /** The app itself is skipping to the next song. */
+    private var mixing = false
+
+    private fun mayMix() {
+        val long = Prefs.fade.value * 1000L
+        val s = state.value
+        if (long == 0L || tail != null || s.along != null || s.sleep == -1L || player.repeatMode == Player.REPEAT_MODE_ONE || !player.hasNextMediaItem() || !player.isPlaying || player.duration < long * 3) return
+        val at = player.duration - (long * pace).toLong()
+        if (at - player.currentPosition !in 0..(6000 * pace).toLong()) return
+        tailAt = at
+        step = 0
+        tail = maker(com.nortch.music.app, C.USAGE_MEDIA, false).setWakeMode(C.WAKE_MODE_NETWORK).build().apply {
+            audioSessionId = player.audioSessionId
+            playbackParameters = player.playbackParameters
+            volume = player.volume
+            setMediaItem(player.currentMediaItem!!, at)
+            prepare()
+        }
+        main.postDelayed(mixer, 100)
+    }
+    private val mixer = object : Runnable {
+        override fun run() {
+            val t = tail ?: return
+            val now = SystemClock.elapsedRealtime()
+            when (step) {
+                0 -> if (player.currentPosition >= tailAt) {
+                    if (t.playbackState == Player.STATE_READY) { tailLoud = player.volume; t.volume = tailLoud; t.play(); step = 1; stepAt = now }
+                    // (Not in time: the songs just follow each other.)
+                    else if (player.currentPosition > tailAt + 1500) return unmix()
+                }
+                1 -> if (t.isPlaying && now - stepAt > 90) {
+                    into = 0f
+                    mixing = true
+                    player.volume = 0f
+                    player.seekToNextMediaItem()
+                    mixing = false
+                    step = 2
+                    stepAt = now
+                } else if (now - stepAt > 1200) return unmix()
+                else -> {
+                    val k = (now - stepAt) / (Prefs.fade.value * 1000f).coerceAtLeast(1f)
+                    if (k >= 1 || t.playbackState == Player.STATE_ENDED) return unmix()
+                    t.volume = tailLoud * Math.cos(k * Math.PI / 2).toFloat()
+                    into = Math.sin(k * Math.PI / 2).toFloat()
+                    sound()
+                }
+            }
+            main.postDelayed(this, if (step == 0) 40 else 60)
+        }
+    }
+    private fun unmix() {
+        val t = tail ?: return
+        main.removeCallbacks(mixer)
+        tail = null
+        t.release()
+        into = 1f
+        sound()
+    }
+
+    /* ---------------- songs like these ---------------- */
+
+    private var finding: Job? = null
+    /** The list is nearly over: songs like these go on (Settings). */
+    private fun goOn() {
+        val s = state.value
+        if (!Prefs.endless.value || s.along != null || player.repeatMode != Player.REPEAT_MODE_OFF || player.hasNextMediaItem() || player.mediaItemCount == 0 || finding?.isActive == true) return
+        val c = Cloud.now
+        val ids = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
+        finding = com.nortch.music.work.launch(Dispatchers.Main) {
+            val more = withContext(Dispatchers.Default) {
+                val near = if (Cloud.online.value) c.songs else Files.saved.value.let { h -> c.songs.filter { (h[it.id] ?: 0f) >= 1f } }
+                radio(ids.takeLast(3).mapNotNull { c.song[it] }, near, c.song, c.plays, System.currentTimeMillis().toString(), 20, ids.takeLast(80).toSet())
+            }
+            if (more.isEmpty() || player.hasNextMediaItem() || player.mediaItemCount == 0 || player.getMediaItemAt(player.mediaItemCount - 1).mediaId != ids.last()) return@launch
+            base = base + more.map { it.id }
+            state.value = state.value.copy(like = state.value.like ?: more[0].id)
+            player.addMediaItems(more.map(::item))
+            save()
+        }
+    }
+    /** Starts from one song and goes on with ones like it. */
+    fun radioOf(s: Song) {
+        val c = Cloud.now
+        com.nortch.music.work.launch(Dispatchers.Main) {
+            val more = withContext(Dispatchers.Default) { radio(listOf(s), c.songs, c.song, c.plays, s.id + System.currentTimeMillis(), 40) }
+            if (state.value.shuffle) shuffle(false)
+            play(listOf(s) + more, s.id, "${s.title} radio")
+        }
+    }
+
+    /** Who's listening with me: the friend I follow, or whoever follows me. */
+    fun company(c: com.nortch.music.cloud.CloudState, along: String?): List<com.nortch.music.cloud.Member> {
+        fun fresh(m: com.nortch.music.cloud.Member) = m.now?.on == true && System.currentTimeMillis() - m.now.at < 100_000
+        if (along != null) return c.members.filter { it.id == along || it.id != c.me?.id && it.with == along && fresh(it) }
+        return c.members.filter { it.id != c.me?.id && it.with == c.me?.id && fresh(it) && c.me.now?.song == it.now?.song }
+    }
+    private var askedAt = System.currentTimeMillis()
+    /** A friend who's listening with me puts a song in my queue. */
+    private fun asked(all: List<com.nortch.music.cloud.Member>) {
+        if (!state.value.on || state.value.along != null) return
+        for (m in all) {
+            val a = m.asks ?: continue
+            if (a.to != Cloud.now.me?.id || a.at <= askedAt || System.currentTimeMillis() - a.at > 120_000) continue
+            askedAt = a.at
+            val s = Cloud.now.song[a.song] ?: continue
+            player.addMediaItem(player.currentMediaItemIndex + 1, item(s))
+            save()
+            say("${m.name} put ${s.title} in the queue.")
+        }
+    }
+
     private var following = false
     private var heardOf = 0L
     /** Touching the player yourself ends it. */
-    fun follow(id: String) { state.value = state.value.copy(along = id); heardOf = 0; keepUp() }
-    fun alone() { if (state.value.along != null) state.value = state.value.copy(along = null) }
+    fun follow(id: String) { state.value = state.value.copy(along = id); Cloud.with(id); heardOf = 0; keepUp() }
+    fun alone() { if (state.value.along != null) { state.value = state.value.copy(along = null); Cloud.with(null); sound() } }
     private fun keepUp() {
         val f = Cloud.now.members.firstOrNull { it.id == (state.value.along ?: return) } ?: return
         val n = f.now ?: return
         if (n.at == heardOf) return
         heardOf = n.at
         val s = Cloud.now.song[n.song] ?: return
-        val at = n.ms + if (n.on) (System.currentTimeMillis() - n.at).coerceIn(0, 90_000) else 0
+        sound()
+        val at = n.ms + if (n.on) ((System.currentTimeMillis() - n.at).coerceIn(0, 90_000) * pace).toLong() else 0
         following = true
         try {
             if (player.currentMediaItem?.mediaId != s.id) {
                 base = listOf(s.id)
-                state.value = state.value.copy(from = "${f.name}, together", shuffle = false)
+                state.value = state.value.copy(from = "${f.name}, together", shuffle = false, like = null)
                 player.setMediaItems(listOf(item(s)), 0, at)
                 player.prepare()
                 player.playWhenReady = n.on
@@ -155,7 +299,7 @@ object Deck {
         val mix = state.value.shuffle
         val start = first ?: if (mix) base.random() else base[0]
         val ids = if (mix) listOf(start) + (base - start).shuffled() else base
-        state.value = state.value.copy(from = from)
+        state.value = state.value.copy(from = from, like = null)
         val by = songs.associateBy { it.id }
         player.setMediaItems(ids.map { item(by.getValue(it)) }, ids.indexOf(start).coerceAtLeast(0), at)
         player.prepare()
@@ -218,6 +362,26 @@ object Deck {
         state.value = state.value.copy(sleep = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else minutes.toLong())
     }
 
+    /* ---------------- a few seconds of a song (the guessing game) ---------------- */
+
+    private var clip: ExoPlayer? = null
+    fun clip(s: Song, from: Long, ready: () -> Unit, bad: () -> Unit) {
+        clipOff()
+        if (player.playWhenReady) player.pause()
+        clip = maker(com.nortch.music.app, C.USAGE_MEDIA, true) { "none" }.build().apply {
+            setMediaItem(item(s), from)
+            var told = false
+            addListener(object : Player.Listener {
+                override fun onIsPlayingChanged(on: Boolean) { if (on && !told) { told = true; ready() } }
+                override fun onPlayerError(e: PlaybackException) { if (!told) { told = true; bad() } }
+            })
+            volume = 0.6f
+            prepare()
+            play()
+        }
+    }
+    fun clipOff() { clip?.release(); clip = null }
+
     /* ---------------- what goes wrong ---------------- */
 
     private var fails = 0
@@ -250,6 +414,8 @@ object Deck {
             if (id != null && player.isPlaying) { heard = id; since = System.currentTimeMillis(); ms = 0 }
         }
         if (ms > 5000) fails = 0
+        mayMix()
+        if (player.isPlaying && player.duration - player.currentPosition < 40_000) goOn()
         if (t - kept > 10_000) { kept = t; heard?.let { Prefs.put("heard", "$it|$since|$ms") }; save() }
         if (player.isPlaying && t - told > 80_000) tell()
         val s = state.value.sleep
@@ -281,7 +447,7 @@ object Deck {
         // (Around the song: a list of thousands isn't written every few seconds.)
         val from = (player.currentMediaItemIndex - 50).coerceAtLeast(0)
         val ids = List(minOf(player.mediaItemCount - from, 400)) { player.getMediaItemAt(from + it).mediaId }
-        Prefs.put("queue", JSONObject().put("ids", JSONArray(ids)).put("i", player.currentMediaItemIndex - from).put("ms", player.currentPosition).put("from", s.from).put("shuffle", s.shuffle).put("repeat", player.repeatMode).put("base", JSONArray(base.take(3000))).toString())
+        Prefs.put("queue", JSONObject().put("ids", JSONArray(ids)).put("i", player.currentMediaItemIndex - from).put("ms", player.currentPosition).put("from", s.from).put("like", s.like).put("shuffle", s.shuffle).put("repeat", player.repeatMode).put("base", JSONArray(base.take(3000))).toString())
     }
     class Saved(val items: List<MediaItem>, val index: Int, val ms: Long)
     fun saved(): Saved? = runCatching {
@@ -291,7 +457,7 @@ object Deck {
         val here = ids.filter { it in Cloud.now.song }
         if (now !in here) return null
         base = o.getJSONArray("base").let { a -> List(a.length(), a::getString) }
-        state.value = state.value.copy(from = o.getString("from"), shuffle = o.getBoolean("shuffle"))
+        state.value = state.value.copy(from = o.getString("from"), like = o.optString("like").ifEmpty { null }, shuffle = o.getBoolean("shuffle"))
         player.repeatMode = o.getInt("repeat")
         Saved(here.mapNotNull(::item), here.indexOf(now), o.getLong("ms"))
     }.getOrNull()

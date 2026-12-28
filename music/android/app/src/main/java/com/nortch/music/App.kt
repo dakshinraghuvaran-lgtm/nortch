@@ -41,6 +41,18 @@ object Prefs {
     /** Every song as loud as the others. */
     val level by lazy { MutableStateFlow(box.getBoolean("level", true)) }
     val eq by lazy { MutableStateFlow(box.getString("eq", "flat")!!) }
+    /** How songs sound: none | slow | fast | round | sing. */
+    val mood by lazy { MutableStateFlow(box.getString("mood", "none")!!) }
+    val speed by lazy { MutableStateFlow(box.getFloat("speed", 1f)) }
+    /** Seconds two songs run into each other. */
+    val fade by lazy { MutableStateFlow(box.getInt("fade", 0)) }
+    /** When a list is over, songs like it go on. */
+    val endless by lazy { MutableStateFlow(box.getBoolean("endless", true)) }
+    /** The app's color: "" (its own, or the one picked for you), "song", or "#rrggbb". */
+    val accent by lazy { MutableStateFlow(box.getString("accent", "")!!) }
+    val black by lazy { MutableStateFlow(box.getBoolean("black", false)) }
+    /** Minutes of music a day. */
+    val goal by lazy { MutableStateFlow(box.getInt("goal", 30)) }
     /** Liquid glass: blurs and bends what's behind. */
     val glass by lazy { MutableStateFlow(box.getBoolean("glass", !app.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice)) }
     /** Downloads wait for Wi-Fi. */
@@ -53,6 +65,13 @@ object Prefs {
     fun wifi(v: Boolean) { wifi.value = v; box.edit().putBoolean("wifi", v).apply() }
     fun level(v: Boolean) { level.value = v; box.edit().putBoolean("level", v).apply(); Deck.sound() }
     fun eq(v: String) { eq.value = v; put("eq", v); Deck.sound() }
+    fun mood(v: String) { mood.value = v; put("mood", v); Deck.sound(); Deck.told() }
+    fun speed(v: Float) { speed.value = v; box.edit().putFloat("speed", v).apply(); Deck.sound(); Deck.told() }
+    fun fade(v: Int) { fade.value = v; box.edit().putInt("fade", v).apply() }
+    fun endless(v: Boolean) { endless.value = v; box.edit().putBoolean("endless", v).apply() }
+    fun accent(v: String) { accent.value = v; put("accent", v) }
+    fun black(v: Boolean) { black.value = v; box.edit().putBoolean("black", v).apply() }
+    fun goal(v: Int) { goal.value = v; box.edit().putInt("goal", v).apply() }
     fun glass(v: Boolean) { glass.value = v; box.edit().putBoolean("glass", v).apply() }
     fun device(v: String) { device.value = v; put("device", v) }
     fun sort(v: String) { sort.value = v; put("sort", v) }

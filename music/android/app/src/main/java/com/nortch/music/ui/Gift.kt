@@ -45,7 +45,7 @@ import kotlinx.coroutines.delay
 
 // Something special for one person: made by a friend, seen only by the two of them.
 
-private val COLORS = listOf("", "#ff8fb1", "#ff6f8f", "#c79bff", "#8fb4ff", "#6fd3c1", "#ffc857", "#ff9b6a")
+val COLORS = listOf("", "#ff8fb1", "#ff6f8f", "#c79bff", "#8fb4ff", "#6fd3c1", "#ffc857", "#ff9b6a")
 fun colorOf(hex: String?): Color = hex?.takeIf { it.isNotEmpty() }?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: OWN
 
 @Composable fun BackBar(title: String) = Row(Modifier.padding(8.dp, 8.dp, 20.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) { Tap(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Paper) { Nav.back() }; if (title.isNotEmpty()) Title(title, Modifier.padding(start = 6.dp), 26.sp, 2) }
@@ -63,7 +63,7 @@ fun addOurs(to: String, song: String) {
     val to = c.members.firstOrNull { it.id == id }
     if (to == null) return LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = Below)) {
         item { BackBar("Something special") }
-        item { Small("Their own greetings, a letter, special days and a hidden playlist. Only the two of you can see it.", Modifier.padding(20.dp, 4.dp, 20.dp, 12.dp), size = 15.sp, lines = 4) }
+        item { Small("Their own greetings, letters, special days and a hidden playlist. Only the two of you can see it.", Modifier.padding(20.dp, 4.dp, 20.dp, 12.dp), size = 15.sp, lines = 4) }
         items(c.members.filter { it.id != c.me?.id }, { it.id }) { m -> val g = c.gifts[m.id]; Line(onClick = { Nav.go(View.Special(m.id)) }) { Person(m, 46.dp); Column { Name(g?.nick?.ifEmpty { null } ?: m.name, size = 16.5.sp); Small(if (g == null) (if (m.user.isEmpty()) "" else "@${m.user}") else if (g.opened > 0) "Opened" else "Made, not opened yet") } } }
         if (c.members.size < 2) item { Small("They need to join first: send them the app and the invite code.", Modifier.padding(20.dp, 8.dp), lines = 3) }
     }
@@ -100,6 +100,7 @@ fun addOurs(to: String, song: String) {
                     }
                     Pill("Add a day", icon = Icons.Rounded.Add) { put(g.copy(days = g.days + ("" to ""))) }
                 }
+                MakeTwo(g) { put(it) }
                 Labeled("The hidden playlist") { Small("They find it by tapping the face in the greeting five times. Add songs from a song's menu: \"Hide for $who\".", lines = 4); Field(g.name, { put(g.copy(name = it.take(60))) }, hint = "Our songs") }
             }
         }
@@ -115,7 +116,7 @@ fun addOurs(to: String, song: String) {
             Row(Modifier.padding(20.dp, 18.dp), Arrangement.spacedBy(10.dp)) {
                 if (saved != null) Pill("Delete", Modifier.weight(1f)) { Nav.open { Sure("Take it all away?", "$who's greetings, letter and hidden playlist are deleted.", "Delete") { Cloud.dropGift(to.id); Nav.back() } } }
                 Pill("Save", Modifier.weight(1.4f), true, Icons.Rounded.Favorite) {
-                    val x = g.copy(hellos = lines.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(60), days = g.days.filter { it.first.isNotEmpty() && it.second.isNotBlank() }, opened = if (g.letter == saved?.letter) g.opened else 0)
+                    val x = g.copy(hellos = lines.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(60), days = g.days.filter { it.first.isNotEmpty() && it.second.isNotBlank() }, opens = g.opens.filter { it.on.isNotBlank() && it.text.isNotBlank() }, opened = if (g.letter == saved?.letter) g.opened else 0)
                     Cloud.saveGift(to.id, x); g = x; dirty = false
                     say("Saved. $who sees it the next time the app opens.")
                 }
@@ -144,7 +145,7 @@ fun addOurs(to: String, song: String) {
         }
     }
 }
-@Composable private fun Words(text: String) = text.lines().forEachIndexed { i, l ->
+@Composable fun Words(text: String) = text.lines().forEachIndexed { i, l ->
     val a = remember(l) { Animatable(if (still) 1f else 0f) }
     LaunchedEffect(l) { delay(300L + i * 260); a.animateTo(1f, tween(700)) }
     Text(l.ifEmpty { " " }, Modifier.graphicsLayer { alpha = a.value; translationY = (1 - a.value) * 30 }, Paper, 19.sp, fontFamily = Body, lineHeight = 30.sp)
@@ -168,6 +169,7 @@ fun addOurs(to: String, song: String) {
                 Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(10.dp)) { Pill("Play", main = true, icon = Icons.Rounded.PlayArrow) { Deck.play(songs, null, name) }; if (g.letter.isNotBlank()) Pill(if (read) "Close the letter" else "Read the letter") { read = !read } }
             }
         }
+        if (g.opens.isNotEmpty()) item { Opens(g.opens) }
         if (read) item { Column(Modifier.padding(16.dp, 0.dp, 16.dp, 14.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Hot.copy(alpha = 0.16f)).padding(22.dp)) { Words(g.letter) } }
         items(list, { it.first.id }) { (s, n) ->
             Row(Modifier.padding(16.dp, 5.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(if (d.song == s.id) Hot.copy(alpha = 0.2f) else Card).clickable { if (d.song == s.id) Nav.now = true else Deck.play(songs, s.id, name) }.padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {

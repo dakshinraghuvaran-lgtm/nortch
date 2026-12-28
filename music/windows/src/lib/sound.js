@@ -39,7 +39,10 @@ const WAYS = {
     turn.connect(gain(0.85)).connect(pan.pan);
     turn.start();
     pan.connect(g.c.destination);
-    return pan;
+    // (Both sides end up in one ear: a little softer, so it doesn't crackle.)
+    const into = gain(0.75);
+    into.connect(pan);
+    return into;
   },
   sing() {
     // A voice is the same left and right: left minus right takes it out. The low notes stay.

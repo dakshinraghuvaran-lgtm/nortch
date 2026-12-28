@@ -7,6 +7,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MicExternalOn
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -165,7 +167,7 @@ import kotlinx.coroutines.launch
 /* ---------------- the whole screen: the cover melts into its own colors ---------------- */
 
 /** The cover, so small and soft that it's only colors. Made once a song; costs nothing after that. */
-@Composable private fun Melted(s: Song) {
+@Composable internal fun Melted(s: Song) {
     val pic by produceState<ImageBitmap?>(null, s.cover) { value = s.cover?.let { p -> Files.cover(p, false)?.let { withContext(Dispatchers.Default) { runCatching { melt(it.asAndroidBitmap()) }.getOrNull() } } } }
     val back by androidx.compose.animation.animateColorAsState(Color(s.color), androidx.compose.animation.core.tween(900), label = "back")
     Canvas(Modifier.fillMaxSize()) { drawRect(back.copy(alpha = 0.55f).compositeOver(Color(0xFF0A090D))) }
@@ -174,7 +176,7 @@ import kotlinx.coroutines.launch
     }
     Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(listOf(Color(0x33000000), Color(0x59000000), Color(0x8C000000)))) }
 }
-private fun melt(b: android.graphics.Bitmap): ImageBitmap {
+internal fun melt(b: android.graphics.Bitmap): ImageBitmap {
     val n = 28
     val soft = android.graphics.Bitmap.createScaledBitmap(if (b.config == android.graphics.Bitmap.Config.ARGB_8888) b else b.copy(android.graphics.Bitmap.Config.ARGB_8888, false), n, n, true)
     val p = IntArray(n * n).also { soft.getPixels(it, 0, n, 0, 0, n, n) }
@@ -218,7 +220,7 @@ private fun melt(b: android.graphics.Bitmap): ImageBitmap {
                 GlassTap(Icons.Rounded.KeyboardArrowDown, "Close") { Nav.now = false }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (d.along != null) Small("Listening with ${along(d.along)}", Modifier.clip(CircleShape).background(Color(0x59000000)).clickable { Deck.alone() }.padding(12.dp, 5.dp), Paper, 13.sp)
-                    else if (Nav.side == "song") { Small("Playing from", size = 12.sp, color = Color(0xCCFFFFFF)); Name(d.from.ifEmpty { "Your music" }, size = 13.5.sp) }
+                    else if (Nav.side == "song") { Small(if (d.like != null && d.ids.indexOf(d.like) in 0..d.index) "More like" else "Playing from", size = 12.sp, color = Color(0xCCFFFFFF)); Name(d.from.ifEmpty { "Your music" }, size = 13.5.sp) }
                 }
                 GlassTap(Icons.Rounded.MoreVert, "More") { Nav.open { SongMenu(s) } }
             }
@@ -237,6 +239,7 @@ private fun melt(b: android.graphics.Bitmap): ImageBitmap {
                     else -> LyricsView(s)
                 }
             }
+            Reactions()
             Column(Modifier.padding(horizontal = 26.dp)) {
                 if (Nav.side == "song") Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Title(s.title, size = 25.sp, lines = 2); Small(s.artist, color = Color(0xCCFFFFFF), size = 17.sp) }; Heart(s.id, 29.dp) }
                 Seek(s)
@@ -252,7 +255,7 @@ private fun melt(b: android.graphics.Bitmap): ImageBitmap {
                         @Composable fun Way(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, f: () -> Unit) = Box(Modifier.clip(CircleShape).background(if (on) Color(0x33FFFFFF) else Color.Transparent)) { Tap(icon, label, tint = if (on) Color.White else Color(0xB3FFFFFF), size = 23.dp, box = 46.dp, onClick = f) }
                         Way(Icons.Rounded.Lyrics, "Lyrics", Nav.side == "lyrics") { Nav.side = if (Nav.side == "lyrics") "song" else "lyrics" }
                         Way(Icons.Rounded.Nightlight, "Sleep timer", d.sleep != 0L) { Nav.open { Sleep() } }
-                        Way(Icons.Rounded.GraphicEq, "Sound", Prefs.eq.collectAsStateWithLifecycle().value != "flat") { Nav.open { Sound() } }
+                        Way(Icons.Rounded.GraphicEq, "Sound", Prefs.eq.collectAsStateWithLifecycle().value != "flat" || Prefs.mood.collectAsStateWithLifecycle().value != "none" || Prefs.speed.collectAsStateWithLifecycle().value != 1f) { Nav.open { Sound() } }
                         Way(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", Nav.side == "queue") { Nav.side = if (Nav.side == "queue") "song" else "queue" }
                     }
                 }
@@ -270,14 +273,6 @@ private fun melt(b: android.graphics.Bitmap): ImageBitmap {
 }
 /** What's in it fades out at the top and the bottom. */
 @Composable private fun Fading(content: @Composable () -> Unit) = Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.drawWithContent { drawContent(); drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.07f to Color.Black, 0.86f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn) }) { content() }
-
-@Composable private fun Sound() = Column {
-    val eq by Prefs.eq.collectAsStateWithLifecycle()
-    val level by Prefs.level.collectAsStateWithLifecycle()
-    Title("Sound", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), 23.sp)
-    Deck.EQ.forEach { (k, v) -> Line(onClick = { Prefs.eq(k) }) { Name(v.first, Modifier.weight(1f), if (k == eq) Hot else Paper); if (k == eq) Icon(Icons.Rounded.Check, "Chosen", Modifier.size(20.dp), Hot) } }
-    Line(onClick = { Prefs.level(!level) }) { Column(Modifier.weight(1f)) { Name("Same loudness for every song"); Small("Loud songs are turned down a little.") }; Check(level) { Prefs.level(it) } }
-}
 
 @Composable private fun Seek(s: Song) {
     val at = position(500)
@@ -320,7 +315,7 @@ private fun melt(b: android.graphics.Bitmap): ImageBitmap {
     val c by Cloud.state.collectAsStateWithLifecycle()
     val next = d.ids.subList((d.index + 1).coerceAtMost(d.ids.size), d.ids.size)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
-        item { Title(if (next.isEmpty()) "This is the last song" else "Next", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), 20.sp) }
+        item { Title(if (next.isEmpty()) "This is the last song" else if (d.like != null && d.index + 1 >= d.ids.indexOf(d.like)) "More like ${d.from}" else "Next", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), 20.sp) }
         itemsIndexed(next) { i, id ->
             val s = c.song[id] ?: return@itemsIndexed
             Row(Modifier.fillMaxWidth().clickable { Deck.goTo(d.index + 1 + i) }.padding(start = 24.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
@@ -343,7 +338,10 @@ private fun melt(b: android.graphics.Bitmap): ImageBitmap {
             w.state == "instrumental" -> Note("No words in this one. Just listen.")
             else -> Note(face = if (w.state == "offline") "offline" else "nolyrics", text = if (w.state == "offline") "Can't reach the lyrics right now. They stay on this phone once they've been found." else "Lyrics aren't available right now. We'll update them once they're available.") { Pill("Paste lyrics", icon = Icons.Rounded.ContentPaste) { Nav.open { Paste(s) } } }
         }
-        Tap(Icons.Rounded.MoreVert, "Lyrics options", Modifier.align(Alignment.TopEnd).padding(6.dp), Color(0x99FFFFFF)) { Nav.open { LyricsMenu(s) } }
+        Column(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+            Tap(Icons.Rounded.MoreVert, "Lyrics options", tint = Color(0x99FFFFFF)) { Nav.open { LyricsMenu(s) } }
+            if (w.song == s.id && w.synced) Tap(Icons.Rounded.MicExternalOn, "Sing along", tint = Color(0x99FFFFFF)) { Nav.sing = true }
+        }
     }
 }
 @Composable private fun Note(text: String, face: String = "", more: @Composable () -> Unit = {}) = Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), Arrangement.spacedBy(18.dp, Alignment.CenterVertically)) { if (face.isNotEmpty()) Face(face, size = 34.sp, color = Color.White); Title(text, size = 23.sp, lines = 6, color = Color(0xD9FFFFFF)); more() }
@@ -400,6 +398,10 @@ private fun melt(b: android.graphics.Bitmap): ImageBitmap {
     val letters by Prefs.letters.collectAsStateWithLifecycle()
     Title("Lyrics", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), 23.sp)
     if (w.modes.isNotEmpty()) Tabs(w.modes.map { it to mapOf("auto" to "Auto", "latin" to "English", "mixed" to "Mixed", "native" to "As written", "both" to "Both").getValue(it) }, letters, Modifier.padding(20.dp, 6.dp)) { Prefs.letters(it) }
+    if (w.synced || w.plain.isNotEmpty()) {
+        val words = if (w.synced) w.lines.map { it.text } else w.plain.lines()
+        Line(onClick = { val at = if (w.synced) w.lines.indexOfLast { it.t <= Deck.player.currentPosition }.coerceAtLeast(0) else 0; Nav.open { LyricsCard(s, words, at) } }) { Icon(Icons.Rounded.FormatQuote, null, Modifier.size(23.dp), Hot); Column { Name("Make a picture"); Small("The lines you love, to send or post.") } }
+    }
     if (w.guess || w.plain.isNotEmpty()) Line(onClick = { Nav.shut(); Nav.timing = s to w.plain }) { Icon(Icons.Rounded.TouchApp, null, Modifier.size(23.dp), Hot); Column { Name("Tap along to time them"); Small(if (w.guess) "They move by a guess now." else "Then they move with the song.") } }
     else if (w.mine && w.synced) Choice(Icons.Rounded.TouchApp, "Time them again") { Nav.shut(); Nav.timing = s to w.lines.joinToString("\n") { it.text } }
     Choice(Icons.Rounded.ContentPaste, if (w.mine) "Edit the pasted lyrics" else "Paste lyrics") { Nav.open { Paste(s) } }

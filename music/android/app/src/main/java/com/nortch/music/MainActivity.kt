@@ -109,6 +109,17 @@ class MainActivity : ComponentActivity() {
     private fun opened(i: Intent?) {
         i?.data?.takeIf { it.scheme == "nortchmusic" }?.getQueryParameter("t")?.let { t -> work.launch { Cloud.googleBack(t) } }
         if (i?.getBooleanExtra("now", false) == true) Nav.now = true
+        // The app icon, held down; or the alarm in the status bar.
+        when (i?.getStringExtra("do")) {
+            "search" -> Nav.go(View.Search)
+            "guess" -> Nav.go(View.Guess)
+            "wake" -> Nav.go(View.Wake)
+            "liked" -> work.launch(kotlinx.coroutines.Dispatchers.Main) {
+                kotlinx.coroutines.withTimeoutOrNull(9000) { Cloud.state.first { it.songs.isNotEmpty() && it.loaded } }
+                val c = Cloud.now
+                c.songs.filter { it.id in c.liked }.ifEmpty { c.songs }.let { if (it.isNotEmpty()) { Deck.shuffle(true); Deck.play(it, null, "Liked songs") } }
+            }
+        }
     }
     override fun onStart() { super.onStart(); Deck.connect(this); Files.goOn() }
     override fun onStop() { super.onStop(); Deck.disconnect(); Seen.left(); Widget.update() }
@@ -119,7 +130,9 @@ class MainActivity : ComponentActivity() {
 @Composable private fun Root(signedIn: () -> Unit) {
     val c by Cloud.state.collectAsStateWithLifecycle()
     // The color somebody chose for you.
-    LaunchedEffect(c.gift?.color) { Hot = colorOf(c.gift?.color) }
+    val accent by Prefs.accent.collectAsStateWithLifecycle()
+    val cover = if (accent == "song") nowSong()?.color else null
+    LaunchedEffect(c.gift?.color, accent, cover) { Hot = if (cover != null) androidx.compose.ui.graphics.lerp(Color(cover), Color.White, 0.38f) else colorOf(accent.takeIf { it.isNotEmpty() && it != "song" } ?: c.gift?.color) }
     Box(Modifier.fillMaxSize().background(Ink)) {
         when (c.phase) {
             Phase.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { Mark(76.dp) }
@@ -130,7 +143,9 @@ class MainActivity : ComponentActivity() {
             else -> Door(c.phase)
         }
         Nav.sheet?.let { s -> ModalBottomSheet({ Nav.shut() }, sheetState = rememberModalBottomSheetState(true), containerColor = Sheet, contentColor = Paper) { DarkBar(); Box(Modifier.navigationBarsPadding().imePadding().padding(bottom = 14.dp)) { s() } } }
+        if (Nav.sing && c.phase == Phase.In) Sing()
         if (c.phase == Phase.In && c.loaded) Letter()
+        Saying(Modifier.align(Alignment.Center).padding(bottom = 90.dp))
         Nav.timing?.let { (s, text) -> BackHandler { Nav.timing = null }; TapAlong(s, text) }
         Hearts()
         val t by toasts.collectAsStateWithLifecycle()
@@ -156,6 +171,7 @@ class MainActivity : ComponentActivity() {
     val s = nowSong()
     val v = Nav.stack.last()
     BackHandler(Nav.stack.size > 1 && !Nav.now) { Nav.back() }
+    BackHandler(Chosen.on && !Nav.now) { Chosen.stop() }
     val keep = rememberSaveableStateHolder()
     // Under the full player nothing needs drawing.
     val full = remember { MutableTransitionState(false) }
@@ -178,6 +194,11 @@ class MainActivity : ComponentActivity() {
                     View.Bring -> Bring()
                     is View.Special -> Special(x.id)
                     View.Ours -> Ours()
+                    View.Stats -> Stats()
+                    View.Guess -> Guess()
+                    View.Tidy -> Tidy()
+                    View.Wake -> WakePage()
+                    is View.Order -> Order(x.id)
                     else -> Collection(x)
                 }
             }
@@ -187,7 +208,7 @@ class MainActivity : ComponentActivity() {
     // Glass, over the page.
     CompositionLocalProvider(LocalBehind provides behind) {
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp, 0.dp, 12.dp, 8.dp), Arrangement.spacedBy(8.dp)) {
-            Island()
+            if (Chosen.on) Several(Modifier) else Island()
             Row(Modifier.fillMaxWidth().glass(30.dp).padding(6.dp, 5.dp)) {
                 val root = Nav.stack.getOrNull(1) ?: View.Home
                 val news = Cloud.state.collectAsStateWithLifecycle().value.let { c -> c.notes.any { it.to == c.me?.id && !it.seen } }

@@ -126,6 +126,8 @@ object Files {
         if (may()) { downloads.resumeDownloads(); runCatching { DownloadService.startForeground(app, SaveService::class.java) } }
         say(if (!Cloud.online.value) "They download when there's internet." else if (!may()) "They download once you're on Wi-Fi. (Settings: mobile data too.)" else if (new.size == 1) "Downloading ${new[0].title}." else "Downloading ${new.size} songs.")
         work.launch { new.forEach { s -> s.cover?.let { runCatching { coverFile(it) } } } }
+        // The words too, to have them without internet.
+        com.nortch.music.words.Lyrics.fetch(new)
     }
     private fun may() = Cloud.online.value && (Cloud.free.value || !Prefs.wifi.value)
     private var going: kotlinx.coroutines.Job? = null
@@ -135,6 +137,7 @@ object Files {
         going = work.launch(Dispatchers.Main) {
             // (A download needs its song's address, so the list has to be here first.)
             Cloud.state.first { it.songs.isNotEmpty() }
+            saved.value.let { h -> com.nortch.music.words.Lyrics.fetch(Cloud.now.songs.filter { (h[it.id] ?: 0f) >= 1f }) }
             val left = withContext(Dispatchers.IO) { runCatching { downloads.downloadIndex.getDownloads().use { c -> buildList { while (c.moveToNext()) c.download.let { if (it.state != Download.STATE_COMPLETED && it.state != Download.STATE_REMOVING && it.request.id in Cloud.now.song) add(it) } } } }.getOrDefault(emptyList()) }
             if (left.isEmpty() || !may()) return@launch
             left.filter { it.state == Download.STATE_FAILED }.forEach { downloads.addDownload(it.request) }

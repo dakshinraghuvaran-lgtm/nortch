@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:enabled="true" android:icon="@drawable/s_heart" android:shortcutId="liked" android:shortcutShortLabel="@string/s_liked">
+        <intent android:action="android.intent.action.VIEW" android:targetClass="com.nortch.music.MainActivity" android:targetPackage="com.nortch.music"><extra android:name="do" android:value="liked" /></intent>
+    </shortcut>
+    <shortcut android:enabled="true" android:icon="@drawable/s_search" android:shortcutId="search" android:shortcutShortLabel="@string/s_search">
+        <intent android:action="android.intent.action.VIEW" android:targetClass="com.nortch.music.MainActivity" android:targetPackage="com.nortch.music"><extra android:name="do" android:value="search" /></intent>
+    </shortcut>
+    <shortcut android:enabled="true" android:icon="@drawable/s_note" android:shortcutId="guess" android:shortcutShortLabel="@string/s_guess">
+        <intent android:action="android.intent.action.VIEW" android:targetClass="com.nortch.music.MainActivity" android:targetPackage="com.nortch.music"><extra android:name="do" android:value="guess" /></intent>
+    </shortcut>
+</shortcuts>

@@ -196,8 +196,10 @@ object Upload {
     }
 
     /** Another picture for a song that's already there. */
-    suspend fun newCover(s: com.nortch.music.cloud.Song, pic: Uri): Boolean = withContext(Dispatchers.IO) {
-        runCatching { val (path, color) = cover(app.contentResolver.openInputStream(pic)!!.use { it.readBytes() }); Cloud.editCover(s, path, color) }.onFailure { android.util.Log.w("NortchMusic", it) }.isSuccess
+    suspend fun newCover(s: com.nortch.music.cloud.Song, pic: Uri): Boolean = sendCover(pic)?.let { (path, color) -> Cloud.editCover(s, path, color) } != null
+    /** Its address and its main color. */
+    suspend fun sendCover(pic: Uri): Pair<String, String>? = withContext(Dispatchers.IO) {
+        runCatching { cover(app.contentResolver.openInputStream(pic)!!.use { it.readBytes() }) }.onFailure { android.util.Log.w("NortchMusic", it) }.getOrNull()
     }
 
     /** To AAC in an m4a. False when this phone can't. */

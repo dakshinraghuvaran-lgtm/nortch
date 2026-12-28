@@ -38,6 +38,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -214,6 +215,12 @@ sealed interface View {
     data class Artist(val name: String) : View
     data class Album(val name: String) : View
     data class Tape(val id: String) : View
+    data object Stats : View
+    data object Guess : View
+    data object Tidy : View
+    data object Wake : View
+    /** A playlist's songs, to drag. */
+    data class Order(val id: String) : View
 }
 
 object Nav {
@@ -223,16 +230,19 @@ object Nav {
     var side by mutableStateOf("song")
     /** Tapping along with a song, to time its lyrics. */
     var timing by mutableStateOf<Pair<Song, String>?>(null)
+    /** Big letters over everything. */
+    var sing by mutableStateOf(false)
     var libraryTab by mutableStateOf("songs")
     var sheet by mutableStateOf<(@Composable () -> Unit)?>(null)
     fun go(v: View) {
         now = false
+        Chosen.stop()
         if (stack.last() == v) return
         // The bottom bar starts over.
         if (v is View.Home || v is View.Search || v is View.Library || v is View.Friends) { stack.clear(); if (v != View.Home) stack += View.Home }
         if (stack.lastOrNull() != v) stack += v
     }
-    fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    fun back() { Chosen.stop(); if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun open(s: @Composable () -> Unit) { sheet = s }
     fun shut() { sheet = null }
 }
@@ -241,9 +251,10 @@ object Nav {
     Row((if (onClick != null) m.fillMaxWidth().clickable(onClick = onClick) else m.fillMaxWidth()).padding(horizontal = 20.dp, vertical = 13.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically, content)
 @Composable fun Glow(color: Color, m: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val c by animateColorAsState(color, tween(900), label = "glow")
-    Box(m.fillMaxSize().background(Ink)) {
+    val black by com.nortch.music.Prefs.black.collectAsState()
+    Box(m.fillMaxSize().background(if (black) Color.Black else Ink)) {
         // Drawn, not blurred: old phones too.
-        Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(listOf(c.copy(alpha = 0.5f), Color.Transparent), 0f, size.height * 0.42f)) }
+        if (!black) Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(listOf(c.copy(alpha = 0.5f), Color.Transparent), 0f, size.height * 0.42f)) }
         content()
     }
 }

@@ -46,14 +46,14 @@ fun dice(seed: String): () -> Double {
 }
 
 /** How much a song suits a taste: 0 (not at all) to 1.6. */
-private fun suits(t: Share): (Song) -> Double {
+internal fun suits(t: Share): (Song) -> Double {
     val topSong = maxOf(1L, t.songs.values.maxOrNull() ?: 0).toDouble()
     val topArtist = maxOf(1L, t.artists.values.maxOrNull() ?: 0).toDouble()
     return { s -> (t.songs[s.id] ?: 0) / topSong + 0.6 * (singers(s.artist).maxOfOrNull { (t.artists[it] ?: 0) / topArtist } ?: 0.0) }
 }
-private class Scored(val score: Double, val song: Song, val who: Int = 0)
+internal class Scored(val score: Double, val song: Song, val who: Int = 0)
 /** The best, at most [each] of one singer. */
-private fun best(all: List<Scored>, n: Int, each: Int): List<Scored> {
+internal fun best(all: List<Scored>, n: Int, each: Int): List<Scored> {
     val used = HashMap<String, Int>()
     return all.sortedByDescending { it.score }.asSequence().filter { x -> used.merge(singers(x.song.artist).firstOrNull().orEmpty(), 1) { a, b -> a + b }!! <= each }.take(n).toList()
 }

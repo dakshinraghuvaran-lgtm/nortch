@@ -39,6 +39,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.nortch.music.words.Lyrics
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Delete
@@ -130,9 +136,10 @@ private fun byTrack(l: List<Song>) = l.sortedWith(compareBy<Song> { if (it.track
 
 /* ---------------- pieces ---------------- */
 
-@Composable private fun Tile(title: String, sub: String, songs: List<Song>, m: Modifier = Modifier, shape: Shape = RoundedCornerShape(14.dp), liked: Boolean = false, onClick: () -> Unit) =
+@Composable private fun Tile(title: String, sub: String, songs: List<Song>, m: Modifier = Modifier, shape: Shape = RoundedCornerShape(14.dp), liked: Boolean = false, own: String? = null, onClick: () -> Unit) =
     Column(m.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(bottom = 6.dp), Arrangement.spacedBy(3.dp)) {
         if (liked) Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(Liked), Alignment.Center) { Icon(Icons.Rounded.Favorite, null, Modifier.fillMaxSize(0.36f), Color.White) }
+        else if (own != null) Cover(own, Modifier.fillMaxWidth().aspectRatio(1f), true, shape)
         else if (shape == CircleShape) Cover(songs.firstNotNullOfOrNull { it.cover }, Modifier.fillMaxWidth().aspectRatio(1f), true, shape) else Mosaic(songs, Modifier.fillMaxWidth().aspectRatio(1f), shape, songs.size == 1)
         Name(title, Modifier.padding(top = 6.dp, start = 2.dp), size = 14.5.sp)
         Small(sub, Modifier.padding(start = 2.dp), size = 13.sp)
@@ -140,7 +147,7 @@ private fun byTrack(l: List<Song>) = l.sortedWith(compareBy<Song> { if (it.track
 private val Wide = Modifier.width(142.dp)
 @Composable private fun AlbumTile(a: Group, m: Modifier = Wide) = Tile(a.name, remember(a) { a.songs.flatMap { singers(it.artist) }.distinct().take(2).joinToString(", ") }, a.songs, m) { Nav.go(View.Album(a.name)) }
 @Composable private fun ArtistTile(a: Group, m: Modifier = Wide) = Tile(a.name, many(a.songs.size, "song"), a.songs, m, CircleShape) { Nav.go(View.Artist(a.name)) }
-@Composable private fun ListTile(l: Playlist, c: CloudState, m: Modifier = Wide) = remember(l, c.song) { l.songs.mapNotNull { c.song[it] } }.let { s -> Tile(l.name, many(s.size, "song") + if (l.together) " · together" else "", s, m) { Nav.go(View.Tape(l.id)) } }
+@Composable private fun ListTile(l: Playlist, c: CloudState, m: Modifier = Wide) = remember(l, c.song, if (l.rule != null) c.plays to c.liked else 0) { l.all(c) }.let { s -> Tile(l.name, many(s.size, "song") + (if (l.rule != null) ", fills itself" else "") + if (l.together) " · together" else "", s, m, own = l.cover) { Nav.go(View.Tape(l.id)) } }
 
 private fun LazyListScope.shelf(title: String, more: (() -> Unit)? = null, row: LazyListScope.() -> Unit) = item(title) {
     Column(Modifier.padding(top = 26.dp)) {
@@ -199,6 +206,7 @@ private fun LazyListScope.songs(all: List<Song>, from: String, d: com.nortch.mus
         item("top") {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) { Hello(Modifier.weight(1f)); Tap(Icons.Rounded.CloudUpload, "Add songs") { Nav.go(View.Add) }; Tap(Icons.Rounded.Settings, "Settings") { Nav.go(View.Settings) } }
         }
+        item("two") { ForTwo() }
         if (c.songs.isEmpty()) {
             item { if (c.loaded) Empty("Your cloud is empty", "Add songs from this phone. They're then on every device where you're signed in.") { Pill("Add songs", main = true) { Nav.go(View.Add) } } else Small("Getting your music…", Modifier.padding(20.dp)) }
             return@LazyColumn
@@ -224,10 +232,12 @@ private fun LazyListScope.songs(all: List<Song>, from: String, d: com.nortch.mus
                 }
             }
         }
-        if (made != null && (made.isNotEmpty() || others.isNotEmpty())) shelf("Made for you") {
+        if (made != null) shelf("Made for you") {
             // (No keys: the row should start at its first one, also when more come in.)
             items(made) { m -> Tile(m.name, m.sub, m.songs, Wide) { Nav.go(View.Made(m.id)) } }
             items(others.take(4)) { m -> Column(Wide.clip(RoundedCornerShape(14.dp)).clickable { Nav.go(View.Blend(m.id)) }, Arrangement.spacedBy(3.dp)) { Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Color.hsl((c.me?.hue ?: 0).toFloat(), 0.35f, 0.3f), Color.hsl(m.hue.toFloat(), 0.4f, 0.22f)))), Alignment.Center) { Faces2(listOfNotNull(c.me, m), 66) }; Name("You + ${m.name.substringBefore(' ')}", Modifier.padding(top = 6.dp, start = 2.dp), size = 14.5.sp); Small("Blend", Modifier.padding(start = 2.dp), size = 13.sp) } }
+            item { Special2("Guess the song", "Ten songs, a few seconds", "(⌐■_■)") { Nav.go(View.Guess) } }
+            if (c.plays.isNotEmpty()) item { Special2("Your stats", "Goal, streak, badges", "┌(^-^)┘") { Nav.go(View.Stats) } }
         }
         if ((month == 11 || month == 0) && c.plays.isNotEmpty()) item("wrap") {
             val y = cal.get(Calendar.YEAR) - if (month == 0) 1 else 0
@@ -243,6 +253,7 @@ private fun LazyListScope.songs(all: List<Song>, from: String, d: com.nortch.mus
         if (artists.size > 1) shelf("Artists", { Nav.libraryTab = "artists"; Nav.go(View.Library) }) { items(artists.sortedByDescending { it.songs.size }.take(12), { it.name }) { ArtistTile(it) } }
     }
 }
+@Composable private fun Special2(name: String, sub: String, face: String, go: () -> Unit) = Column(Wide.clip(RoundedCornerShape(14.dp)).clickable(onClick = go), Arrangement.spacedBy(3.dp)) { Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Hot.copy(alpha = 0.55f), Color(0xFF3B2A52)))), Alignment.Center) { androidx.compose.material3.Text(face, color = Color.White, fontSize = 23.sp, fontFamily = Symbols, maxLines = 1, softWrap = false) }; Name(name, Modifier.padding(top = 6.dp, start = 2.dp), size = 14.5.sp); Small(sub, Modifier.padding(start = 2.dp), size = 13.sp) }
 @Composable private fun Live(onClick: () -> Unit, icon: @Composable () -> Unit, text: String) = Row(Modifier.clip(CircleShape).background(Color(0xB3000000)).clickable(onClick = onClick).padding(14.dp, 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { icon(); Small(text, color = Paper, size = 14.sp) }
 
 /* ---------------- search ---------------- */
@@ -272,13 +283,22 @@ private class Found(val songs: List<Song>, val artists: List<Group>, val albums:
             )
         }
     }
+    val lines by produceState(emptyList<Lyrics.Quote>(), lastSearch, c.songs) { value = emptyList(); if (lastSearch.trim().length > 4) { kotlinx.coroutines.delay(350); value = Lyrics.inLyrics(lastSearch).filter { it.id in c.song } } }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Field(lastSearch, { lastSearch = it }, Modifier.padding(20.dp, 14.dp, 20.dp, 6.dp), "Songs, artists, films, playlists", keys = KeyboardOptions(imeAction = ImeAction.Search), done = KeyboardActions { focus.clearFocus() }, before = { Icon(Icons.Rounded.Search, null, Modifier.size(22.dp), Soft) }, shape = CircleShape)
+        Field(lastSearch, { lastSearch = it }, Modifier.padding(20.dp, 14.dp, 20.dp, 6.dp), "Songs, artists, films, or a line you know", keys = KeyboardOptions(imeAction = ImeAction.Search), done = KeyboardActions { focus.clearFocus() }, before = { Icon(Icons.Rounded.Search, null, Modifier.size(22.dp), Soft) }, shape = CircleShape)
         val f = found
         if (f == null) LazyVerticalGrid(GridCells.Adaptive(104.dp), contentPadding = PaddingValues(20.dp, 14.dp, 20.dp, Below), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { items(artists, { it.name }) { ArtistTile(it, Modifier) } }
         else LazyColumn(contentPadding = PaddingValues(top = 6.dp, bottom = Below)) {
-            if (f.songs.isEmpty() && f.artists.isEmpty() && f.albums.isEmpty() && f.lists.isEmpty()) item { Empty("Nothing called \"${lastSearch.trim()}\"", "Check the spelling, or add the song to your cloud.") { Pill("Add songs") { Nav.go(View.Add) } } }
+            if (f.songs.isEmpty() && f.artists.isEmpty() && f.albums.isEmpty() && f.lists.isEmpty() && lines.isEmpty()) item { Empty("Nothing called \"${lastSearch.trim()}\"", "Check the spelling, or add the song to your cloud.") { Pill("Add songs") { Nav.go(View.Add) } } }
             songs(f.songs, "Search", d, saved)
+            if (lines.isNotEmpty()) item("lyrics") {
+                Column(Modifier.padding(top = 20.dp)) {
+                    Title("In the lyrics", Modifier.padding(20.dp, 0.dp, 20.dp, 6.dp), 20.sp)
+                    lines.take(12).forEach { q -> val s = c.song.getValue(q.id)
+                        Row(Modifier.fillMaxWidth().clickable { focus.clearFocus(); Deck.play(listOf(s), s.id, "Search", (q.t - 1500).coerceAtLeast(0)) }.padding(20.dp, 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Cover(s.cover, Modifier.size(50.dp)); Column(Modifier.weight(1f)) { Name("\u201C${q.text}\u201D", lines = 2); Small("${s.title}, ${s.artist}") }; Icon(Icons.Rounded.PlayArrow, null, Modifier.size(24.dp), Soft) }
+                    }
+                }
+            }
             if (f.artists.isNotEmpty()) shelf("Artists") { items(f.artists, { it.name }) { ArtistTile(it) } }
             if (f.albums.isNotEmpty()) shelf("Albums") { items(f.albums, { it.name }) { AlbumTile(it) } }
             if (f.lists.isNotEmpty()) shelf("Playlists") { items(f.lists, { it.id }) { ListTile(it, c) } }
@@ -309,6 +329,7 @@ private class Found(val songs: List<Song>, val artists: List<Group>, val albums:
             }
             "lists" -> LazyVerticalGrid(GridCells.Adaptive(140.dp), contentPadding = grid, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item { Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { Nav.open { EditList(null) } }, Arrangement.spacedBy(3.dp)) { Box(Modifier.fillMaxWidth().aspectRatio(1f).border(1.5.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp)), Alignment.Center) { Icon(Icons.Rounded.Add, null, Modifier.size(40.dp), Soft) }; Name("New playlist", Modifier.padding(top = 6.dp), size = 14.5.sp); Small("Yours, or together", size = 13.sp) } }
+                item { Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { Nav.open { EditList(null, first = com.nortch.music.words.Rule()) } }, Arrangement.spacedBy(3.dp)) { Box(Modifier.fillMaxWidth().aspectRatio(1f).border(1.5.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp)), Alignment.Center) { Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(36.dp), Soft) }; Name("Fills itself", Modifier.padding(top = 6.dp), size = 14.5.sp); Small("By singer, year, likes…", size = 13.sp) } }
                 item { Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { Nav.go(View.Bring) }, Arrangement.spacedBy(3.dp)) { Box(Modifier.fillMaxWidth().aspectRatio(1f).border(1.5.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp)), Alignment.Center) { Icon(Icons.Rounded.Download, null, Modifier.size(38.dp), Soft) }; Name("From Spotify", Modifier.padding(top = 6.dp), size = 14.5.sp); Small("Bring your playlists", size = 13.sp) } }
                 item { Tile("Liked songs", many(c.songs.count { it.id in c.liked }, "song"), emptyList(), liked = true) { Nav.go(View.Liked) } }
                 item { Tile("Downloaded", many(saved.count { it.value >= 1f }, "song"), remember(saved.keys, c.songs) { c.songs.filter { it.id in saved } }) { Nav.go(View.Downloaded) } }
@@ -335,7 +356,7 @@ private class Page(val kind: String, val title: String, val sub: String, val son
         when (v) {
             is View.Album -> byTrack(c.songs.filter { it.album == v.name }).let { l -> Page("Album", v.name, l.flatMap { singers(it.artist) }.distinct().take(4).joinToString(", ") + (l.firstOrNull { it.year > 0 }?.let { " · ${it.year}" } ?: ""), l) }
             is View.Artist -> Page("Artist", v.name, "", c.songs.filter { v.name in singers(it.artist) }, true)
-            is View.Tape -> c.lists.firstOrNull { it.id == v.id }?.let { l -> Page(if (l.together) "Playlist, together" else "Playlist", l.name, if (l.owner == c.me?.id) "" else "By " + (c.members.firstOrNull { it.id == l.owner }?.name ?: "a friend"), l.songs.mapNotNull { c.song[it] }, none = "Hold a song, then Add to playlist.", list = l) }
+            is View.Tape -> c.lists.firstOrNull { it.id == v.id }?.let { l -> Page((if (l.rule != null) "Fills itself" else "Playlist") + if (l.together) ", together" else "", l.name, if (l.owner == c.me?.id) "" else "By " + (c.members.firstOrNull { it.id == l.owner }?.name ?: "a friend"), l.all(c), none = if (l.rule != null) "Nothing fits right now. Songs join by themselves once they do." else "Hold a song, then Add to playlist.", list = l) }
             View.Liked -> Page("Playlist", "Liked songs", "", c.songs.filter { it.id in c.liked }.sortedByDescending { c.liked[it.id] }, none = "Tap the heart on a song to keep it here.")
             is View.Made -> made?.firstOrNull { it.id == v.id }?.let { Page("Made for you", it.name, "${it.sub}. New every day.", it.songs) } ?: Page("Made for you", "Your mix", "", emptyList(), none = "Play some music first.")
             View.Often -> Page("Made for you", "On repeat", "What you play most this month", often(c), none = "Play some music first.")
@@ -348,6 +369,7 @@ private class Page(val kind: String, val title: String, val sub: String, val son
         item {
             Row(Modifier.padding(20.dp, 2.dp, 20.dp, 12.dp), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
                 if (v == View.Liked) Box(Modifier.size(132.dp).clip(RoundedCornerShape(18.dp)).background(Liked), Alignment.Center) { Icon(Icons.Rounded.Favorite, null, Modifier.size(52.dp), Color.White) }
+                else if (p.list?.cover != null) Cover(p.list.cover, Modifier.size(132.dp), true, RoundedCornerShape(18.dp))
                 else if (p.round) Cover(p.songs.firstNotNullOfOrNull { it.cover }, Modifier.size(132.dp), true, CircleShape) else Mosaic(p.songs, Modifier.size(132.dp), RoundedCornerShape(18.dp), true)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { Small(p.kind); Title(p.title, size = 26.sp); if (p.sub.isNotEmpty()) Small(p.sub, lines = 2) }
             }
@@ -356,7 +378,7 @@ private class Page(val kind: String, val title: String, val sub: String, val son
             Buttons(p.songs, p.title) { if (p.list?.owner == c.me?.id && p.list != null) Tap(Icons.Rounded.MoreVert, "More") { Nav.open { ListMenu(p.list) } } }
             if (p.songs.isEmpty()) Empty("Nothing here yet", p.none) { if (p.list != null && p.list.owner == c.me?.id) Pill("Playlist options") { Nav.open { ListMenu(p.list) } } }
         }
-        songs(p.songs, p.title, d, saved, p.list, v is View.Album)
+        songs(p.songs, p.title, d, saved, p.list?.takeIf { it.rule == null }, v is View.Album)
         if (p.list != null && p.list.want.isNotEmpty()) {
             item { Column(Modifier.padding(20.dp, 20.dp, 20.dp, 6.dp)) { Name("${many(p.list.want.size, "song")} not in your cloud yet"); Small("They join by themselves when someone adds them.", lines = 2) } }
             items(p.list.want.take(200)) { w -> val x = Want.open(w); Small("${x.title}  ·  ${x.artist}", Modifier.padding(20.dp, 5.dp), Color(0x80F3F0EA), 14.sp) }
@@ -366,6 +388,7 @@ private class Page(val kind: String, val title: String, val sub: String, val son
 }
 @Composable private fun ListMenu(l: Playlist) = Column {
     Line(onClick = { Nav.open { EditList(l) } }) { Icon(Icons.Rounded.Edit, null, Modifier.size(23.dp), Soft); Name("Edit playlist") }
+    if (l.rule == null && l.songs.size > 1) Choice(Icons.Rounded.SwapVert, "Change the order") { Nav.go(View.Order(l.id)) }
     Line(onClick = { Nav.open { Sure("Delete \"${l.name}\"?", "The songs stay in your cloud.", "Delete") { Nav.back(); Cloud.removeList(l.id) } } }) { Icon(Icons.Rounded.Delete, null, Modifier.size(23.dp), Bad); Name("Delete playlist", color = Bad) }
 }
 
@@ -423,8 +446,6 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
     var device by remember { mutableStateOf(Prefs.device.value) }
     var name by remember { mutableStateOf(c.me?.name.orEmpty()) }
     var user by remember(c.me?.user) { mutableStateOf(c.me?.user.orEmpty()) }
-    val level by Prefs.level.collectAsStateWithLifecycle()
-    val eq by Prefs.eq.collectAsStateWithLifecycle()
     val glass by Prefs.glass.collectAsStateWithLifecycle()
     var fresh by remember { mutableStateOf(0) }
     val used by produceState(0L to 0L, saved.size, fresh) { value = withContext(Dispatchers.IO) { Files.keptBytes() to Files.latelyBytes() } }
@@ -451,13 +472,24 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
                 Switched("Show what I'm playing", "Friends can listen together with you.", c.me?.quiet != true) { Cloud.quiet(!it) }
                 Switched("Show my listening time", "Your time a day, for the last 30 days.", c.me?.time == true) { Cloud.showTime(it) }
                 Title("More", Modifier.padding(top = 14.dp), 19.sp)
-                Go("Something special", "Greetings, a letter, special days and a hidden playlist for one person.") { Nav.go(View.Special(null)) }
+                Go("Your stats", "Weeks, months and years, a goal for the day, and badges.") { Nav.go(View.Stats) }
+                Go("Wake up with a song", "An alarm that starts softly.") { Nav.go(View.Wake) }
+                Go("Tidy up", "Songs that are there twice, or miss their cover or singer.") { Nav.go(View.Tidy) }
+                Go("Something special", "Greetings, letters, special days and a hidden playlist for one person.") { Nav.go(View.Special(null)) }
                 Go("Playlists from Spotify", "Bring their names, and find the songs in your cloud.") { Nav.go(View.Bring) }
                 Go("Your Wrapped", "The year in music, so far.") { Nav.go(View.Wrapped(Calendar.getInstance().run { get(Calendar.YEAR) - if (get(Calendar.MONTH) == 0) 1 else 0 })) }
                 if (com.nortch.music.Widget.canAsk()) Go("Put it on your home screen", "A small player with a hello.") { com.nortch.music.Widget.ask() }
                 Title("How it sounds and looks", Modifier.padding(top = 14.dp), 19.sp)
-                Tabs(Deck.EQ.map { it.key to it.value.first }, eq, Modifier.horizontalScroll(rememberScrollState())) { Prefs.eq(it) }
-                Switched("Same loudness for every song", "Loud songs are turned down a little.", level) { Prefs.level(it) }
+                Go("Sound", "Slowed, sped up, 8D, sing along, speed, equalizer.") { Nav.open { Sound() } }
+                Switched("Music that never ends", "When a list is over, songs like it go on.", Prefs.endless.collectAsStateWithLifecycle().value) { Prefs.endless(it) }
+                val accent by Prefs.accent.collectAsStateWithLifecycle()
+                Labeled("The app's color") {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                        (listOf("", "song") + COLORS.drop(1)).forEach { x -> Box(Modifier.size(44.dp).clip(CircleShape).background(if (x == "song") Brush.sweepGradient(listOf(Color(0xFFFF8FB1), Color(0xFFFFC857), Color(0xFF6FD3C1), Color(0xFF8FB4FF), Color(0xFFC79BFF), Color(0xFFFF8FB1))) else colorOf(x.ifEmpty { c.gift?.color }).let { Brush.linearGradient(listOf(it, it)) }).clickable { Prefs.accent(x) }.semantics { contentDescription = if (x == "song") "From the cover" else if (x.isEmpty()) "The app's own" else "Color $x" }, Alignment.Center) { if (accent == x) Icon(Icons.Rounded.Check, "Chosen", Modifier.size(24.dp), OnHot) } }
+                    }
+                    if (accent == "song") Small("It follows the cover of the song.")
+                }
+                Switched("Pure black", "Saves battery on most screens.", Prefs.black.collectAsStateWithLifecycle().value) { Prefs.black(it) }
                 Switched("Liquid glass", "Turn it off if this phone feels slow.", glass) { Prefs.glass(it) }
                 Title("Lyrics letters", Modifier.padding(top = 14.dp), 19.sp)
                 Tabs(listOf("auto" to "Auto", "latin" to "English", "native" to "As written", "both" to "Both"), letters, Modifier.horizontalScroll(rememberScrollState())) { Prefs.letters(it) }

@@ -29,6 +29,7 @@ import com.nortch.music.Prefs
 import com.nortch.music.app
 import com.nortch.music.say
 import com.nortch.music.words.Play
+import com.nortch.music.words.Rule
 import com.nortch.music.words.Share
 import com.nortch.music.words.Want
 import com.nortch.music.words.b64
@@ -62,10 +63,16 @@ import org.json.JSONObject
     /** What searching looks in. */
     val find by lazy(LazyThreadSafetyMode.PUBLICATION) { Triple(plain(title), plain(artist), plain("$album $genre")) }
 }
-@Immutable data class Playlist(val id: String, val owner: String, val name: String, val together: Boolean, val songs: List<String>, val at: Long, /** Not in the cloud yet: they join by themselves. */ val want: List<String> = emptyList())
-@Immutable data class Now(val song: String, val ms: Long, val on: Boolean, val device: String, val at: Long)
-/** [quiet]: friends don't see what they play. [time]: friends see how long they listen. */
-@Immutable data class Member(val id: String, val name: String, val hue: Int, val now: Now?, val user: String = "", val quiet: Boolean = false, val time: Boolean = false)
+@Immutable data class Playlist(val id: String, val owner: String, val name: String, val together: Boolean, val songs: List<String>, val at: Long, /** Not in the cloud yet: they join by themselves. */ val want: List<String> = emptyList(), /** It fills itself. */ val rule: Rule? = null, val cover: String? = null)
+@Immutable data class Now(val song: String, val ms: Long, val on: Boolean, val device: String, val at: Long, val mood: String = "none", val speed: Float = 1f)
+/** [quiet]: friends don't see what they play. [time]: friends see how long they listen. [with]: who they listen along with. [best]: in the guessing game. */
+@Immutable data class Member(val id: String, val name: String, val hue: Int, val now: Now?, val user: String = "", val quiet: Boolean = false, val time: Boolean = false, val with: String = "", val best: Long = 0, val said: Said? = null, val asks: Asks? = null)
+/** A face or a few words, to whoever is listening along. */
+@Immutable data class Said(val text: String, val at: Long)
+/** A song for a friend's queue. */
+@Immutable data class Asks(val to: String, val song: String, val at: Long)
+/** A letter for later: "Open when [on]"; closed until [day], if there is one; perhaps with a song. */
+@Immutable data class Later(val id: String, val on: String = "", val text: String = "", val day: String = "", val song: String = "")
 /** A song sent with a few words. */
 @Immutable data class Note(val id: String, val from: String, val to: String, val song: String, val text: String, val at: Long, val seen: Boolean)
 /** Something special for one person, seen only by the two of them. */
@@ -73,6 +80,7 @@ import org.json.JSONObject
     val from: String = "", val nick: String = "", val hellos: List<String> = emptyList(), val color: String = "", val letter: String = "",
     /** "02-14" and the words for that day. */ val days: List<Pair<String, String>> = emptyList(), /** Songs, each with a few words. */ val ours: List<Pair<String, String>> = emptyList(),
     /** What the hidden playlist is called. */ val name: String = "", val opened: Long = 0,
+    /** The day it all began ("2024-02-14"). */ val since: String = "", val opens: List<Later> = emptyList(),
 )
 class Taste(val share: Share, val days: Map<String, Long>)
 enum class Phase { Setup, Loading, Out, Code, In }
@@ -279,15 +287,17 @@ object Cloud {
     private fun playsIn(d: DocumentSnapshot?) = (d?.get("p") as? List<*>)?.mapNotNull { openPlay(it.toString()) }.orEmpty()
     private fun DocumentSnapshot.n(k: String) = (get(k) as? Number)?.toLong() ?: 0
     private fun DocumentSnapshot.s(k: String) = get(k) as? String ?: ""
-    private fun nowOf(m: Any?): Now? = (m as? Map<*, *>)?.let { Now(it["song"].toString(), (it["ms"] as? Number)?.toLong() ?: 0, it["on"] == true, it["device"].toString(), (it["at"] as? Number)?.toLong() ?: 0) }
-    private fun memberOf(d: DocumentSnapshot) = Member(d.id, d.s("name"), d.n("hue").toInt(), nowOf(d.get("now")), d.s("user"), d.get("quiet") == true, d.get("time") == true)
+    private fun nowOf(m: Any?): Now? = (m as? Map<*, *>)?.let { Now(it["song"].toString(), (it["ms"] as? Number)?.toLong() ?: 0, it["on"] == true, it["device"].toString(), (it["at"] as? Number)?.toLong() ?: 0, it["mood"] as? String ?: "none", (it["speed"] as? Number)?.toFloat() ?: 1f) }
+    private fun num(m: Map<*, *>, k: String) = (m[k] as? Number)?.toLong() ?: 0
+    private fun text(m: Map<*, *>, k: String) = m[k] as? String ?: ""
+    private fun memberOf(d: DocumentSnapshot) = Member(d.id, d.s("name"), d.n("hue").toInt(), nowOf(d.get("now")), d.s("user"), d.get("quiet") == true, d.get("time") == true, d.s("with"), d.n("best"), (d.get("say") as? Map<*, *>)?.let { Said(text(it, "x"), num(it, "at")) }, (d.get("ask") as? Map<*, *>)?.let { Asks(text(it, "to"), text(it, "song"), num(it, "at")) })
     private fun giftOf(d: DocumentSnapshot): Gift {
         fun pairs(k: String, a: String, b: String) = (d.get(k) as? List<*>)?.mapNotNull { m -> (m as? Map<*, *>)?.let { (it[a] as? String).orEmpty() to (it[b] as? String).orEmpty() } }.orEmpty()
-        return Gift(d.s("from"), d.s("nick"), (d.get("hellos") as? List<*>)?.map { it.toString() }.orEmpty(), d.s("color"), d.s("letter"), pairs("days", "d", "t"), pairs("ours", "s", "n"), d.s("name"), d.n("opened"))
+        return Gift(d.s("from"), d.s("nick"), (d.get("hellos") as? List<*>)?.map { it.toString() }.orEmpty(), d.s("color"), d.s("letter"), pairs("days", "d", "t"), pairs("ours", "s", "n"), d.s("name"), d.n("opened"), d.s("since"), (d.get("opens") as? List<*>)?.mapNotNull { m -> (m as? Map<*, *>)?.let { Later(text(it, "id"), text(it, "w"), text(it, "t"), text(it, "d"), text(it, "s")) } }.orEmpty())
     }
     private fun listOf(d: DocumentSnapshot): Playlist {
         fun all(k: String) = (d.get(k) as? List<*>)?.map { it.toString() }.orEmpty()
-        return Playlist(d.id, d.s("owner"), d.s("name"), d.get("together") == true, all("songs"), d.n("at"), all("want"))
+        return Playlist(d.id, d.s("owner"), d.s("name"), d.get("together") == true, all("songs"), d.n("at"), all("want"), (d.get("rule") as? Map<*, *>)?.let(Rule::of), d.s("cover").ifEmpty { null })
     }
 
     /* ---------------- the songs: many to a document (a "shelf"), each packed small ---------------- */
@@ -325,7 +335,8 @@ object Cloud {
         }
     }
     private fun change(s: Song, vararg part: Pair<String, Any>) = send(doc("songs", s.shelf).update(FieldPath.of("s", s.id), JSONObject(s.raw).apply { part.forEach { (k, v) -> put(k, v) } }.toString()))
-    fun editSong(s: Song, title: String, artist: String, album: String) = change(s, "t" to title, "a" to artist, "l" to album)
+    /** The short names of songOf: t(itle), a(rtist), l (album), g(enre), y(ear), c(over), o (its color). */
+    fun editSong(s: Song, vararg part: Pair<String, Any>) = change(s, *part)
     fun editCover(s: Song, cover: String, color: String) = change(s, "c" to cover, "o" to color)
     fun removeSong(s: Song) {
         send(doc("songs", s.shelf).update(FieldPath.of("s", s.id), FieldValue.delete()))
@@ -339,13 +350,13 @@ object Cloud {
         _state.update { it.copy(liked = if (on) it.liked + (song to t) else it.liked - song) }
         send(doc("likes", uid ?: return).set(mapOf("songs" to mapOf(song to if (on) t else FieldValue.delete())), SetOptions.merge()))
     }
-    fun newList(name: String, songs: List<String> = emptyList(), together: Boolean = false, want: List<String> = emptyList()): String {
+    fun newList(name: String, songs: List<String> = emptyList(), together: Boolean = false, want: List<String> = emptyList(), more: Map<String, Any?> = emptyMap()): String {
         val id = newId()
-        send(doc("lists", id).set(mapOf("owner" to uid, "name" to name.trim().take(120).ifEmpty { "New playlist" }, "about" to "", "together" to together, "songs" to songs, "want" to want.take(1500), "at" to System.currentTimeMillis())))
+        send(doc("lists", id).set(mapOf("owner" to uid, "name" to name.trim().take(120).ifEmpty { "New playlist" }, "about" to "", "together" to together, "songs" to songs, "want" to want.take(1500), "at" to System.currentTimeMillis()) + more))
         return id
     }
     private fun change(id: String, vararg part: Pair<String, Any?>) = send(doc("lists", id).update(mapOf(*part, "at" to System.currentTimeMillis())))
-    fun editList(id: String, name: String, together: Boolean) = change(id, "name" to name, "together" to together)
+    fun editList(id: String, vararg part: Pair<String, Any?>) = change(id, *part)
     fun removeList(id: String) = send(doc("lists", id).delete())
     fun addToList(id: String, songs: List<String>) = change(id, "songs" to FieldValue.arrayUnion(*songs.toTypedArray()))
     fun takeFromList(id: String, song: String) = change(id, "songs" to FieldValue.arrayRemove(song))
@@ -358,7 +369,7 @@ object Cloud {
     }
     fun playingNow(song: String, ms: Long, on: Boolean) {
         if (now.phase != Phase.In) return
-        val n = mapOf("song" to song, "ms" to ms, "on" to on, "device" to Prefs.device.value, "at" to System.currentTimeMillis())
+        val n = mapOf("song" to song, "ms" to ms, "on" to on, "device" to Prefs.device.value, "at" to System.currentTimeMillis(), "mood" to Prefs.mood.value, "speed" to Prefs.speed.value.toDouble())
         if (now.me?.quiet == true) send(doc("mine", uid ?: return).set(mapOf("now" to n))) else send(doc("members", uid ?: return).update("now", n))
     }
     private var told = 0L
@@ -372,6 +383,13 @@ object Cloud {
         send(doc("taste", me).set(mapOf("ms" to t.ms, "artists" to t.artists, "songs" to t.songs, "days" to days, "at" to System.currentTimeMillis())))
     }
     suspend fun tastes(): Map<String, Taste> = db.collection("taste").get().await().documents.associate { it.id to Taste(Share(it.n("ms"), longs(it.get("artists")), longs(it.get("songs"))), longs(it.get("days"))) }
+    private fun editMe(vararg part: Pair<String, Any?>) { send(doc("members", uid ?: return).update(mapOf(*part))) }
+    fun with(id: String?) = editMe("with" to id)
+    /** To whoever is listening with me: a face, or a few words. */
+    fun sayNow(x: String) = editMe("say" to mapOf("x" to x.take(80), "at" to System.currentTimeMillis()))
+    /** Puts a song in the queue of the friend I'm listening with. */
+    fun askFor(to: String, song: String) = editMe("ask" to mapOf("to" to to, "song" to song, "at" to System.currentTimeMillis()))
+    fun best(points: Int) = editMe("best" to points)
     fun quiet(on: Boolean) = send(doc("members", uid!!).update(if (on) mapOf("quiet" to true, "now" to null) else mapOf("quiet" to false)))
     fun showTime(on: Boolean) { send(doc("members", uid!!).update("time", on)); work.launch { tellTaste(on) } }
 
@@ -418,6 +436,7 @@ object Cloud {
         val m = mapOf(
             "from" to uid, "nick" to g.nick, "hellos" to g.hellos, "color" to g.color, "letter" to g.letter, "name" to g.name, "at" to System.currentTimeMillis(),
             "days" to g.days.map { mapOf("d" to it.first, "t" to it.second) }, "ours" to g.ours.map { mapOf("s" to it.first, "n" to it.second) },
+            "since" to g.since, "opens" to g.opens.map { mapOf("id" to it.id, "w" to it.on, "t" to it.text, "d" to it.day, "s" to it.song) },
         )
         send(doc("gifts", to).set(if (g.opened > 0) m + ("opened" to g.opened) else m))
     }
@@ -429,11 +448,16 @@ object Cloud {
 
     fun watchLyrics(song: String, f: (String?) -> Unit): ListenerRegistration = doc("lyrics", song).addSnapshotListener { d, _ -> f(d?.getString("body")) }
     fun saveLyrics(song: String, body: String) = send(doc("lyrics", song).set(mapOf("by" to uid, "body" to body.take(60000), "at" to System.currentTimeMillis())))
+    /** Everyone's pasted lyrics, for finding a song by a line. */
+    suspend fun pasted(): Map<String, String> = db.collection("lyrics").get().await().documents.associate { it.id to it.s("body") }
     fun dropLyrics(song: String) = send(doc("lyrics", song).delete())
 
     /* ---------------- Wrapped ---------------- */
 
-    suspend fun playsOf(year: Int): List<Play> = db.collection("plays").whereEqualTo("by", uid).get().await().documents
+    private suspend fun allPlays() = db.collection("plays").whereEqualTo("by", uid).get().await().documents
+    /** Everything I ever played, newest first. */
+    suspend fun playsEver(): List<Play> = allPlays().flatMap(::playsIn).sortedByDescending { it.at }
+    suspend fun playsOf(year: Int): List<Play> = allPlays()
         .filter { "_$year-" in it.id || it.id.endsWith("_${year + 1}-01") || it.id.endsWith("_${year - 1}-12") }.flatMap(::playsIn)
     fun shareYear(year: Int, s: Share) = send(doc("years", "${uid}_$year").set(mapOf("by" to uid, "year" to year, "ms" to s.ms, "artists" to s.artists, "songs" to s.songs, "at" to System.currentTimeMillis())))
     suspend fun friendYears(year: Int): List<Pair<Member, Share>> = now.members.filter { it.id != uid }.mapNotNull { m ->

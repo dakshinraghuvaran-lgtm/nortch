@@ -61,8 +61,9 @@ private val DASH = Regex("\\s[-–]\\s.*$", RegexOption.DOT_MATCHES_ALL)
 private fun bare(s: String) = plain(s.replace(TAIL, "").replace(DASH, "")).ifEmpty { plain(s) }
 private val TWICE = Regex("([a-z])\\1+")
 private val BREATH = Regex("(?<=[bcdgjklprstvz])h")
-/** Tamil and Hindi names in English letters are spelled in many ways: Vaathi, Vathi. */
-fun sound(s: String) = bare(s).replace(" ", "").replace(TWICE, "$1").replace(BREATH, "").replace("ee", "i").replace("oo", "u").replace('w', 'v').replace('z', 'l')
+/** Without spaces and the many ways to spell the same sound: Tamil and Hindi in English letters (Vaathi, Vathi). */
+fun ears(s: String) = s.replace(" ", "").replace(TWICE, "$1").replace(BREATH, "").replace("ee", "i").replace("oo", "u").replace('w', 'v').replace('z', 'l')
+fun sound(s: String) = ears(bare(s))
 private fun words(vararg s: String) = s.flatMapTo(HashSet()) { x -> plain(x).split(" ").filter { it.length > 2 } }
 
 /** A function that finds a song someone wants in [songs]. */

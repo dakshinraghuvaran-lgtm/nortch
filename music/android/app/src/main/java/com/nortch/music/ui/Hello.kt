@@ -155,7 +155,7 @@ fun today(): String = Calendar.getInstance().run { "%02d-%02d".format(java.util.
                     taps++
                     if (quick % 3 == 0) hearts(spot, 4)
                     // Five quick taps open the hidden playlist, for whoever has one.
-                    if (quick >= 5 && !gift?.ours.isNullOrEmpty()) { quick = 0; hearts(spot, 14); Nav.go(View.Ours) }
+                    if (quick >= 5 && (!gift?.ours.isNullOrEmpty() || !gift?.opens.isNullOrEmpty())) { quick = 0; hearts(spot, 14); Nav.go(View.Ours) }
                 }.padding(vertical = 4.dp),
         ) {
             val felt = Mood.face
@@ -164,3 +164,6 @@ fun today(): String = Calendar.getInstance().run { "%02d-%02d".format(java.util.
         }
     }
 }
+
+/** Tells where its middle is on the screen (for [hearts]). */
+fun Modifier.positioned(f: (Offset) -> Unit) = onGloballyPositioned { f(it.boundsInRoot().center) }

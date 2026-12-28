@@ -77,8 +77,62 @@ object Lyrics {
         work.launch(Dispatchers.IO) { keep(s, found!!); put() }
     }
 
+    /* ---------------- for later: downloaded songs get theirs too ---------------- */
+
+    private val wanted = LinkedHashMap<String, Song>()
+    private var fetching: Job? = null
+    /** Finds the lyrics of songs that have none here yet, one by one. */
+    fun fetch(songs: List<Song>) {
+        synchronized(wanted) { songs.forEach { wanted[it.id] = it } }
+        if (fetching?.isActive == true) return
+        fetching = work.launch(Dispatchers.IO) {
+            while (Cloud.online.value) {
+                val s = synchronized(wanted) { wanted.values.firstOrNull()?.also { wanted.remove(it.id) } } ?: break
+                if (file(s).exists()) continue
+                val got = runCatching { find(s) }.getOrNull() ?: continue
+                keep(s, Found(got.take(12), at = System.currentTimeMillis()))
+                // (Gently: these are other people's servers.)
+                kotlinx.coroutines.delay(2500)
+            }
+        }
+    }
+
+    /* ---------------- a line you remember ---------------- */
+
+    /** A line of a song, and when it's sung. */
+    class Quote(val id: String, val text: String, val t: Long)
+    private class Page(val id: String, val lines: List<LLine>) { val keys = keysOf(lines.map { it.text to it.en.ifEmpty { if (Translit.hasIndic(it.text)) Translit.toLatin(it.text) else "" } }) }
+    @Volatile private var book: List<Page>? = null
+    /** Songs with these words, in the lyrics this phone has seen and the pasted ones. */
+    suspend fun inLyrics(q: String): List<Quote> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val all = book ?: read().also { book = it }
+        val seen = HashSet<String>()
+        val out = ArrayList<Quote>()
+        for (p in all) {
+            if (out.size == 30) break
+            if (p.id in seen) continue
+            val i = findLine(p.keys, q)
+            if (i >= 0) { seen += p.id; out += Quote(p.id, p.lines[i].text, p.lines[i].t) }
+        }
+        out
+    }
+    private suspend fun read(): List<Page> {
+        val pasted = if (Cloud.online.value) kotlinx.coroutines.withTimeoutOrNull(4000) { runCatching { Cloud.pasted() }.getOrNull() }.orEmpty() else emptyMap()
+        fun rows(t: String) = t.lines().filter { it.isNotBlank() }.map { LLine(0, it.trim()) }
+        val out = pasted.mapTo(ArrayList()) { (id, body) -> Page(id, openLyrics(body).ifEmpty { rows(body) }) }
+        for (f in dir.listFiles().orEmpty()) runCatching {
+            val id = f.name.removeSuffix(".json")
+            if (id in pasted || id !in Cloud.now.song) return@runCatching
+            val hits = JSONObject(f.readText()).getJSONArray("hits").let { a -> List(a.length()) { Hit.of(a.getJSONObject(it)) } }
+            // (In Tamil and in English letters, when there are both.)
+            val by = hits.filter { it.synced || it.plain.isNotEmpty() }.groupBy { h -> Lrc.scriptOf(if (h.synced) h.lines.joinToString(" ") { it.text } else h.plain) }
+            for (h in by.values.map { l -> l.firstOrNull { it.synced } ?: l[0] }) kind(h.lines, if (h.synced) "" else h.plain, h.source).let { k -> out += Page(id, k.lines.ifEmpty { rows(k.plain) }) }
+        }
+        return out
+    }
+
     private fun file(s: Song) = File(dir, "${s.id}.json")
-    private fun keep(s: Song, f: Found) = file(s).writeText(JSONObject().put("at", f.at).put("skip", f.skip).put("hits", JSONArray(f.hits.map { it.toJson() })).toString())
+    private fun keep(s: Song, f: Found) { book = null; file(s).writeText(JSONObject().put("at", f.at).put("skip", f.skip).put("hits", JSONArray(f.hits.map { it.toJson() })).toString()) }
     private fun ask(s: Song) = LyricFind.songOf(s.title, s.artist, s.album, s.ms / 1000.0)
     private fun right(s: Song, hits: List<Hit>) = ask(s).let { q -> LyricFind.sorted(q, hits.filter { LyricFind.cost(q, it) != null }) }
 

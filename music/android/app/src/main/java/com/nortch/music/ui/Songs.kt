@@ -1,5 +1,12 @@
 package com.nortch.music.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import com.nortch.music.play.Wake
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.Image
@@ -77,8 +84,10 @@ import com.nortch.music.words.singers
 @Composable fun SongRow(s: Song, playing: Boolean, on: Boolean, part: Float?, list: Playlist? = null, number: Int = 0, tag: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val buzz = LocalHapticFeedback.current
     val menu = { Nav.open { SongMenu(s, list) } }
+    val pick = Chosen.on
+    val picked = pick && s.id in Chosen.ids
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onLongClick = { buzz.performHapticFeedback(HapticFeedbackType.LongPress); menu() }, onClick = onClick).padding(start = 20.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+        Modifier.fillMaxWidth().background(if (picked) Hot.copy(alpha = 0.16f) else Color.Transparent).combinedClickable(onLongClick = { buzz.performHapticFeedback(HapticFeedbackType.LongPress); if (pick) Chosen.flip(s.id) else menu() }, onClick = { if (pick) Chosen.flip(s.id) else onClick() }).padding(start = 20.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
         Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
     ) {
         if (number > 0) Box(Modifier.size(26.dp, 48.dp), Alignment.Center) { if (playing) Bars(on) else Small("$number") }
@@ -92,7 +101,8 @@ import com.nortch.music.words.singers
         }
         tag?.invoke()
         if (playing && number == 0) Bars(on)
-        Tap(Icons.Rounded.MoreVert, "More", onClick = menu, size = 21.dp)
+        if (pick) Tap(if (picked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, if (picked) "Chosen" else "Choose", tint = if (picked) Hot else Soft, size = 23.dp) { Chosen.flip(s.id) }
+        else Tap(Icons.Rounded.MoreVert, "More", onClick = menu, size = 21.dp)
     }
 }
 
@@ -128,13 +138,18 @@ import com.nortch.music.words.singers
     val c by Cloud.state.collectAsStateWithLifecycle()
     val saved by Files.saved.collectAsStateWithLifecycle()
     Line { Cover(s.cover, Modifier.size(56.dp)); Column(Modifier.weight(1f)) { Name(s.title, lines = 2); Small(s.artist) }; Heart(s.id) }
+    val along by Deck.state.collectAsStateWithLifecycle()
+    c.members.firstOrNull { it.id == along.along }?.let { f -> Choice(Icons.Rounded.Headphones, "Put in ${f.name.substringBefore(' ')}'s queue") { Cloud.askFor(f.id, s.id); say("Sent to ${f.name.substringBefore(' ')}'s queue.") } }
+    Choice(Icons.Rounded.Radio, "Start radio") { Deck.radioOf(s) }
     Choice(Icons.Rounded.PlaylistPlay, "Play next") { Deck.playNext(listOf(s)) }
     Choice(Icons.AutoMirrored.Rounded.QueueMusic, "Add to queue") { Deck.playLast(listOf(s)) }
     Line(onClick = { Nav.open { PickList(listOf(s)) } }) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, Modifier.size(23.dp), Soft); Name("Add to playlist") }
+    Choice(Icons.Rounded.Checklist, "Choose several") { Nav.now = false; Chosen.start(listOf(s.id), list?.id) }
     if (list != null) Choice(Icons.Rounded.RemoveCircleOutline, "Remove from this playlist") { Cloud.takeFromList(list.id, s.id) }
     if (c.members.size > 1) Line(onClick = { Nav.open { SendSong(s) } }) { Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(23.dp), Soft); Name("Send to a friend") }
     c.gifts.forEach { (to, g) -> Choice(Icons.Rounded.Favorite, "Hide for ${g.nick.ifEmpty { c.members.firstOrNull { it.id == to }?.name.orEmpty() }}") { addOurs(to, s.id) } }
     if (s.id in saved) Choice(Icons.Rounded.CheckCircle, "Remove the download") { Files.forget(listOf(s.id)) } else Choice(Icons.Rounded.Download, "Download") { Files.download(listOf(s)) }
+    Choice(Icons.Rounded.Alarm, "Wake me with this song") { Wake.set(Wake.alarm.value.copy(from = "song:${s.id}")); Nav.go(View.Wake) }
     singers(s.artist).take(4).forEach { a -> Choice(Icons.Rounded.Person, "Go to $a") { Nav.go(View.Artist(a)) } }
     if (s.album.isNotEmpty()) Choice(Icons.Rounded.Album, "Go to album") { Nav.go(View.Album(s.album)) }
     Line(onClick = { Nav.open { EditSong(s) } }) { Icon(Icons.Rounded.Edit, null, Modifier.size(23.dp), Soft); Name("Edit details") }
@@ -147,49 +162,4 @@ import com.nortch.music.words.singers
     Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(10.dp)) { Pill("Cancel", Modifier.weight(1f)) { Nav.shut() }; Pill(yes, Modifier.weight(1f), true) { Nav.shut(); act() } }
 }
 
-@Composable fun PickList(songs: List<Song>) = Column {
-    val c by Cloud.state.collectAsStateWithLifecycle()
-    Title("Add to playlist", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), 23.sp)
-    Line(onClick = { Nav.open { EditList(null, songs) } }) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, Modifier.size(24.dp), Hot); Name("New playlist", color = Hot) }
-    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-        c.lists.forEach { l ->
-            Line(onClick = { Nav.shut(); Cloud.addToList(l.id, songs.map { it.id }); say("Added to ${l.name}.") }) {
-                Mosaic(l.songs.mapNotNull { c.song[it] }, Modifier.size(44.dp)); Column { Name(l.name); Small(many(l.songs.size, "song") + if (l.together) ", together" else "") }
-            }
-        }
-    }
-}
-
 @Composable fun Check(on: Boolean, set: (Boolean) -> Unit) = Switch(on, set, colors = SwitchDefaults.colors(checkedTrackColor = Hot, checkedThumbColor = OnHot, uncheckedTrackColor = Card2, uncheckedBorderColor = Color.Transparent, uncheckedThumbColor = Soft))
-
-@Composable fun EditList(l: Playlist?, songs: List<Song> = emptyList()) = Column(Modifier.padding(horizontal = 22.dp)) {
-    var name by remember { mutableStateOf(l?.name.orEmpty()) }
-    var together by remember { mutableStateOf(l?.together ?: false) }
-    Title(if (l == null) "New playlist" else "Edit playlist", size = 23.sp)
-    Labeled("Name") { Field(name, { name = it }, hint = "New playlist") }
-    Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Together"); Small("Everyone in your cloud sees it and can add songs.", lines = 2) }; Check(together) { together = it } }
-    Pill(if (l == null) "Create" else "Save", Modifier.fillMaxWidth().padding(top = 8.dp), true) {
-        Nav.shut()
-        if (l == null) { val id = Cloud.newList(name, songs.map { it.id }, together); if (songs.isEmpty()) Nav.go(View.Tape(id)) else say("Added to ${name.ifBlank { "New playlist" }}.") }
-        else Cloud.editList(l.id, name.trim().ifEmpty { l.name }, together)
-    }
-}
-
-@Composable fun EditSong(s: Song) = Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
-    var title by remember { mutableStateOf(s.title) }
-    var artist by remember { mutableStateOf(s.artist) }
-    var album by remember { mutableStateOf(s.album) }
-    var busy by remember { mutableStateOf(false) }
-    val c by Cloud.state.collectAsStateWithLifecycle()
-    val shown = c.song[s.id] ?: s
-    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u ->
-        if (u != null) { busy = true; com.nortch.music.work.launch { val ok = com.nortch.music.cloud.Upload.newCover(shown, u); busy = false; say(if (ok) "New cover saved for everyone." else "That picture couldn't be saved. Try again.") } }
-    }
-    Title("Edit details", size = 23.sp)
-    Row(Modifier.padding(vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Cover(shown.cover, Modifier.size(84.dp), shape = RoundedCornerShape(16.dp)); Pill(if (busy) "Saving…" else "Change the cover", icon = Icons.Rounded.Image, on = !busy) { runCatching { pick.launch("image/*") }.onFailure { say("This phone has no picture picker.") } } }
-    Labeled("Name") { Field(title, { title = it }) }
-    Labeled("Singers") { Field(artist, { artist = it }, hint = "With commas between them") }
-    Labeled("Album or film") { Field(album, { album = it }) }
-    Spacer(Modifier.height(8.dp))
-    Pill("Save", Modifier.fillMaxWidth(), true, on = title.isNotBlank()) { Nav.shut(); Cloud.editSong(Cloud.now.song[s.id] ?: s, title.trim(), artist.trim(), album.trim()) }
-}
