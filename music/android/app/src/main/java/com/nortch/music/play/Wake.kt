@@ -142,18 +142,20 @@ class WakeService : Service() {
         p = Deck.maker(this, C.USAGE_ALARM, false) { "none" }.setWakeMode(C.WAKE_MODE_NETWORK).build().apply {
             volume = 0.05f
             repeatMode = Player.REPEAT_MODE_ONE
-            addListener(object : Player.Listener { override fun onPlayerError(e: PlaybackException) = beep() })
+            addListener(object : Player.Listener {
+                override fun onPlayerError(e: PlaybackException) = beep()
+                // It came after all: the song takes over from the phone's sound.
+                override fun onIsPlayingChanged(on: Boolean) { if (on) { tone?.release(); tone = null } }
+            })
             setMediaItem(Deck.item(s))
             prepare()
             play()
         }
-        // No internet and not on the phone: the phone's own alarm sound.
+        // Slow, or no internet and not on the phone: the phone's own alarm sound until the song is there.
         main.postDelayed({ if (since > 0 && p?.isPlaying == false) beep() }, 9000)
     }
     private fun beep() {
         if (tone != null || since == 0L) return
-        p?.release()
-        p = null
         val u = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE) ?: return
         tone = runCatching { MediaPlayer().apply { setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()); setDataSource(this@WakeService, u); isLooping = true; prepare(); setVolume(0.1f, 0.1f); start() } }.getOrNull()
     }
@@ -179,7 +181,7 @@ class WakeService : Service() {
     }
     /** @return where the song was, to go on with it. */
     private fun end(): Pair<Song, Long>? {
-        val was = ringing.value?.song?.let { s -> p?.let { s to it.currentPosition } }
+        val was = ringing.value?.song?.let { it to (p?.currentPosition ?: 0) }
         since = 0
         main.removeCallbacks(louder)
         p?.release(); p = null
