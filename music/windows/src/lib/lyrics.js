@@ -5,6 +5,8 @@
 import { store, prefs } from "./store.js";
 import { cloud, watchLyrics } from "./cloud.js";
 import { openLyrics, spread } from "./lrc.js";
+import { getting, saved } from "./files.js";
+import { forgetBook } from "./find.js";
 import { pickLyrics } from "../../../../src/lib/lyricsPick.js";
 
 const call = (cmd, args) => (window.__TAURI_INTERNALS__ ? import("@tauri-apps/api/core").then((t) => t.invoke(cmd, args)) : window.__findLyrics ? window.__findLyrics(args) : Promise.reject(new Error("only in the app")));
@@ -38,16 +40,41 @@ async function look(song, t, fresh) {
   if (old && (good || Date.now() - old.at < wait)) return;
   if (!navigator.onLine) { if (!old) { found = { hits: [], offline: true }; put(); } return; }
   try {
-    const got = await call("find_lyrics", { title: song.title, artist: song.artist, album: song.album, seconds: (song.ms || 0) / 1000 });
-    if (!got.hits.length && !got.online) throw new Error("offline");
-    const now = { hits: got.hits.length || !old ? got.hits : old.hits, instrumental: got.instrumental, skip: fresh ? 0 : old?.skip || 0, at: Date.now() };
-    await c.put(at(song.id), new Response(JSON.stringify(now)));
+    const now = await find(song, old, fresh);
     if (t === turn) { found = now; put(); }
   } catch (e) {
     console.warn("lyrics", e);
     if (t === turn && !old) { found = { hits: [], offline: true }; put(); }
   }
 }
+async function find(song, old, fresh) {
+  const got = await call("find_lyrics", { title: song.title, artist: song.artist, album: song.album, seconds: (song.ms || 0) / 1000 });
+  if (!got.hits.length && !got.online) throw new Error("offline");
+  const now = { hits: got.hits.length || !old ? got.hits : old.hits, instrumental: got.instrumental, skip: fresh ? 0 : old?.skip || 0, at: Date.now() };
+  await (await box()).put(at(song.id), new Response(JSON.stringify(now)));
+  forgetBook();
+  return now;
+}
+
+// Downloaded songs get their lyrics too, so they're there without internet: one by one, without a rush.
+let busy = false;
+async function along() {
+  if (busy) return;
+  busy = true;
+  try {
+    const c = await box(), have = new Set((await c.keys()).map((k) => k.url));
+    for (const [id, v] of Object.entries(saved.get())) {
+      const s = cloud.get().song[id];
+      if (!v?.keep || !s || have.has(at(id)) || !navigator.onLine) continue;
+      await new Promise((ok) => setTimeout(ok, 2500));
+      await find(s);
+    }
+  } catch (e) { console.warn("lyrics", e); }
+  busy = false;
+}
+let wake;
+if (window.__TAURI_INTERNALS__ || window.__findLyrics) getting.sub(() => { clearTimeout(wake); wake = setTimeout(along, 5000); });
+
 function put() {
   if (mine) {
     let l = openLyrics(mine.body);

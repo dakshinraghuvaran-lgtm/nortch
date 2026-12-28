@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { Check, CloudUpload, FolderOpen, Music2, RotateCcw } from "lucide-react";
 import { ACCEPT, addFiles, again, clearDone, uploads } from "../lib/upload.js";
 import { cleanUser, cloud, editMe, forgot, leave, quiet, setUser, showTime, uid } from "../lib/cloud.js";
-import { deck, EQ, pause } from "../lib/player.js";
+import { deck, pause } from "../lib/player.js";
 import { download, forget, saved, stopDownloads, waiting } from "../lib/files.js";
 import { many, size } from "../lib/words.js";
 import { prefs, toast } from "../lib/store.js";
 import { go, sure } from "./bits.jsx";
+import { openSound } from "./Sound.jsx";
+import { COLORS } from "./Gift.jsx";
 
 const ROOM = 10e9; // Cloudflare R2, free
 const STEP = { wait: "Waiting", read: "Reading", shrink: "Making it smaller", send: "Sending", done: "In your cloud", have: "Already in your cloud", bad: "" };
@@ -45,7 +47,7 @@ export function Uploads() {
 const Item = ({ name, about, children }) => <div className="item"><span><b>{name}</b>{about && <small>{about}</small>}</span>{children}</div>;
 
 export function Settings() {
-  const { me, members, songs } = cloud.use();
+  const { me, members, songs, gift } = cloud.use();
   const p = prefs.use(), kept = saved.use(), busy = waiting.use((w) => w.n);
   const [name, setName] = useState(me.name || "");
   const [user, setMine] = useState(me.user || "");
@@ -67,20 +69,25 @@ export function Settings() {
       <Item name="This device" about="What it's called in “Continue from…”."><input value={p.device} placeholder="Windows PC" maxLength={40} aria-label="Device name" onChange={(e) => prefs.set({ device: e.target.value })} /></Item>
       <Item name="Account" about={me.email}><div className="row"><button className="btn" onClick={() => forgot(me.email).then(() => toast("Check your email for the link."), () => toast("That didn't work. Try again later."))}>Change password</button><button className="btn" onClick={() => sure("Sign out?", "Downloaded songs stay on this PC.", "Sign out", () => { if (deck.get().on) pause(); leave(); })}>Sign out</button></div></Item>
       <Item name="In this cloud" about={members.map((m) => m.name + (m.id === uid() ? " (you)" : "")).join(", ")} />
-      <Item name="Something special" about="Greetings, a letter, special days and a hidden playlist for one person."><button className="btn" onClick={() => go({ at: "gift" })}>Make it</button></Item>
+      <Item name="Something special" about="Greetings, letters, special days and a hidden playlist for one person."><button className="btn" onClick={() => go({ at: "gift" })}>Make it</button></Item>
       <h2>What friends see</h2>
       <Item name="Show what I'm playing" about="Friends can listen together with you."><input type="checkbox" checked={!me.quiet} aria-label="Show what I'm playing" onChange={(e) => quiet(!e.target.checked)} /></Item>
       <Item name="Show my listening time" about="Your time a day, for the last 30 days."><input type="checkbox" checked={!!me.time} aria-label="Show my listening time" onChange={(e) => showTime(e.target.checked)} /></Item>
       <h2>Playing</h2>
       <Item name="Blend songs into each other" about={p.fade ? `The next song starts ${p.fade} seconds early.` : "Off: one song after the other, without a gap."}><input type="range" min="0" max="10" value={p.fade} aria-label="Seconds" onChange={(e) => prefs.set({ fade: +e.target.value })} /></Item>
-      <Item name="Equalizer"><select value={p.eq} aria-label="Equalizer" onChange={(e) => prefs.set({ eq: e.target.value })}>{Object.entries(EQ).map(([k, [n]]) => <option key={k} value={k}>{n}</option>)}</select></Item>
+      <Item name="Keep the music going" about="When a list is over, songs like it go on."><input type="checkbox" checked={p.endless} aria-label="Keep the music going" onChange={(e) => prefs.set({ endless: e.target.checked })} /></Item>
+      <Item name="Sound" about="Slowed + reverb, 8D, sing along, speed and the equalizer."><button className="btn" onClick={openSound}>Open</button></Item>
       <Item name="Same loudness for every song" about="Loud songs are turned down a little."><input type="checkbox" checked={p.level} aria-label="Same loudness" onChange={(e) => prefs.set({ level: e.target.checked })} /></Item>
       <Item name="Lyrics letters" about="Automatic: Tamil in Tamil, other languages in English letters."><select value={p.letters} aria-label="Lyrics letters" onChange={(e) => prefs.set({ letters: e.target.value })}><option value="auto">Automatic</option><option value="latin">English letters</option><option value="native">As written</option><option value="both">Both</option></select></Item>
+      <h2>How it looks</h2>
+      <Item name="Color" about={gift?.color && !p.accent ? "Yours was picked for you." : "The buttons, bars and hearts."}><div className="row swatches">{[["", "The app's own"], ["song", "From the cover"], ...COLORS.slice(1).map((c) => [c, c])].map(([c, n]) => <button key={c} aria-label={n} title={n.startsWith("#") ? undefined : n} aria-pressed={p.accent === c} className={`${p.accent === c ? "on" : ""} ${c === "song" ? "fromsong" : ""}`} style={c === "song" ? undefined : { background: c || gift?.color || "#ff7a59" }} onClick={() => prefs.set({ accent: c })} />)}</div></Item>
+      <Item name="Pure black" about="No color in the background."><input type="checkbox" checked={p.black} aria-label="Pure black" onChange={(e) => prefs.set({ black: e.target.checked })} /></Item>
       <Item name="Liquid glass" about="Turn it off if this PC feels slow."><input type="checkbox" checked={p.glass} aria-label="Liquid glass" onChange={(e) => prefs.set({ glass: e.target.checked })} /></Item>
       {inApp && <><Item name="Keep playing when the window is closed" about="It stays next to the clock."><input type="checkbox" checked={p.tray} aria-label="Keep playing" onChange={(e) => { prefs.set({ tray: e.target.checked }); call("set_tray", { on: e.target.checked }); }} /></Item>
         {auto !== null && <Item name="Start with Windows"><input type="checkbox" checked={auto} aria-label="Start with Windows" onChange={(e) => { const on = e.target.checked; call("autostart", { on }).then(setAuto); }} /></Item>}</>}
       <h2>On this PC</h2>
       <Item name="Downloaded" about={`${many(own.length, "song")}, ${size(sum(own))}. ${busy ? `${busy} on the way.` : ""}`}><div className="row">{busy ? <button className="btn" onClick={stopDownloads}>Stop</button> : <button className="btn" onClick={() => { download(songs); toast("Downloading everything. You can keep listening."); }}>Download everything</button>}{own.length > 0 && <button className="btn" onClick={() => sure("Remove all downloads?", "The songs stay in your cloud.", "Remove", async () => { for (const [id] of own) await forget(id); })}>Remove all</button>}</div></Item>
+      <Item name="Tidy up" about="Songs that are there twice, or miss a cover or a singer."><button className="btn" onClick={() => go({ at: "tidy" })}>Look</button></Item>
       <Item name="Playlists from Spotify" about="Bring their names, and find the songs in your cloud."><button className="btn" onClick={() => go({ at: "bring" })}>Bring them</button></Item>
       <Item name="Kept because you played them" about={`${many(loose.length, "song")}, ${size(sum(loose))}. The oldest make room by themselves.`}>{loose.length > 0 && <button className="btn" onClick={async () => { for (const [id] of loose) await forget(id); }}>Clear</button>}</Item>
       <p className="soft">Nortch Music {__VERSION__}. No ads, no tracking: only your cloud knows what you play.</p>

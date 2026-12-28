@@ -1,8 +1,10 @@
 /* Plays the songs: two players take turns, so the next song is ready before this one ends. */
 import * as Q from "./queue.js";
 import { store, kept, keep, prefs, toast } from "./store.js";
-import { cloud, played, playingNow } from "./cloud.js";
+import { cloud, editMe, played, playingNow, uid } from "./cloud.js";
 import { fileOf, coverUrl, saved } from "./files.js";
+import { EQ, MOODS, rateOf, tune } from "./sound.js";
+import { radio } from "./next.js";
 
 export const queue = kept("queue", Q.empty);
 /** ms: where in the song; length; on: playing; wait: getting the song. */
@@ -18,30 +20,25 @@ export const current = () => songOf(queue.get().now);
 /** How loud song `id` plays: ears aren't linear, and loud songs are turned down to match the rest. */
 const loud = (v, id = A.id) => v * v * (prefs.get().level ? Math.min(1, 10 ** ((-14 - (songOf(id)?.loud || -11)) / 20)) : 1);
 
-/* ---------- equalizer ---------- */
+/* ---------- how it sounds ---------- */
 
-const BANDS = [60, 230, 910, 3600, 14000];
-/** dB for each band. */
-export const EQ = { flat: ["Off", [0, 0, 0, 0, 0]], bass: ["More bass", [6, 4, 0, 0, 1]], voice: ["Clear voices", [-3, 0, 4, 3, 0]], bright: ["Bright", [0, 0, 0, 3, 5]], party: ["Party", [5, 2, -1, 2, 4]], soft: ["Soft night", [1, 1, 0, -3, -5]] };
-let eq = null;
-/** Made the first time it's needed: without it the sound goes straight out. */
-function equal() {
-  const [, db] = EQ[prefs.get().eq] || EQ.flat;
-  if (!eq && !db.some(Boolean)) return;
-  if (!eq) {
-    const c = new AudioContext({ latencyHint: "playback" });
-    const f = BANDS.map((hz, i) => new BiquadFilterNode(c, { type: i ? (i === 4 ? "highshelf" : "peaking") : "lowshelf", frequency: hz, Q: 0.9 }));
-    // Room for what's boosted, so it doesn't crackle.
-    const room = new GainNode(c);
-    [room, ...f].reduce((a, b) => a.connect(b)).connect(c.destination);
-    for (const p of [A, B]) c.createMediaElementSource(p.a).connect(room);
-    eq = { c, f, room };
-  }
-  eq.room.gain.value = 10 ** (-Math.max(0, ...db) / 20);
-  eq.f.forEach((n, i) => { n.gain.value = db[i]; });
-  if (eq.c.state === "suspended") eq.c.resume().catch(() => {});
+export { EQ, MOODS };
+/** Listening together sounds the same for both. */
+const how = () => {
+  const { along } = deck.get(), n = along && cloud.get().members.find((m) => m.id === along)?.now;
+  return n ? { mood: n.mood || "none", speed: n.speed || 1 } : { mood: prefs.get().mood, speed: prefs.get().speed };
+};
+export const pace = () => rateOf(how().mood, how().speed).rate;
+function sounds() {
+  const { mood, speed } = how(), { rate, keep: same } = rateOf(mood, speed);
+  tune([A, B], prefs.get().eq, mood);
+  for (const p of [A, B]) { p.a.preservesPitch = same; p.a.defaultPlaybackRate = rate; if (p.a.playbackRate !== rate) p.a.playbackRate = rate; }
 }
-{ let was = ""; prefs.sub(() => { const { eq: e, level } = prefs.get(), k = e + level; if (k !== was) { was = k; equal(); if (!fading) A.a.volume = loud(deck.get().volume); } }); }
+{
+  let was = "";
+  const look = () => { const h = how(), k = prefs.get().eq + prefs.get().level + h.mood + h.speed; if (k === was) return; was = k; sounds(); if (!fading) A.a.volume = loud(deck.get().volume); if (deck.get().on && !deck.get().along) playingNow(queue.get().now, A.a.currentTime * 1000, true); };
+  prefs.sub(look); deck.sub(() => look()); cloud.sub(look);
+}
 
 /* ---------- listening time (Wrapped) ---------- */
 
@@ -79,7 +76,7 @@ function tick() {
   if (s?.at && Date.now() > s.at) { deck.set({ sleep: null }); pause(); toast("Sleep timer: paused. Good night."); }
   // The next song in time, and the crossfade.
   const left = A.a.duration - A.a.currentTime;
-  if (left < 40) ready();
+  if (left < 40) { goOn(); ready(); }
   const fade = prefs.get().fade;
   if (fade && left < fade && !fading && A.a.duration > fade * 3 && B.id && B.id === Q.peek(queue.get(), true) && !deck.get().sleep?.end) turn(true, fade);
 }
@@ -98,6 +95,19 @@ async function load(p, id) {
   p.a.src = p.url;
   return true;
 }
+/** The list is nearly over: songs like these go on (Settings). */
+function goOn() {
+  const q = queue.get(), v = cloud.get();
+  if (!prefs.get().endless || deck.get().along || q.repeat !== "off" || q.extra.length || !q.now || q.i < q.order.length - 1) return;
+  const near = v.online ? v.songs : v.songs.filter((s) => saved.get()[s.id]);
+  const ids = radio(q.order.slice(-3).map(songOf).filter(Boolean), { ...v, songs: near }, String(Date.now()), 20, new Set(q.order.slice(-80))).map((s) => s.id);
+  if (ids.length) queue.set({ order: [...q.order, ...ids], source: [...q.source, ...ids], like: q.like || ids[0] });
+}
+/** Starts from one song and goes on with ones like it. */
+export function radioOf(s) {
+  const v = cloud.get(), ids = radio([s], v, s.id + Date.now(), 40).map((x) => x.id);
+  playList([s.id, ...ids], s.id, { label: `${s.title} radio`, view: { at: "library" } });
+}
 let preparing = null;
 async function ready() {
   const id = Q.peek(queue.get(), true);
@@ -111,7 +121,7 @@ let asked = 0;
 async function play(id, from = 0) {
   const mine = ++asked;
   endFade();
-  equal();
+  sounds();
   if (B.id === id) [A, B] = [B, A];
   B.a.pause();
   if (A.id !== id) A.a.pause();
@@ -122,11 +132,13 @@ async function play(id, from = 0) {
     if (!(await load(A, id))) return;
     if (mine !== asked) return;
     A.a.currentTime = from / 1000;
+    A.a.playbackRate = A.a.defaultPlaybackRate;
     A.a.volume = loud(deck.get().volume);
     last = performance.now();
     if (deck.get().on) await A.a.play();
     deck.set({ wait: false });
     playingNow(id, from, deck.get().on);
+    goOn();
     ready();
   } catch (e) {
     if (mine !== asked || e.name === "AbortError") return;
@@ -203,14 +215,14 @@ for (const p of [A, B]) {
 
 /* ---------- buttons ---------- */
 
-/** Plays a list from `id`. from: { label, view } where it's from. */
-export function playList(ids, id, from) {
+/** Plays a list from `id`. from: { label, view } where it's from; `at`: from there in the song. */
+export function playList(ids, id, from, at = 0) {
   alone();
   const here = ids.filter(songOf);
   if (!here.length) return;
   flush();
   queue.set(Q.begin(queue.get(), here, id, from));
-  play(queue.get().now);
+  play(queue.get().now, at);
 }
 export function pause() {
   deck.set({ on: false });
@@ -283,13 +295,14 @@ export function takeOver(now) {
 
 /* ---------- listening together: this app does what a friend's does ---------- */
 
-/** deck.along: the friend's id. Touching the player yourself ends it. */
+/** deck.along: the friend's id. Touching the player yourself ends it. (They see who's with them.) */
 export function follow(id) {
   deck.set({ along: id });
+  editMe({ with: id });
   heardOf = 0;
   keepUp();
 }
-const alone = () => deck.get().along && deck.set({ along: null });
+export const alone = () => { if (deck.get().along) { deck.set({ along: null }); editMe({ with: null }); } };
 let heardOf = 0;
 function keepUp() {
   const { along } = deck.get();
@@ -297,7 +310,7 @@ function keepUp() {
   if (!now || now.at === heardOf) return;
   heardOf = now.at;
   if (!songOf(now.song)) return;
-  const at = now.ms + (now.on ? Math.max(0, Math.min(90000, Date.now() - now.at)) : 0);
+  const at = now.ms + (now.on ? Math.max(0, Math.min(90000, Date.now() - now.at)) * pace() : 0);
   if (queue.get().now !== now.song) {
     flush();
     queue.set(Q.begin({ ...queue.get(), shuffle: false, extra: [] }, [now.song], now.song, { label: `${f.name}, together`, view: { at: "friends" } }));
@@ -306,6 +319,38 @@ function keepUp() {
   else if (now.on && Math.abs(A.a.currentTime * 1000 - at) > 3500) seek(at, "along");
 }
 cloud.sub(keepUp);
+
+/** Who's listening with me: the friend I follow, or whoever follows me. */
+export function company({ me, members } = cloud.get(), along = deck.get().along) {
+  const fresh = (m) => m.now?.on && Date.now() - m.now.at < 100000;
+  if (along) return members.filter((m) => m.id === along || (m.id !== me?.id && m.with === along && fresh(m)));
+  return members.filter((m) => m.id !== me?.id && m.with === me?.id && fresh(m) && me?.now?.song === m.now.song);
+}
+// A friend who's listening with me puts a song in my queue.
+let heardAt = Date.now();
+cloud.sub(() => {
+  const { members, song } = cloud.get();
+  if (!deck.get().on || deck.get().along) return;
+  for (const m of members) if (m.ask?.to === uid() && m.ask.at > heardAt && Date.now() - m.ask.at < 120000) {
+    heardAt = m.ask.at;
+    if (!song[m.ask.song]) continue;
+    queue.set({ extra: [...queue.get().extra, m.ask.song] });
+    toast(`${m.name} put ${song[m.ask.song].title} in the queue.`);
+  }
+});
+
+/** A few seconds of a song (the guessing game). Gives back how to stop it. */
+export async function clip(song, from, ready) {
+  if (deck.get().on) pause();
+  const a = new Audio(), url = URL.createObjectURL(await fileOf(song));
+  const stop = () => { a.pause(); a.removeAttribute("src"); URL.revokeObjectURL(url); };
+  a.src = url;
+  a.volume = Math.max(0.15, loud(deck.get().volume, song.id));
+  a.currentTime = from / 1000;
+  try { await a.play(); } catch (e) { stop(); throw e; }
+  ready?.();
+  return stop;
+}
 
 /* ---------- Windows' media keys and flyout (and the Nortch) ---------- */
 
@@ -317,7 +362,7 @@ async function show() {
   if (m.metadata?.title !== s.title || m.metadata?.artist !== s.artist) m.metadata = new MediaMetadata({ title: s.title, artist: s.artist, album: s.album });
   m.playbackState = deck.get().on ? "playing" : "paused";
   const length = A.a.duration;
-  if (A.id === s.id && Number.isFinite(length)) try { m.setPositionState({ duration: length, position: Math.min(A.a.currentTime, length), playbackRate: 1 }); } catch { /* not ready */ }
+  if (A.id === s.id && Number.isFinite(length)) try { m.setPositionState({ duration: length, position: Math.min(A.a.currentTime, length), playbackRate: pace() }); } catch { /* not ready */ }
   const url = await coverUrl(s.cover).catch(() => null);
   if (url && current()?.id === s.id && !m.metadata?.artwork?.length) m.metadata = new MediaMetadata({ title: s.title, artist: s.artist, album: s.album, artwork: [{ src: url, sizes: "512x512", type: "image/jpeg" }] });
 }

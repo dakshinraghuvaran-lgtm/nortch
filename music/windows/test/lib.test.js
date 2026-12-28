@@ -126,3 +126,24 @@ test("greetings", async () => {
   assert.deepEqual(g({ gift, today: "02-14" }), ["Today is ours, Star", "", "love"]);
   assert.deepEqual(g({ gift, n: 3 }), ["Hi", "Star", "hi"]);
 });
+test("3.0: the shared example", async () => {
+  process.env.TZ = "UTC";
+  const N = await import("../src/lib/next.js");
+  const c = JSON.parse(readFileSync(new URL("../../cloud/next-check.json", import.meta.url))), ids = (l) => l.map((s) => s.id);
+  const song = Object.fromEntries(c.songs.map((s) => [s.id, s])), plays = c.plays.map(([s, at, ms]) => ({ song: s, at, ms })), v = { songs: c.songs, song, plays, liked: c.liked };
+  assert.deepEqual(ids(N.radio(c.radio.seeds.map((x) => song[x]), v, c.radio.key, c.radio.n, new Set(c.radio.skip))), c.radio.expect);
+  for (const { rule, expect } of c.smart) assert.deepEqual(ids(N.smart(rule, v, c.now)), expect, JSON.stringify(rule));
+  const s = N.spanOf(plays, song, c.span.from, c.span.to), top = (l) => l.map((x) => [x.id, x.plays, x.ms]);
+  assert.deepEqual([s.ms, s.plays, top(s.songs), top(s.artists), s.hours], [c.span.ms, c.span.plays, c.span.songs, c.span.artists, c.span.hours]);
+  assert.deepEqual(N.streak(c.streak.days, c.now), { now: c.streak.now, best: c.streak.best });
+  assert.deepEqual(N.streak({}, c.now), { now: 0, best: 0 });
+  assert.deepEqual(N.badges(plays, song).map((b) => [b.id, b.have, b.goal]), c.badges);
+  assert.deepEqual(N.doubles(c.songs).map(ids), c.doubles);
+  const q = N.quiz(c.songs, c.songs, "q7", 5);
+  assert.deepEqual(q.map((x) => [x.song.id, x.start, ids(x.choices)]), c.quiz);
+  assert.ok(q.every((x) => x.choices.length === 4 && x.choices.includes(x.song) && new Set(x.choices.map((y) => y.title)).size === 4));
+  const keys = N.keysOf(c.lines);
+  for (const [t, i] of c.find) assert.equal(N.findLine(keys, t), i, t);
+  for (const [now, days, d, left, since] of c.two.expect) { const x = N.nextDay(c.two.gift, now); assert.deepEqual([N.daysSince(c.two.gift.since, now), x.d, x.left, !!x.since], [days, d, left, since]); }
+  for (const [ms, p] of c.points) assert.equal(N.points(ms), p);
+});

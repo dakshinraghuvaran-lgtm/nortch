@@ -3,9 +3,10 @@
  *   order  the songs of the list being played, in playing order (shuffled or not)
  *   i      where in it we are
  *   extra  songs put in the queue by hand: they go first
+ *   like   the first song the app added by itself, after the list was over
  *   now    the song playing (one from `extra` isn't at order[i])
  */
-export const empty = { order: [], source: [], i: 0, extra: [], now: null, shuffle: false, repeat: "off", from: null };
+export const empty = { order: [], source: [], i: 0, extra: [], now: null, shuffle: false, repeat: "off", from: null, like: null };
 
 export function mix(ids, rnd = Math.random) {
   const a = [...ids];
@@ -26,7 +27,7 @@ export function begin(q, ids, start, from, rnd = Math.random) {
     order = [first, ...mix(ids.filter((x) => x !== first), rnd)];
     i = 0;
   }
-  return { ...q, source: ids, order, i, now: order[i], from: from ?? null };
+  return { ...q, source: ids, order, i, now: order[i], from: from ?? null, like: null };
 }
 
 /** The song after this one; null at the end. `auto`: the song ended by itself (repeat one). */

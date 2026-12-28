@@ -41,12 +41,12 @@ export function dice(seed) {
 }
 
 /** How much a song suits a taste: 0 (not at all) to 1.6. */
-function suits(t) {
+export function suits(t) {
   const topSong = Math.max(1, ...Object.values(t.songs || {})), topArtist = Math.max(1, ...Object.values(t.artists || {}));
   return (s) => (t.songs?.[s.id] || 0) / topSong + 0.6 * Math.max(0, ...singers(s.artist).map((a) => (t.artists?.[a] || 0) / topArtist));
 }
 /** The best of `scored` [[score, song, who]], at most `each` of one singer. */
-function best(scored, n, each) {
+export function best(scored, n, each) {
   const used = {}, out = [];
   for (const x of scored.sort((a, b) => b[0] - a[0])) {
     const who = singers(x[1].artist)[0] || "";

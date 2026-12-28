@@ -61,7 +61,7 @@ export function Hello() {
     c.at = Date.now();
     if (c.n % 3 === 0) hearts(e.clientX, e.clientY, 4);
     // Five quick taps open the hidden playlist, for whoever has one.
-    if (c.n >= 5 && gift?.ours?.length) { c.n = 0; hearts(e.clientX, e.clientY, 14); go({ at: "ours" }); }
+    if (c.n >= 5 && (gift?.ours?.length || gift?.opens?.length)) { c.n = 0; hearts(e.clientX, e.clientY, 14); go({ at: "ours" }); }
   };
   const face = felt || (settled && on && !g.special ? "dance" : g.face);
   const letters = [...g.text], start = letters.length * 42;

@@ -43,7 +43,9 @@ export function csv(t) {
 /** Spotify names songs like `Hukum - Thalaivar Alappara (From "Jailer")`: only the song's own name. */
 const bare = (s) => plain((s || "").replace(/[([].*$/, "").replace(/\s[-–]\s.*$/, "")) || plain(s);
 /** Tamil and Hindi names in English letters are spelled in many ways: Vaathi, Vathi. */
-export const sound = (s) => bare(s).replace(/ /g, "").replace(/([a-z])\1+/g, "$1").replace(/(?<=[bcdgjklprstvz])h/g, "").replace(/ee/g, "i").replace(/oo/g, "u").replace(/w/g, "v").replace(/z/g, "l");
+/** Without accents, spaces and the many ways to spell the same sound. */
+export const ears = (t) => t.replace(/ /g, "").replace(/([a-z])\1+/g, "$1").replace(/(?<=[bcdgjklprstvz])h/g, "").replace(/ee/g, "i").replace(/oo/g, "u").replace(/w/g, "v").replace(/z/g, "l");
+export const sound = (s) => ears(bare(s));
 const words = (...s) => new Set(s.flatMap((x) => plain(x).split(" ")).filter((w) => w.length > 2));
 const share = (a, b) => [...a].some((w) => b.has(w));
 

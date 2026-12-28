@@ -35,6 +35,13 @@ export const prefs = kept("prefs", {
   lyricSize: 1,
   device: "",
   tray: true,
+  mood: "none", // see sound.js
+  speed: 1,
+  endless: true, // songs like these after a list is over
+  accent: "", // the app's color
+  black: false, // pure black
+  goal: 30, // minutes a day
+  best: 0, // the guessing game
 });
 
 let n = 0;

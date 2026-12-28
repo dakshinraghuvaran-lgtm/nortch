@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import { ArrowDownToLine, CircleCheck, Disc3, Heart, ListEnd, ListPlus, ListStart, MicVocal, MoreHorizontal, Pause, Pencil, Play, Plus, Send, Sparkles, Trash2, User, X } from "lucide-react";
-import { addToList, cloud, editSong, like, newList, removeSong, takeFromList, uid } from "../lib/cloud.js";
-import { addLast, addNext, deck, playList, queue, toggle } from "../lib/player.js";
+import { ArrowDownToLine, Check, CircleCheck, Disc3, Heart, ListEnd, ListPlus, ListStart, ListChecks, MicVocal, MoreHorizontal, Pause, Pencil, Play, Plus, Radio, Send, Sparkles, Trash2, User, X } from "lucide-react";
+import { addToList, askFor, cloud, editList, editSong, like, newList, removeSong, takeFromList, uid } from "../lib/cloud.js";
+import { addLast, addNext, deck, playList, queue, radioOf, toggle } from "../lib/player.js";
 import { download, forget, getting, saved } from "../lib/files.js";
 import { sendCover } from "../lib/upload.js";
 import { clock } from "../lib/words.js";
@@ -11,14 +11,18 @@ import { ask, Cover, go, nav, openMenu, shut, sure, Tap } from "./bits.jsx";
 import { feel, hearts } from "./Hello.jsx";
 import { sendSong } from "./Friends.jsx";
 import { addOurs } from "./Gift.jsx";
+import { choose, chosen } from "./Tidy.jsx";
 
 export const songMenu = (s, extra = []) => {
   const v = cloud.get();
   const own = s.by === uid();
   const here = saved.get()[s.id]?.keep;
+  const host = v.members.find((m) => m.id === deck.get().along);
   return [
     [<ListStart />, "Play next", () => addNext([s.id])],
     [<ListEnd />, "Add to queue", () => addLast([s.id])],
+    ...(host ? [[<ListPlus />, `Put in ${host.name.split(" ")[0]}'s queue`, () => { askFor(host.id, s.id); toast(`${host.name} gets it in the queue.`); }]] : []),
+    [<Radio />, "Start radio", () => radioOf(s)],
     [<ListPlus />, "Add to playlist", () => ask(<PickList songs={[s.id]} />)],
     [<Heart />, v.liked[s.id] ? "Remove from liked" : "Like", () => like(s.id, !v.liked[s.id])],
     [<Send />, "Send to a friend", () => sendSong(s)],
@@ -28,6 +32,7 @@ export const songMenu = (s, extra = []) => {
     ...(s.album ? [[<Disc3 />, "Go to album", () => go({ at: "album", id: s.album })]] : []),
     null,
     here ? [<X />, "Remove download", () => forget(s.id)] : [<ArrowDownToLine />, "Download", () => download([s])],
+    [<ListChecks />, "Choose several", () => chosen.set({ on: true, ids: [s.id], last: s.id, list: null })],
     [<Pencil />, "Edit details", () => ask(<EditSong s={s} />)],
     ...extra,
     ...(own ? [[<Trash2 />, "Delete from cloud", () => sure(`Delete "${s.title}"?`, "It's removed from the cloud for everyone, and from all playlists.", "Delete", () => removeSong(s).then(() => { forget(s.id); toast("Deleted."); }, () => toast("Couldn't delete it. Try again with internet."))), "bad"]] : []),
@@ -35,7 +40,7 @@ export const songMenu = (s, extra = []) => {
 };
 
 export function PickList({ songs }) {
-  const lists = cloud.use((v) => v.lists);
+  const all = cloud.use((v) => v.lists), lists = all.filter((l) => !l.rule);
   const [name, setName] = useState("");
   const add = (l) => {
     const fresh = songs.filter((id) => !l.songs.includes(id));
@@ -58,7 +63,7 @@ export function PickList({ songs }) {
 }
 
 function EditSong({ s }) {
-  const [v, set] = useState({ title: s.title, artist: s.artist, album: s.album });
+  const [v, set] = useState({ title: s.title, artist: s.artist, album: s.album, genre: s.genre || "", year: s.year || "" });
   const [pic, setPic] = useState(null);
   const [busy, setBusy] = useState(false);
   const save = async (e) => {
@@ -66,7 +71,7 @@ function EditSong({ s }) {
     setBusy(true);
     let more = {};
     if (pic) try { more = await sendCover(pic); } catch { toast("The picture couldn't be sent. The rest is saved."); }
-    editSong(s.id, { title: v.title.trim() || s.title, artist: v.artist.trim(), album: v.album.trim(), ...more });
+    editSong(s.id, { title: v.title.trim() || s.title, artist: v.artist.trim(), album: v.album.trim(), genre: v.genre.trim(), year: +v.year || 0, ...more });
     shut();
   };
   return (
@@ -75,6 +80,7 @@ function EditSong({ s }) {
       <label>Title<input autoFocus value={v.title} onChange={(e) => set({ ...v, title: e.target.value })} /></label>
       <label>Artist<input value={v.artist} placeholder="Several: separate them with commas" onChange={(e) => set({ ...v, artist: e.target.value })} /></label>
       <label>Album or film<input value={v.album} onChange={(e) => set({ ...v, album: e.target.value })} /></label>
+      <div className="pair"><label>Genre<input value={v.genre} onChange={(e) => set({ ...v, genre: e.target.value })} /></label><label>Year<input value={v.year} inputMode="numeric" maxLength={4} onChange={(e) => set({ ...v, year: e.target.value.replace(/\D/g, "") })} /></label></div>
       <label>Cover<input type="file" accept="image/*" onChange={(e) => setPic(e.target.files[0])} /></label>
       <div className="row end"><button type="button" className="btn" onClick={shut}>Cancel</button><button className="btn main" disabled={busy}>Save</button></div>
     </form>
@@ -86,18 +92,34 @@ export function LikeButton({ id }) {
   return <Tap label={on ? "Remove from liked" : "Like"} on={on} className="like" onClick={(e) => { e.stopPropagation(); like(id, !on); if (!on) { const r = e.currentTarget.getBoundingClientRect(); hearts(r.left + r.width / 2, r.top + r.height / 2); feel("liked"); } }}><Heart fill={on ? "currentColor" : "none"} /></Tap>;
 }
 
+/** Own playlists: a song is dragged to another place. */
+function moveTo(list, id, before) {
+  const l = list.songs.filter((x) => x !== id), i = l.indexOf(before);
+  if (id === before || i < 0) return;
+  // (Dragged down, it lands after the one it's dropped on.)
+  l.splice(list.songs.indexOf(id) < list.songs.indexOf(before) ? i + 1 : i, 0, id);
+  editList(list.id, { songs: l });
+}
 function Row({ s, i, ids, from, list, plays, album, tag }) {
+  const picking = chosen.use((c) => c.on), picked = chosen.use((c) => c.ids.includes(s.id));
+  const [over, setOver] = useState(false);
+  const can = list && list.owner === uid() && !picking;
   const now = queue.use((q) => q.now === s.id);
   const on = deck.use((d) => now && d.on);
   const kept = saved.use((v) => !!v[s.id]?.keep);
   const part = getting.use((v) => v[s.id]);
   const play = () => (now ? toggle() : playList(ids, s.id, from));
+  const pick = (e) => choose(s.id, ids, e.shiftKey, list?.id);
   const extra = list ? [[<X />, "Remove from this playlist", () => takeFromList(list.id, s.id)]] : [];
   return (
-    <div className={`song ${now ? "now" : ""}`} onDoubleClick={play} onContextMenu={(e) => openMenu(e, songMenu(s, extra))}>
-      <button className="num" aria-label={on ? "Pause" : `Play ${s.title}`} onClick={play}>
-        <span className="n">{on ? <span className="bars"><i /><i /><i /></span> : i + 1}</span>
-        <span className="p">{on ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</span>
+    <div className={`song ${now ? "now" : ""} ${picked ? "picked" : ""} ${over ? "over" : ""}`} onDoubleClick={() => !picking && play()} onContextMenu={(e) => openMenu(e, songMenu(s, extra))}
+      onClickCapture={(e) => { if (picking || e.ctrlKey || e.shiftKey) { e.preventDefault(); e.stopPropagation(); pick(e); } }}
+      draggable={can || undefined} onDragStart={can ? (e) => { e.dataTransfer.setData("nortch/song", s.id); e.dataTransfer.effectAllowed = "move"; } : undefined}
+      onDragOver={can ? (e) => { if (e.dataTransfer.types.includes("nortch/song")) { e.preventDefault(); setOver(true); } } : undefined} onDragLeave={can ? () => setOver(false) : undefined}
+      onDrop={can ? (e) => { const id = e.dataTransfer.getData("nortch/song"); setOver(false); if (id) { e.preventDefault(); e.stopPropagation(); moveTo(list, id, s.id); } } : undefined}>
+      <button className="num" role={picking ? "checkbox" : undefined} aria-checked={picking ? picked : undefined} aria-label={picking ? s.title : on ? "Pause" : `Play ${s.title}`} onClick={play}>
+        {picking ? <span className="box">{picked && <Check />}</span> : <><span className="n">{on ? <span className="bars"><i /><i /><i /></span> : i + 1}</span>
+        <span className="p">{on ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</span></>}
       </button>
       {!album && <Cover path={s.cover} size={42} />}
       <span className="who"><b>{s.title}</b><Artists of={s.artist} /></span>

@@ -9,7 +9,8 @@ export const long = (ms) => {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} hr ${m % 60} min`;
 };
 export const size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(b ? 1 : 0, Math.round(b / 1e6))} MB`);
-export const many = (n, word) => `${n.toLocaleString("en-IN")} ${word}${n === 1 ? "" : "s"}`;
+export const num = (n) => Math.round(n).toLocaleString("en-IN");
+export const many = (n, word) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
 
 /** For searching: small letters, no accents, no signs. */
 export const plain = (s) => (s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();

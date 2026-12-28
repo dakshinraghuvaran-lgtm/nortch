@@ -223,10 +223,10 @@ export async function removeSong(s) {
 
 /* ---------- playlists ---------- */
 
-/** `want`: songs that aren't in the cloud yet (see wish); they join the playlist once they are. */
-export function newList(name, songs = [], together = false, want = []) {
+/** `more`: a rule (it fills itself, next.js), a cover, a few words about it. `want`: songs that aren't in the cloud yet (see wish); they join the playlist once they are. */
+export function newList(name, songs = [], together = false, want = [], more = {}) {
   const id = newId();
-  send(setDoc(ref("lists", id), { owner: uid(), name: name.trim().slice(0, 120) || "New playlist", about: "", together, songs, want: want.slice(0, 1500), at: Date.now() }));
+  send(setDoc(ref("lists", id), { owner: uid(), name: name.trim().slice(0, 120) || "New playlist", about: "", together, songs, want: want.slice(0, 1500), at: Date.now(), ...more }));
   return id;
 }
 export const editList = (id, part) => send(updateDoc(ref("lists", id), { ...part, at: Date.now() }));
@@ -274,7 +274,7 @@ export async function tastes() {
 export const device = () => prefs.get().device || "Windows PC";
 export function playingNow(song, ms, on) {
   if (!uid() || cloud.get().phase !== "in") return;
-  const now = { song, ms: Math.round(ms), on, device: device(), at: Date.now() };
+  const now = { song, ms: Math.round(ms), on, device: device(), at: Date.now(), mood: prefs.get().mood, speed: prefs.get().speed };
   if (cloud.get().me.quiet) send(setDoc(ref("mine", uid()), { now }));
   else send(updateDoc(ref("members", uid()), { now }));
 }
@@ -284,6 +284,11 @@ export const left = ({ me, mine }) => (me?.quiet ? mine?.now : me?.now) || null;
 export const quiet = (on) => editMe(on ? { quiet: true, now: null } : { quiet: false });
 export function showTime(on) { editMe({ time: on }); cloud.set((v) => ({ me: { ...v.me, time: on } })); tellTaste(); }
 export const editMe = (part) => send(updateDoc(ref("members", uid()), part));
+
+/** To whoever is listening with me: a face, or a few words. */
+export const sayNow = (x) => editMe({ say: { x: x.slice(0, 80), at: Date.now() } });
+/** Puts a song in the queue of the friend I'm listening with. */
+export const askFor = (to, song) => editMe({ ask: { to, song, at: Date.now() } });
 
 /* ---------- @names ---------- */
 
@@ -321,12 +326,17 @@ export const openedGift = () => send(updateDoc(ref("gifts", uid()), { opened: Da
 
 export const watchLyrics = (song, f) => onSnapshot(ref("lyrics", song), (d) => f(d.data() || null), () => f(null));
 export const saveLyrics = (song, body) => send(setDoc(ref("lyrics", song), { by: uid(), body: body.slice(0, 60000), at: Date.now() }));
+/** Everyone's pasted lyrics: { song: words }, for finding a song by a line. */
+export const pastedLyrics = async () => Object.fromEntries((await getDocs(collection(db, "lyrics"))).docs.map((d) => [d.id, d.data().body || ""]));
 export const dropLyrics = (song) => send(deleteDoc(ref("lyrics", song)));
 
 /* ---------- Wrapped ---------- */
 
+const allPlays = () => getDocs(query(collection(db, "plays"), where("by", "==", uid())));
+/** Everything I ever played, newest first. */
+export const playsEver = async () => (await allPlays()).docs.flatMap((d) => d.data().p || []).map(openPlay).filter(Boolean).sort((a, b) => b.at - a.at);
 export async function playsOf(year) {
-  const s = await getDocs(query(collection(db, "plays"), where("by", "==", uid())));
+  const s = await allPlays();
   return s.docs.filter((d) => d.id.includes(`_${year}-`) || d.id.endsWith(`_${year + 1}-01`) || d.id.endsWith(`_${year - 1}-12`)).flatMap((d) => d.data().p || []).map(openPlay).filter(Boolean);
 }
 export const shareYear = (year, share) => send(setDoc(ref("years", `${uid()}_${year}`), { by: uid(), year, ...share, at: Date.now() }));

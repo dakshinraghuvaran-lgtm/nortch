@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Headphones, ListMusic, MicVocal, Moon, MoreHorizontal, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume1, Volume2, VolumeX, X } from "lucide-react";
+import { AudioLines, ChevronDown, Headphones, ListMusic, MicVocal, Moon, MoreHorizontal, Pause, PictureInPicture2, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume1, Volume2, VolumeX, X } from "lucide-react";
 import { cloud, dropLyrics, saveLyrics } from "../lib/cloud.js";
-import { clearExtra, deck, dropExtra, previous, queue, repeat, seek, setVolume, shuffle, skip, skipTo, sleepIn, toggle } from "../lib/player.js";
+import { alone, clearExtra, deck, dropExtra, previous, queue, repeat, seek, setVolume, shuffle, skip, skipTo, sleepIn, toggle } from "../lib/player.js";
 import { another, lookAgain, lyrics, showLyrics } from "../lib/lyrics.js";
 import { lineAt, openLyrics, toLrc } from "../lib/lrc.js";
 import { prefs, toast } from "../lib/store.js";
@@ -11,6 +11,9 @@ import { Artists, LikeButton, songMenu } from "./Songs.jsx";
 import { Face } from "./Hello.jsx";
 import { useGlass } from "./glass.js";
 import { coverUrl } from "../lib/files.js";
+import { openSound, Reactions } from "./Sound.jsx";
+import { openCard, singing } from "./Sing.jsx";
+import { mini } from "./Mini.jsx";
 
 
 export const useSong = () => { const id = queue.use((q) => q.now); return cloud.use((v) => v.song[id]); };
@@ -70,6 +73,7 @@ export function Island() {
       <div className="mid"><Buttons /><Seek /></div>
       <Tap label="Lyrics" onClick={() => show("lyrics")}><MicVocal /></Tap>
       <Tap label="Queue" onClick={() => show("queue")}><ListMusic /></Tap>
+      <Tap label="Small window" onClick={() => mini(true)}><PictureInPicture2 /></Tap>
       <Volume />
     </div>
   );
@@ -79,11 +83,11 @@ export function Island() {
 export function Now() {
   const s = useSong();
   const open = nav.use((v) => v.now), panel = nav.use((v) => v.panel) || "lyrics";
-  const from = queue.use((q) => q.from), sleep = deck.use((d) => d.sleep);
-  useEffect(() => { showLyrics(open ? s : null); }, [open, s?.id]);
+  const from = queue.use((q) => q.from), like = queue.use((q) => q.like && q.i >= q.order.indexOf(q.like)), mood = prefs.use((p) => p.mood !== "none" || p.speed !== 1), sleep = deck.use((d) => d.sleep);
+  useEffect(() => { showLyrics(open ? s : null); if (!open) singing.set({ on: false }); }, [open, s?.id]);
   useEffect(() => {
     if (!open) return;
-    const k = (e) => { if (e.key === "Escape" && !document.querySelector(".veil")) nav.set({ now: false }); };
+    const k = (e) => { if (e.key === "Escape" && !document.querySelector(".veil, .sing")) nav.set({ now: false }); };
     addEventListener("keydown", k);
     return () => removeEventListener("keydown", k);
   }, [open]);
@@ -94,9 +98,10 @@ export function Now() {
       <div className="melt" key={s.cover}><Cover path={s.cover} /></div>
       <header>
         <Tap label="Close the player" onClick={() => nav.set({ now: false })}><ChevronDown /></Tap>
-        {from && <button className="from" onClick={() => go(from.view)}>Playing from <b>{from.label}</b></button>}
+        {from && <button className="from" onClick={() => go(from.view)}>{like ? <>More like <b>{from.label}</b></> : <>Playing from <b>{from.label}</b></>}</button>}
         <span className="grow" />
         <Along />
+        <Tap label="Sound" on={mood} onClick={openSound}><AudioLines /></Tap>
         <Tap label="Sleep timer" on={!!sleep} onClick={sleepMenu}><Moon /></Tap>
         <div className="tabs"><button className={panel === "lyrics" ? "on" : ""} onClick={() => nav.set({ panel: "lyrics" })}>Lyrics</button><button className={panel === "queue" ? "on" : ""} onClick={() => nav.set({ panel: "queue" })}>Queue</button></div>
       </header>
@@ -106,6 +111,7 @@ export function Now() {
           <Seek />
           <Buttons big />
           <Volume />
+          <Reactions />
         </div>
         {panel === "queue" ? <QueuePanel /> : <Lyrics s={s} />}
       </div>
@@ -122,7 +128,7 @@ function Flow({ path }) {
 function Along() {
   const id = deck.use((d) => d.along), members = cloud.use((v) => v.members);
   const m = id && members.find((x) => x.id === id);
-  return m ? <button className="btn" onClick={() => deck.set({ along: null })}><Headphones />With {m.name.split(" ")[0]}<X /></button> : null;
+  return m ? <button className="btn" onClick={alone}><Headphones />With {m.name.split(" ")[0]}<X /></button> : null;
 }
 
 function QueuePanel() {
@@ -137,7 +143,7 @@ function QueuePanel() {
   return (
     <div className="queue">
       {q.extra.length > 0 && <><h2>Next in the queue <button className="link" onClick={clearExtra}>Clear</button></h2>{q.extra.map((id, i) => <Item key={id + i} id={id} extra i={i} />)}</>}
-      <h2>{q.from ? `Next from ${q.from.label}` : "Next"}</h2>
+      <h2>{!q.from ? "Next" : q.like && q.i + 1 >= q.order.indexOf(q.like) ? `More like ${q.from.label}` : `Next from ${q.from.label}`}</h2>
       {rest.length ? rest.map((id, i) => <Item key={id + i} id={id} />) : <p className="soft">Nothing after this song.</p>}
     </div>
   );
@@ -150,7 +156,10 @@ function Lyrics({ s }) {
   const size = prefs.use((p) => p.lyricSize), mode = prefs.use((p) => p.letters);
   const paste = () => ask(<Paste s={s} />);
   const text = l.shown && (l.shown.synced ? l.shown.lines.map((x) => x.text).join("\n") : l.shown.plain);
+  const lines = l.shown ? (l.shown.synced ? l.shown.lines.map((x) => x.text) : l.shown.plain.split("\n")) : [];
+  const card = () => { const all = lines.map((x) => x.trim()), i = l.shown.synced ? Math.max(0, lineAt(l.shown.lines, deck.get().ms)) : 0; openCard(s, lines, all.slice(0, i).filter(Boolean).length); };
   const tools = (e) => openMenu(e, [
+    ...(text ? [["", "Make a lyrics card", card], null] : []),
     ["", "Paste my own lyrics", paste],
     ...(text && (!l.shown.synced || l.mine) ? [["", l.shown.guess ? "Tap along to time them exactly" : "Time them myself", () => ask(<TapSync s={s} text={text} />)]] : []),
     ...(l.mine ? [["", "Remove my lyrics", () => sure("Remove these lyrics?", "They go away for everyone in your cloud. The app then looks online for others.", "Remove", () => dropLyrics(s.id))]] : []),
@@ -163,7 +172,7 @@ function Lyrics({ s }) {
   ]);
   return (
     <div className="lyrics" style={{ "--ls": size }}>
-      <Tap label="Lyrics options" className="ltools" onClick={tools}><MoreHorizontal /></Tap>
+      <div className="ltools">{l.shown?.synced && <Tap label="Sing along" onClick={() => singing.set({ on: true })}><MicVocal /></Tap>}<Tap label="Lyrics options" onClick={tools}><MoreHorizontal /></Tap></div>
       {l.state === "load" ? <p className="lnote">Looking for the lyrics…</p>
         : !l.shown ? (
           <div className="lnote">

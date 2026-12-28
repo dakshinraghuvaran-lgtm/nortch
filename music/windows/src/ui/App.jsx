@@ -1,18 +1,24 @@
 import { useEffect, useState } from "react";
-import { ArrowDownToLine, ArrowLeft, ArrowRight, House, LibraryBig, Plus, Search as Glass, Users, Settings as Gear, Sparkles, Upload as Up, WifiOff } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ChartNoAxesColumn, House, LibraryBig, Plus, Search as Glass, Users, Settings as Gear, Sparkles, Upload as Up, WifiOff } from "lucide-react";
 import { cloud, forgot, google, googleReady, join, leave, myName, signIn, useCode, why } from "../lib/cloud.js";
 import { deck, leftover, previous, seek, setVolume, skip, toggle } from "../lib/player.js";
 import { tidy, waiting } from "../lib/files.js";
 import { prefs } from "../lib/store.js";
 import { addFiles, uploads } from "../lib/upload.js";
-import { Dialog, go, Mark, Menu, nav, Mosaic, step, Tap, Toasts } from "./bits.jsx";
-import { Collection, Home, Library, makeList, Search } from "./Views.jsx";
+import { Dialog, go, Mark, Menu, nav, step, Tap, Toasts } from "./bits.jsx";
+import { Collection, Home, Library, ListArt, makeList, Search, useLists } from "./Views.jsx";
 import { Island, Now, useSong } from "./Island.jsx";
 import { Settings, Uploads } from "./More.jsx";
 import { Wrapped } from "./Wrapped.jsx";
 import { Blend, Friends } from "./Friends.jsx";
 import { Bring } from "./Bring.jsx";
 import { GiftMaker, Letter, Ours } from "./Gift.jsx";
+import { Stats } from "./Stats.jsx";
+import { Guess } from "./Guess.jsx";
+import { Several, Tidy, unchoose } from "./Tidy.jsx";
+import { Said } from "./Sound.jsx";
+import { Sing } from "./Sing.jsx";
+import { Mini, small } from "./Mini.jsx";
 
 export default function App() {
   const phase = cloud.use((v) => v.phase);
@@ -64,15 +70,16 @@ function Link({ to, icon, children, n }) {
   return <button aria-label={typeof children === "string" ? children : undefined} title={typeof children === "string" ? children : undefined} className={on ? "on" : ""} onClick={() => go(to)}>{icon}<span>{children}</span>{n > 0 && <em>{n}</em>}</button>;
 }
 
-const VIEWS = { home: Home, search: Search, library: Library, upload: Uploads, settings: Settings, wrapped: Wrapped, friends: Friends, blend: Blend, bring: Bring, gift: GiftMaker, ours: Ours };
+const VIEWS = { home: Home, search: Search, library: Library, upload: Uploads, settings: Settings, wrapped: Wrapped, friends: Friends, blend: Blend, bring: Bring, gift: GiftMaker, ours: Ours, stats: Stats, guess: Guess, tidy: Tidy };
 
 function Main() {
   const { stack, i } = nav.use();
   const view = stack[i];
   const s = useSong();
-  const lists = cloud.use((v) => v.lists), song = cloud.use((v) => v.song), online = cloud.use((v) => v.online), me = cloud.use((v) => v.me), gift = cloud.use((v) => v.gift);
+  const lists = useLists(), online = cloud.use((v) => v.online), me = cloud.use((v) => v.me), gift = cloud.use((v) => v.gift);
   const seen = cloud.use((v) => v.notes.filter((n) => n.to === v.me?.id && !n.seen).length);
-  const glassy = prefs.use((p) => p.glass);
+  const glassy = prefs.use((p) => p.glass), accent = prefs.use((p) => p.accent), black = prefs.use((p) => p.black);
+  const mini = small.use((v) => v.on);
   const busy = uploads.use((u) => u.items.filter((x) => !["done", "have", "bad"].includes(x.step)).length), down = waiting.use((w) => w.n);
   const [drop, setDrop] = useState(false);
   // The menu next to the clock.
@@ -84,8 +91,11 @@ function Main() {
   }, []);
   useEffect(() => { leftover(); const t = setTimeout(tidy, 20000); return () => clearTimeout(t); }, []);
   useEffect(() => { document.documentElement.style.setProperty("--song", s?.color || "#5a4a78"); }, [s?.color]);
-  // Her own color, if someone gave her one.
-  useEffect(() => { const e = document.documentElement.style; if (gift?.color) e.setProperty("--hot", gift.color); else e.removeProperty("--hot"); return () => e.removeProperty("--hot"); }, [gift?.color]);
+  // The color: picked in Settings, else her own if someone gave her one. ("song": the cover's.)
+  const hot = accent === "song" ? "color-mix(in oklab, var(--song) 62%, #fff)" : accent || gift?.color;
+  useEffect(() => { const e = document.documentElement.style; if (hot) e.setProperty("--hot", hot); else e.removeProperty("--hot"); return () => e.removeProperty("--hot"); }, [hot]);
+  useEffect(() => { document.documentElement.classList.toggle("black", black); return () => document.documentElement.classList.remove("black"); }, [black]);
+  useEffect(unchoose, [view]);
   useEffect(() => { document.documentElement.classList.toggle("noglass", !glassy); }, [glassy]);
   useEffect(() => { document.title = s ? `${s.title} · ${s.artist}` : "Nortch Music"; }, [s]);
   useEffect(() => { document.querySelector("main")?.scrollTo(0, 0); }, [view]);
@@ -95,6 +105,7 @@ function Main() {
       if (e.ctrlKey && (e.key === "f" || e.key === "k")) { e.preventDefault(); go({ at: "search" }); document.getElementById("find")?.focus(); return; }
       if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); return step(e.key === "ArrowLeft" ? -1 : 1); }
       if (typing || document.querySelector(".veil")) return;
+      if (e.key === "Escape") return unchoose();
       if (e.code === "Space" && !(e.target.closest?.("button"))) { e.preventDefault(); toggle(); }
       else if (e.ctrlKey && e.key === "ArrowRight") skip();
       else if (e.ctrlKey && e.key === "ArrowLeft") previous();
@@ -109,6 +120,7 @@ function Main() {
     return () => { removeEventListener("keydown", k); removeEventListener("mouseup", mouse); };
   }, []);
   const View = VIEWS[view.at] || Collection;
+  if (mini) return <Mini />;
   return (
     <div className="app" onDragEnter={(e) => e.dataTransfer.types.includes("Files") && setDrop(true)} onDragOver={(e) => e.preventDefault()} onDrop={async (e) => { e.preventDefault(); setDrop(false); const f = await dropped(e.dataTransfer); if (f.length) { addFiles(f); go({ at: "upload" }); } }}>
       <nav className="rail">
@@ -119,9 +131,10 @@ function Main() {
         <Link to={{ at: "friends" }} icon={<Users />} n={seen}>Friends</Link>
         <Link to={{ at: "upload" }} icon={<Up />} n={busy}>Add songs</Link>
         <Link to={{ at: "wrapped", id: new Date().getMonth() === 0 ? new Date().getFullYear() - 1 : new Date().getFullYear() }} icon={<Sparkles />}>Wrapped</Link>
+        <Link to={{ at: "stats" }} icon={<ChartNoAxesColumn />}>Stats</Link>
         <h2>Playlists <Tap label="New playlist" onClick={makeList}><Plus /></Tap></h2>
         <div className="mine">
-          {lists.map((l) => <button key={l.id} className={view.id === l.id ? "on" : ""} onClick={() => go({ at: "list", id: l.id })}><Mosaic songs={l.songs.map((x) => song[x]).filter(Boolean)} className="tiny" /><span>{l.name}</span></button>)}
+          {lists.map((l) => <button key={l.id} className={view.id === l.id ? "on" : ""} onClick={() => go({ at: "list", id: l.id })}><ListArt l={l} className="tiny" /><span>{l.name}</span></button>)}
           {!lists.length && <p className="soft">Your playlists show here.</p>}
         </div>
         {down > 0 && <p className="status"><ArrowDownToLine />Downloading {down}</p>}
@@ -132,8 +145,11 @@ function Main() {
         <div className="top"><Tap label="Back" disabled={!i} onClick={() => step(-1)}><ArrowLeft /></Tap><Tap label="Forward" disabled={i >= stack.length - 1} onClick={() => step(1)}><ArrowRight /></Tap></div>
         <View key={view.at + (view.id || "")} {...view} />
       </main>
+      <Several />
       <Island />
       <Now />
+      <Sing />
+      <Said />
       <Menu />
       <Dialog />
       <Letter />
