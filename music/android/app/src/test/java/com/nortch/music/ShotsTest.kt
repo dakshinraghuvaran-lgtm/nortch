@@ -6,6 +6,10 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
@@ -20,9 +24,14 @@ import com.nortch.music.cloud.Playlist
 import com.nortch.music.cloud.Song
 import com.nortch.music.play.Deck
 import com.nortch.music.play.DeckState
+import com.nortch.music.ui.Chosen
 import com.nortch.music.ui.Look
 import com.nortch.music.ui.Nav
-import com.nortch.music.ui.NowPlaying
+import com.nortch.music.ui.Ink
+import com.nortch.music.ui.Lift
+import com.nortch.music.ui.Looks
+import com.nortch.music.ui.Sheet
+import com.nortch.music.ui.Slim
 import com.nortch.music.ui.View
 import com.nortch.music.words.Lyrics
 import com.nortch.music.words.Play
@@ -33,6 +42,10 @@ import org.junit.Assume.assumeTrue
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
@@ -100,30 +113,40 @@ class ShotsTest {
     @Suppress("UNCHECKED_CAST")
     private fun put(s: CloudState) { val f = Cloud::class.java.getDeclaredField("_state"); f.isAccessible = true; (f.get(Cloud) as MutableStateFlow<CloudState>).value = s }
 
-    private fun shot(name: String, v: View = View.Home, playing: Boolean = true, full: Boolean = false, swipes: Int = 0, type: String = "", state: CloudState? = null, before: () -> Unit = {}) {
+    /** [lift]: how far the big player is up. [look]: which one. [wait]: how long the app is left alone first (ms). */
+    private fun shot(name: String, v: View = View.Home, playing: Boolean = true, full: Boolean = false, swipes: Int = 0, type: String = "", state: CloudState? = null, glass: Boolean = true, look: String = "full", lift: Float? = null, wait: Long = 3000, before: () -> Unit = {}) {
         assumeTrue(out.isNotEmpty())
-        Prefs.glass(false)
+        Prefs.glass(glass); Prefs.look(look); Slim.on = false
         shadowOf(android.os.Looper.getMainLooper()).idle()
         put(state ?: demo())
         Deck.state.value = if (state != null) DeckState() else DeckState("s4", playing, false, listOf("s4", "s1", "s6", "s0"), 0, "Road trip")
         Nav.stack.clear(); Nav.stack.add(View.Home); if (v != View.Home) Nav.stack.add(v)
-        Nav.side = "song"; Nav.sheet = null; Nav.libraryTab = "all"
+        Nav.side = "song"; Nav.sheet = null; Nav.libraryTab = "all"; Nav.now = full; Chosen.stop(); Lift.hold(if (full) 1f else 0f)
         before()
         rule.mainClock.autoAdvance = false
-        rule.setContent { Look { if (full) NowPlaying() else Inside() } }
+        rule.setContent { Look { Box(Modifier.fillMaxSize().background(Ink)) { Inside() } } }
         // Covers come from another thread; give them a few turns of the clock.
-        fun settle() = repeat(12) { rule.mainClock.advanceTimeBy(250); Thread.sleep(60) }
-        settle()
-        repeat(swipes) { rule.onRoot().performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.12f) }; settle() }
+        fun settle(ms: Long = 3000) = repeat(12) { rule.mainClock.advanceTimeBy(ms / 12); Thread.sleep(60) }
+        settle(wait)
+        repeat(swipes) { rule.onRoot().performTouchInput { swipeUp(startY = bottom * 0.7f, endY = bottom * 0.12f) }; settle() }
         if (type.isNotEmpty()) { rule.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput(type); settle() }
+        if (lift != null) { rule.runOnUiThread { Lift.hold(lift) }; repeat(3) { rule.mainClock.advanceTimeByFrame() }; Thread.sleep(200); rule.mainClock.advanceTimeByFrame() }
+        after()
+        keep(name)
+    }
+    private fun keep(name: String) {
         File(out).mkdirs()
         val view = (rule.onRoot().fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view
         val b = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        rule.runOnUiThread { view.draw(Canvas(b)) }
+        // As a phone draws it (layers, blur and the lens in the glass).
+        rule.runOnUiThread { Class.forName("org.robolectric.shadows.HardwareRenderingScreenshot").getDeclaredMethod("takeScreenshot", android.view.View::class.java, Bitmap::class.java).apply { isAccessible = true }.invoke(null, view, b) }
         File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test fun home() = shot("home")
+    @Test fun homeFlat() = shot("home-flat", glass = false)
+    @Test fun homeSlim() = shot("home-slim", swipes = 1)
+    @Test @Config(sdk = [30]) fun homeOld() = shot("home-old", swipes = 1)
     @Test @Config(qualifiers = "w360dp-h2000dp-xhdpi") fun homeLong() = shot("home-long")
     @Test fun search() = shot("search", View.Search)
     @Test fun library() = shot("library", View.Library)
@@ -131,17 +154,60 @@ class ShotsTest {
     @Test fun playlist() = shot("playlist", View.Tape("p1"))
     @Test fun artist() = shot("artist", View.Artist("The Quiet Lanes"))
     @Test fun liked() = shot("liked", View.Liked)
+    @Test fun friends() = shot("friends", View.Friends)
+    @Test fun settings() = shot("settings", View.Settings)
+    @Test fun settingsDown() = shot("settings-down", View.Settings, swipes = 1)
+    @Test fun stats() = shot("stats", View.Stats)
+    @Test fun order() = shot("order", View.Order("p1"))
+    @Test fun mix() = shot("mix", View.Made("daily"))
+    @Test fun chosen() = shot("chosen", View.Tape("p1")) { Chosen.start(listOf("s1", "s4")) }
     @Test fun player() = shot("player", full = true) { words() }
+    @Test fun playerFrame() = shot("player-frame", full = true, look = "frame") { words() }
+    @Test fun playerRecord() = shot("player-record", full = true, look = "record") { words() }
+    @Test fun playerFlat() = shot("player-flat", full = true, glass = false, look = "frame") { words() }
+    @Test @Config(sdk = [30]) fun playerOld() = shot("player-old", full = true) { words() }
+    @Test fun lift1() = shot("lift-1", lift = 0.12f) { words() }
+    @Test fun lift2() = shot("lift-2", lift = 0.4f) { words() }
+    @Test fun lift3() = shot("lift-3", lift = 0.75f) { words() }
+    @Test fun liftRecord() = shot("lift-record", look = "record", lift = 0.6f) { words() }
     @Test fun playerDown() = shot("player-down", full = true, swipes = 1) { words() }
     @Test fun playlistDown() = shot("playlist-down", View.Tape("p1"), swipes = 1)
     @Test fun searching() = shot("searching", View.Search, type = "lanes")
     @Test @Config(qualifiers = "w360dp-h1400dp-xhdpi") fun playerLong() = shot("player-long", full = true) { words() }
     @Test @Config(qualifiers = "w320dp-h620dp-xhdpi", fontScale = 1.3f) fun homeSmall() = shot("home-small")
+    @Test @Config(qualifiers = "w320dp-h620dp-xhdpi", fontScale = 1.3f) fun homeSmallSlim() = shot("home-small-slim", swipes = 1)
     @Test @Config(qualifiers = "w320dp-h620dp-xhdpi", fontScale = 1.3f) fun playerSmall() = shot("player-small", full = true) { words() }
 
-    @Test fun lyrics() = shot("lyrics", full = true) { words(); Nav.side = "lyrics" }
+    @Test fun lyrics() = shot("lyrics", full = true, wait = 1500) { words(); Nav.side = "lyrics" }
+    @Test fun lyricsAlone() = shot("lyrics-alone", full = true, wait = 9000) { words(); Nav.side = "lyrics" }
+    /** In the middle of the song: where the player says it is, without a sound. */
+    private fun at(ms: Long) {
+        val was = Deck.state.value
+        if (Deck.player.mediaItemCount == 0) Deck.player.setMediaItems(was.ids.map { androidx.media3.common.MediaItem.Builder().setMediaId(it).setUri("file:///none.mp3").build() }, was.index, ms) else Deck.player.seekTo(ms)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        // (It isn't really playing; the app is told it is.)
+        Deck.state.value = was
+    }
+    @Test fun lyricsMiddle() = shot("lyrics-middle", full = true, wait = 1500) { words(); at(9500); Nav.side = "lyrics" }
+    @Test fun lyricsWords() = shot("lyrics-words", full = true, wait = 1500) { words(true); at(9900); Nav.side = "lyrics" }
+    @Test fun lyricsDots() = shot("lyrics-dots", full = true, wait = 1500) { words(); at(22300); Nav.side = "lyrics" }
+    /** The lines right after the song moved on: each one a little later than the one above. */
+    @Test fun lyricsMoving() = shot("lyrics-moving", full = true, wait = 1500) {
+        words(); at(7000); Nav.side = "lyrics"; after = { rule.runOnUiThread { at(8100) }; repeat(16) { rule.mainClock.advanceTimeByFrame() } }
+    }
+    private var after: () -> Unit = {}
     @Test fun queue() = shot("queue", full = true) { words(); Nav.side = "queue" }
     @Test fun empty() = shot("empty", playing = false, state = CloudState(Phase.In, Member("a", "Mimi", 300, null), loaded = true))
+    @Test fun looks() {
+        assumeTrue(out.isNotEmpty())
+        Prefs.look("full")
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        put(demo()); Deck.state.value = DeckState("s4", true, false, listOf("s4"), 0, "Road trip")
+        rule.mainClock.autoAdvance = false
+        rule.setContent { Look { Box(Modifier.fillMaxSize().background(Sheet)) { Looks() } } }
+        repeat(12) { rule.mainClock.advanceTimeBy(250); Thread.sleep(60) }
+        keep("looks")
+    }
 
     /** Not pictures: the new places to tap and swipe do what they say. */
     private fun open(full: Boolean) {
@@ -150,7 +216,8 @@ class ShotsTest {
         put(demo()); words()
         Deck.state.value = DeckState("s4", false, false, listOf("s4", "s1", "s6", "s0"), 0, "Road trip")
         Nav.stack.clear(); Nav.stack.add(View.Home); Nav.side = "song"; Nav.sheet = null; Nav.libraryTab = "all"; Nav.now = full
-        rule.setContent { Look { if (full) NowPlaying() else Inside() } }
+        Lift.hold(if (full) 1f else 0f); Slim.on = false
+        rule.setContent { Look { Inside() } }
         rule.waitForIdle()
     }
     private fun tap(text: String) { rule.onAllNodesWithText(text).onFirst().performClick(); rule.waitForIdle() }
@@ -166,6 +233,68 @@ class ShotsTest {
         rule.onRoot().performTouchInput { swipeDown(startY = bottom * 0.3f, endY = bottom * 0.95f, durationMillis = 900) }; rule.waitForIdle()
         assertFalse(Nav.now)
     }
+    @Test fun theSmallPlayerIsPulledUp() {
+        open(false)
+        val small = Lift.from
+        assertTrue("$small", small.height > 60 && small.top > 900)
+        // A little, slowly: it falls back.
+        rule.onRoot().performTouchInput { swipe(small.center, small.center.copy(y = small.center.y - 90f), 900) }; rule.waitForIdle()
+        assertFalse(Nav.now); assertEquals(0f, Lift.at)
+        rule.onRoot().performTouchInput { swipe(small.center, small.center.copy(y = 300f), 500) }; rule.waitForIdle()
+        assertTrue(Nav.now); assertEquals(1f, Lift.at)
+        // And a short pull on the big one: it stays.
+        rule.onRoot().performTouchInput { swipe(Offset(centerX, 60f), Offset(centerX, 200f), 1200) }; rule.waitForIdle()
+        assertTrue(Nav.now); assertEquals(1f, Lift.at)
+        rule.onRoot().performTouchInput { swipe(Offset(centerX, 60f), Offset(centerX, 900f), 400) }; rule.waitForIdle()
+        assertFalse(Nav.now); assertEquals(0f, Lift.at)
+    }
+    @Test fun coversFollowTheFinger() {
+        open(true); at(5000)
+        fun side(from: Float, to: Float) { rule.onRoot().performTouchInput { swipe(Offset(width * from, height * 0.3f), Offset(width * to, height * 0.3f), 250) }; rule.waitForIdle(); shadowOf(android.os.Looper.getMainLooper()).idle(); rule.waitForIdle() }
+        side(0.8f, 0.2f); assertEquals("s1", Deck.player.currentMediaItem?.mediaId)
+        side(0.8f, 0.2f); assertEquals("s6", Deck.player.currentMediaItem?.mediaId)
+        side(0.2f, 0.8f); assertEquals("s1", Deck.player.currentMediaItem?.mediaId)
+        side(0.2f, 0.8f); assertEquals("s4", Deck.player.currentMediaItem?.mediaId)
+        // Nothing before the first one.
+        side(0.2f, 0.8f); assertEquals("s4", Deck.player.currentMediaItem?.mediaId)
+        assertTrue(Nav.now)
+        // The small player: the same.
+        rule.runOnUiThread { Nav.now = false }; rule.waitForIdle()
+        val y = Lift.from.center.y
+        rule.onRoot().performTouchInput { swipe(Offset(width * 0.6f, y), Offset(width * 0.2f, y), 200) }; rule.waitForIdle()
+        assertEquals("s1", Deck.player.currentMediaItem?.mediaId)
+    }
+    @Test fun thePlayerLeavesWithTheMusic() {
+        open(true)
+        rule.runOnUiThread { Deck.state.value = DeckState() }; rule.waitForIdle()
+        assertFalse(Nav.now); assertEquals(0f, Lift.at)
+        // The next song starts in the small one.
+        rule.runOnUiThread { Deck.state.value = DeckState("s1", true, false, listOf("s1"), 0, "Home") }; rule.waitForIdle()
+        assertFalse(Nav.now); assertEquals(0f, Lift.at)
+    }
+    @Test fun theQueueIsDragged() {
+        open(true); at(0)
+        rule.runOnUiThread { Nav.side = "queue" }; rule.waitForIdle()
+        val from = rule.onNodeWithContentDescription("Move Late Bus Home", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+        rule.onRoot().performTouchInput { down(from); for (i in 1..13) { moveTo(from.copy(y = from.y + i * 20f)); advanceEventTime(30) }; up() }; rule.waitForIdle()
+        shadowOf(android.os.Looper.getMainLooper()).idle(); rule.waitForIdle()
+        assertEquals(listOf("s4", "s6", "s0", "s1"), List(Deck.player.mediaItemCount) { Deck.player.getMediaItemAt(it).mediaId })
+        rule.onAllNodesWithContentDescription("Remove").onFirst().performClick(); rule.waitForIdle()
+        assertEquals(listOf("s4", "s0", "s1"), List(Deck.player.mediaItemCount) { Deck.player.getMediaItemAt(it).mediaId })
+    }
+    @Test fun theBarMakesRoom() {
+        open(false)
+        rule.onRoot().performTouchInput { swipeUp(startY = bottom * 0.6f, endY = bottom * 0.2f, durationMillis = 400) }; rule.waitForIdle()
+        assertTrue(Slim.on)
+        rule.onRoot().performTouchInput { swipeDown(startY = bottom * 0.3f, endY = bottom * 0.5f, durationMillis = 400) }; rule.waitForIdle()
+        assertFalse(Slim.on)
+        rule.onRoot().performTouchInput { swipeUp(startY = bottom * 0.6f, endY = bottom * 0.2f, durationMillis = 400) }; rule.waitForIdle()
+        // The drop opens the bar again; it doesn't go anywhere.
+        rule.onNodeWithContentDescription("Home").performClick(); rule.waitForIdle()
+        assertFalse(Slim.on)
+        rule.onNodeWithContentDescription("Library").performClick(); rule.waitForIdle()
+        assertEquals(View.Library, Nav.stack.last())
+    }
     @Test fun lyricsCardOpensTheLyrics() {
         open(true)
         rule.onNodeWithText("Lyrics").performScrollTo().performClick(); rule.waitForIdle()
@@ -174,7 +303,7 @@ class ShotsTest {
     @Test fun tilesAndTabsLead() {
         open(false)
         tap("Liked songs"); assertEquals(View.Liked, Nav.stack.last())
-        tap("Search"); assertEquals(View.Search, Nav.stack.last())
+        rule.onNodeWithContentDescription("Search").performClick(); rule.waitForIdle(); assertEquals(View.Search, Nav.stack.last())
         tap("Pop"); assertEquals(View.Genre("Pop"), Nav.stack.last())
         tap("Library"); assertEquals(View.Library, Nav.stack.last())
         tap("Artists"); assertEquals("artists", Nav.libraryTab)
@@ -182,9 +311,12 @@ class ShotsTest {
         tap("Home"); assertEquals(View.Home, Nav.stack.last())
     }
 
-    private fun words() {
+    /** [each]: with a time for every word. */
+    private fun words(each: Boolean = false) {
         // (The finder is told it already looked, so it asks nobody on the internet.)
-        Lyrics.show(demo().song.getValue("s4"))
-        Lyrics.state.value = Words("s4", "found", listOf("We painted it the colour of June", "and rode it past the river", "the bell was broken anyway", "you sang instead", "all the way down the hill").mapIndexed { i, t -> LLine(i * 4000L, t) }, source = "test")
+        val s4 = demo().song.getValue("s4")
+        Lyrics::class.java.getDeclaredField("song").apply { isAccessible = true }.set(Lyrics, s4)
+        Lyrics.show(s4)
+        Lyrics.state.value = Words("s4", "found", listOf("We painted it the colour of June", "and rode it past the river", "the bell was broken anyway", "you sang instead", "all the way down the hill", "", "Nobody asked us where we'd been", "the lamps came on like fireflies", "and you were humming, out of tune").mapIndexed { i, t -> LLine(i * 4000L, t, if (each) t.split(' ').mapIndexed { k, _ -> i * 4000L + k * 520L } else emptyList()) }, source = "test")
     }
 }

@@ -3,10 +3,14 @@ package com.nortch.music.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,22 +73,36 @@ internal fun quicks(c: CloudState, albums: List<Group>): List<Quick> {
     }
 }
 
-/** Each mix gets its own color band. */
-private val BANDS = listOf(Color(0xFFFF7A59), Color(0xFF7DB4FF), Color(0xFF7FD6A4), Color(0xFFFFC15E), Color(0xFFC79BFF), Color(0xFFFF8FB1))
-@Composable private fun MixTile(m: Mix, i: Int) = Column(Wide.clip(RoundedCornerShape(6.dp)).clickable { Nav.go(View.Made(m.id)) }.padding(bottom = 6.dp), Arrangement.spacedBy(2.dp)) {
-    val band = BANDS[i % BANDS.size]
-    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(6.dp))) {
-        Mosaic(m.songs, Modifier.fillMaxSize(), big = true)
-        Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color(0xD9000000))); drawRect(band, androidx.compose.ui.geometry.Offset(0f, size.height - 5.dp.toPx())) }
-        Box(Modifier.align(Alignment.TopStart).padding(8.dp)) { Mark(26.dp) }
-        Title(m.name, Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 8.dp, bottom = 11.dp), 17.sp, 2, Color.White)
-    }
-    Small(m.sub, Modifier.padding(top = 7.dp), size = 12.5.sp, lines = 2)
+/** A tall card: a picture that melts into the card's own color, with the words on it. */
+@Composable private fun Tall(name: String, sub: String, color: Color, go: () -> Unit, picture: @Composable () -> Unit) = Box(Modifier.width(196.dp).height(268.dp).clip(RoundedCornerShape(16.dp)).background(color).clickable(onClick = go)) {
+    Box(Modifier.fillMaxWidth().aspectRatio(1f), Alignment.Center) { picture(); Canvas(Modifier.matchParentSize()) { drawRect(ramp(color, 0.5f, 1f, 0f, 1f)) } }
+    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp, 0.dp, 12.dp, 14.dp), Arrangement.spacedBy(3.dp)) { Title(name, size = 20.sp, lines = 2, color = Color.White); Small(sub, color = Color(0xC7FFFFFF), size = 12.5.sp, lines = 2) }
 }
+@Composable private fun MixCard(m: Mix) {
+    // The color of what's at the bottom of the picture.
+    val color = remember(m) { m.songs.distinctBy { it.cover }.filter { it.cover != null }.let { l -> deep((if (l.size > 3) l[2] else l.firstOrNull() ?: m.songs[0]).color, 0.09f) } }
+    Tall(m.name, m.sub, color, { Nav.go(View.Made(m.id)) }) { Mosaic(m.songs, Modifier.fillMaxSize(), RoundedCornerShape(0.dp), true); Box(Modifier.fillMaxSize().padding(12.dp), Alignment.TopEnd) { Mark(28.dp) } }
+}
+@Composable private fun FaceCard(name: String, sub: String, face: String, a: Color, b: Color, go: () -> Unit) = Tall(name, sub, b, go) { Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(a, b)))); Text(face, color = Color.White, fontSize = 30.sp, fontFamily = Symbols, maxLines = 1, softWrap = false) }
 
-@Composable private fun Special2(name: String, sub: String, face: String, go: () -> Unit) = Column(Wide.clip(RoundedCornerShape(6.dp)).clickable(onClick = go).padding(bottom = 6.dp), Arrangement.spacedBy(2.dp)) {
-    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(Brush.linearGradient(listOf(Hot.copy(alpha = 0.55f), Color(0xFF3B2A52)))), Alignment.Center) { Text(face, color = Color.White, fontSize = 23.sp, fontFamily = Symbols, maxLines = 1, softWrap = false) }
-    Name(name, Modifier.padding(top = 7.dp), size = 14.sp); Small(sub, size = 12.5.sp)
+/** Songs to start with, four under each other, more to the side. */
+@Composable private fun Picks(all: List<Song>) {
+    val d by Deck.state.collectAsStateWithLifecycle()
+    val saved by Files.saved.collectAsStateWithLifecycle()
+    Column(Modifier.padding(top = 26.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Title("Quick picks", Modifier.weight(1f), 21.sp, 1)
+            Row(Modifier.clip(CircleShape).background(Card2).clickable { Deck.play(all, null, "Quick picks") }.padding(start = 10.dp, end = 14.dp, top = 7.dp, bottom = 7.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp), Paper); Name("Play all", size = 13.sp) }
+        }
+        BoxWithConstraints(Modifier.padding(top = 8.dp)) {
+            val wide = (maxWidth - 44.dp).coerceAtMost(340.dp)
+            val at = rememberLazyListState()
+            // (Each step is a whole column of songs.)
+            LazyRow(Modifier.fillMaxWidth(), at, flingBehavior = rememberSnapFlingBehavior(at, SnapPosition.Start)) {
+                items(all.chunked(4)) { four -> Column(Modifier.width(wide)) { four.forEach { s -> SongRow(s, d.song == s.id, d.on, saved[s.id]) { if (d.song == s.id) Nav.now = true else Deck.play(all, s.id, "Quick picks") } } } }
+            }
+        }
+    }
 }
 @Composable private fun Live(onClick: () -> Unit, icon: @Composable () -> Unit, text: String) = Row(Modifier.clip(CircleShape).background(Color(0xB3000000)).clickable(onClick = onClick).padding(14.dp, 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { icon(); Small(text, color = Paper, size = 14.sp) }
 
@@ -101,6 +119,8 @@ private val BANDS = listOf(Color(0xFFFF7A59), Color(0xFF7DB4FF), Color(0xFF7FD6A
     val online by Cloud.online.collectAsStateWithLifecycle()
     val friends = c.members.filter { online && it.id != c.me?.id && it.now?.on == true && now - it.now.at < 100_000 && it.now.song in c.song }
     val made = made(c)
+    // (Not after every song: a list that changes while you look at it is no help.)
+    val picks = remember(c.songs, c.liked, now / (3 * 3_600_000L)) { com.nortch.music.words.picks(c.songs, c.song, c.plays, c.liked) }
     val sent = c.notes.filter { it.to == c.me?.id && !it.seen && it.song in c.song }.take(3)
     val others = c.members.filter { it.id != c.me?.id }
     val cal = remember { Calendar.getInstance() }
@@ -128,11 +148,12 @@ private val BANDS = listOf(Color(0xFFFF7A59), Color(0xFF7DB4FF), Color(0xFF7FD6A
         }
         if (made != null) shelf("Made for you") {
             // (No keys: the row should start at its first one, also when more come in.)
-            items(made.size) { i -> MixTile(made[i], i) }
-            items(others.take(4)) { m -> Column(Wide.clip(RoundedCornerShape(6.dp)).clickable { Nav.go(View.Blend(m.id)) }.padding(bottom = 6.dp), Arrangement.spacedBy(2.dp)) { Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(Brush.linearGradient(listOf(Color.hsl((c.me?.hue ?: 0).toFloat(), 0.45f, 0.36f), Color.hsl(m.hue.toFloat(), 0.45f, 0.24f)))), Alignment.Center) { Faces2(listOfNotNull(c.me, m), 66) }; Name("You + ${m.name.substringBefore(' ')}", Modifier.padding(top = 7.dp), size = 14.sp); Small("Blend", size = 12.5.sp) } }
-            item { Special2("Guess the song", "Ten songs, a few seconds", "(\u2310\u25a0_\u25a0)") { Nav.go(View.Guess) } }
-            if (c.plays.isNotEmpty()) item { Special2("Your stats", "Goal, streak, badges", "\u250c(^-^)\u2518") { Nav.go(View.Stats) } }
+            items(made.size) { i -> MixCard(made[i]) }
+            items(others.take(4)) { m -> val b = Color.hsl(m.hue.toFloat(), 0.45f, 0.2f); Tall("You + ${m.name.substringBefore(' ')}", "What you both like, in one list", b, { Nav.go(View.Blend(m.id)) }) { Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.hsl((c.me?.hue ?: 0).toFloat(), 0.5f, 0.42f), b)))); Faces2(listOfNotNull(c.me, m), 78) } }
+            item { FaceCard("Guess the song", "Ten songs, a few seconds each", "(\u2310\u25a0_\u25a0)", Color(0xFFB4552F), Color(0xFF3B1B2B)) { Nav.go(View.Guess) } }
+            if (c.plays.isNotEmpty()) item { FaceCard("Your stats", "Goal, streak and badges", "\u250c(^-^)\u2518", Color(0xFF2F7F86), Color(0xFF14283C)) { Nav.go(View.Stats) } }
         }
+        if (picks.size > 7) item("picks") { Picks(picks) }
         if ((month == 11 || month == 0) && c.plays.isNotEmpty()) item("wrap") {
             val y = cal.get(Calendar.YEAR) - if (month == 0) 1 else 0
             Column(Modifier.padding(16.dp, 24.dp, 16.dp, 0.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Hot, Color(0xFFFFC15E), Mint))).clickable { Nav.go(View.Wrapped(y)) }.padding(20.dp, 18.dp)) { Title("Your $y Wrapped", size = 24.sp, color = OnHot); Small("See what you played this year", color = OnHot) }

@@ -71,6 +71,15 @@ fun blend(tastes: List<Share>, songs: List<Song>, seed: String, n: Int = 50): Li
     }, n, 6).map { it.song to it.who }
 }
 
+/** Songs to start with right now: ones you like and ones near them, not what was just on. Others every few hours. */
+fun picks(songs: List<Song>, song: Map<String, Song>, plays: List<Play>, liked: Map<String, Long>, now: Long = System.currentTimeMillis(), n: Int = 20): List<Song> {
+    if (songs.size < 8) return emptyList()
+    val fit = suits(tasteOf(plays, song, now - 45 * DAY))
+    val just = plays.filter { it.at > now - 3 * 3_600_000L }.mapTo(HashSet()) { it.song }
+    val r = dice("picks" + now / (6 * 3_600_000L))
+    return best(songs.map { val x = r(); Scored(fit(it) * 0.8 + (if (it.id in liked) 0.3 else 0.0) + x * 0.8 - (if (it.id in just) 0.7 else 0.0), it) }, n, 3).map { it.song }
+}
+
 class Mix(val id: String, val name: String, val sub: String, val songs: List<Song>)
 /** Playlists made for you, new every day. */
 fun mixes(songs: List<Song>, song: Map<String, Song>, plays: List<Play>, liked: Map<String, Long>, now: Long = System.currentTimeMillis()): List<Mix> {

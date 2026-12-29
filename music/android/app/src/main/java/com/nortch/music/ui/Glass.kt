@@ -15,37 +15,77 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toIntSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nortch.music.Prefs
+import kotlin.math.ceil
 import kotlin.math.max
-import kotlin.math.roundToInt
 
-/** What's behind the glass: the page, kept as drawing orders (not as a picture). */
-class Behind(val layer: GraphicsLayer)
+/** What's behind the glass: the page as drawing orders, and once more small and soft. All glass on it looks through that one. */
+class Behind(val layer: GraphicsLayer, private val small: List<GraphicsLayer>) {
+    /** Where the page is; what's on it is measured from here (the page may be pushed back a little as a whole). */
+    var place: LayoutCoordinates? = null
+    val soft get() = small.last()
+    /** The page is drawn this many times smaller. */
+    var step = 8f
+        private set
+    fun rect(c: LayoutCoordinates): Rect? = place?.takeIf { it.isAttached && c.isAttached }?.localBoundingBoxOf(c, false)
+
+    fun soften(on: DrawScope) = with(on) {
+        step = 3.dp.toPx()
+        val tiny = IntSize(ceil(size.width / step).toInt() + 1, ceil(size.height / step).toInt() + 1)
+        small.forEach { it.compositingStrategy = CompositingStrategy.Offscreen }
+        small[0].record(size = tiny) { drawRect(Ink); scale(1 / step, Offset.Zero) { drawLayer(layer) } }
+        // Livelier colors, as light through glass has.
+        small[0].colorFilter = VIVID
+        if (Build.VERSION.SDK_INT >= 31) small[0].renderEffect = RenderEffect.createBlurEffect(2.6f, 2.6f, Shader.TileMode.CLAMP).asComposeRenderEffect()
+        // Before Android 12 there's no blur: the small picture over itself, a little beside it, a few times.
+        else for (i in 1 until small.size) small[i].record(size = tiny) {
+            drawLayer(small[i - 1])
+            val all = Rect(0f, 0f, size.width, size.height)
+            CORNERS.forEachIndexed { k, o -> drawIntoCanvas { c -> c.saveLayer(all, Paint().apply { alpha = 1f / (k + 2) }) }; translate(o.x * REACH[i - 1], o.y * REACH[i - 1]) { drawLayer(small[i - 1]) }; drawIntoCanvas { it.restore() } }
+        }
+    }
+}
+private val VIVID = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.45f) })
+private val CORNERS = listOf(Offset(1f, 0.4f), Offset(-0.4f, 1f), Offset(-1f, -0.4f), Offset(0.4f, -1f))
+private val REACH = listOf(0.8f, 1.7f, 2.9f)
 val LocalBehind = staticCompositionLocalOf<Behind?> { null }
+@Composable fun rememberBehind(): Behind {
+    val layer = rememberGraphicsLayer()
+    val small = List(if (Build.VERSION.SDK_INT >= 31) 1 else 1 + REACH.size) { rememberGraphicsLayer() }
+    return remember { Behind(layer, small) }
+}
 
 /** This page can be seen through the glass over it. */
 @Composable fun Modifier.behindGlass(b: Behind): Modifier {
     val on by Prefs.glass.collectAsStateWithLifecycle()
-    return if (!on) this else drawWithContent { b.layer.record { this@drawWithContent.drawContent() }; drawLayer(b.layer) }
+    return onPlaced { b.place = it }.then(if (!on) Modifier else Modifier.drawWithContent { b.layer.record { this@drawWithContent.drawContent() }; b.soften(this); drawLayer(b.layer) })
 }
 
 /** The way a thick rim bends what's behind it (Android 13 and up; the same as in Nortch). */
@@ -79,11 +119,14 @@ half4 main(float2 p) {
 }
 """
 private var noLens = Build.VERSION.SDK_INT < 33
+/** (Made once: a piece of glass that changes its size only sets new numbers.) */
+private var shader: Any? = null
 private fun lens(w: Float, h: Float, r: Float, band: Float, depth: Float) = if (noLens) null else try {
-    RenderEffect.createRuntimeShaderEffect(RuntimeShader(LENS).apply { setFloatUniform("size", w, h); setFloatUniform("radius", r); setFloatUniform("band", band); setFloatUniform("depth", depth); setFloatUniform("chroma", 0.35f) }, "content").asComposeRenderEffect()
+    val s = (shader ?: RuntimeShader(LENS).also { shader = it }) as RuntimeShader
+    RenderEffect.createRuntimeShaderEffect(s.apply { setFloatUniform("size", w, h); setFloatUniform("radius", r); setFloatUniform("band", band); setFloatUniform("depth", depth); setFloatUniform("chroma", 0.3f) }, "content").asComposeRenderEffect()
 } catch (_: Throwable) { noLens = true; null }
 
-private const val STEP = 8 // the page is drawn this much smaller, which blurs it for free
+private fun plate(w: Float, h: Float, r: Float, by: Float = 0f) = Path().apply { addRoundRect(RoundRect(by, by, w - by, h - by, CornerRadius((r - by).coerceAtLeast(0f)))) }
 
 /**
  * Liquid glass: what's behind shows through, soft in the middle and bent at the rim, with light on
@@ -98,45 +141,40 @@ private const val STEP = 8 // the page is drawn this much smaller, which blurs i
         onDrawBehind { drawRoundRect(Color(0xFF17151C), cornerRadius = r); drawRoundRect(tint.copy(alpha = tint.alpha * 0.6f), cornerRadius = r); drawRoundRect(Color(0x1FFFFFFF), cornerRadius = r, style = Stroke(1.dp.toPx())) }
     }
     if (b == null) return rim(radius, tint, true)
-    val small = rememberGraphicsLayer()
     val whole = rememberGraphicsLayer()
     var at by remember { mutableStateOf(Offset.Zero) }
-    return onGloballyPositioned { at = it.positionInRoot() }.drawWithCache {
+    return onGloballyPositioned { c -> b.rect(c)?.let { at = it.topLeft } }.drawWithCache {
         val r = radius.toPx().coerceAtMost(size.minDimension / 2)
-        val shape = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r))) }
-        val inner = 7.dp.toPx()
-        val middle = Path().apply { addRoundRect(RoundRect(inner, inner, size.width - inner, size.height - inner, CornerRadius((r - inner).coerceAtLeast(0f)))) }
-        val tiny = IntSize((size.width / STEP).roundToInt() + 4, (size.height / STEP).roundToInt() + 4)
-        small.compositingStrategy = CompositingStrategy.Offscreen
-        if (Build.VERSION.SDK_INT >= 31) small.renderEffect = RenderEffect.createBlurEffect(1.3f, 1.3f, Shader.TileMode.CLAMP).asComposeRenderEffect()
-        val bend = lens(size.width, size.height, r, 20.dp.toPx().coerceAtMost(size.minDimension / 2), 16.dp.toPx())
+        val shape = plate(size.width, size.height, r)
+        val bend = lens(size.width, size.height, r, 15.dp.toPx().coerceAtMost(size.minDimension / 2), 19.dp.toPx())
         whole.renderEffect = bend
         if (bend != null) whole.compositingStrategy = CompositingStrategy.Offscreen
+        // The rim is clear and the middle is frosted; in between it gets softer in steps.
+        val clear = listOf(3.dp to 0.4f, 6.dp to 0.55f, 9.dp to 1f).map { (d, a) -> plate(size.width, size.height, r, d.toPx()) to a }
+        val middle = plate(size.width, size.height, r, 6.dp.toPx())
+        val frost = Paint()
         onDrawBehind {
             if (b.layer.size.width < 2) return@onDrawBehind
-            small.record(size = tiny) {
-                drawRect(Ink)
-                scale(1f / STEP, Offset.Zero) { translate(2f * STEP - at.x, 2f * STEP - at.y) { drawLayer(b.layer) } }
-            }
-            whole.record(size = IntSize(size.width.roundToInt(), size.height.roundToInt())) {
-                // A few times, half a dot apart: that takes the squares out of it.
-                for ((i, o) in SOFT.withIndex()) {
-                    small.alpha = 1f / (i + 1)
-                    translate((o.x - 2f) * STEP, (o.y - 2f) * STEP) { scale(STEP.toFloat(), Offset.Zero) { drawLayer(small) } }
+            fun DrawScope.soft() = translate(-at.x, -at.y) { scale(b.step, Offset.Zero) { drawLayer(b.soft) } }
+            whole.record(size = size.toIntSize()) {
+                if (bend == null) soft()
+                else {
+                    translate(-at.x, -at.y) { drawLayer(b.layer) }
+                    val all = Rect(0f, 0f, size.width, size.height)
+                    for ((p, a) in clear) clipPath(p) { if (a < 1f) drawIntoCanvas { it.saveLayer(all, frost.apply { alpha = a }) }; soft(); if (a < 1f) drawIntoCanvas { it.restore() } }
                 }
             }
             clipPath(shape) {
                 if (bend != null) drawLayer(whole)
                 else {
                     // Without the lens: the rim shows a larger piece than the middle does.
-                    scale(1.1f, 1.5f) { drawLayer(whole) }
+                    scale(1.1f, 1.55f) { drawLayer(whole) }
                     clipPath(middle) { drawLayer(whole) }
                 }
             }
         }
     }.rim(radius, tint, false)
 }
-private val SOFT = listOf(Offset(0f, 0f), Offset(0.6f, 0.35f), Offset(-0.6f, -0.35f), Offset(-0.35f, 0.6f), Offset(0.35f, -0.6f))
 
 /** Over the melted cover there's nothing sharp to bend: light on a clear plate is enough. */
 fun Modifier.glassPlain(radius: Dp) = rim(radius, Color.Transparent, true)
@@ -144,14 +182,16 @@ fun Modifier.glassPlain(radius: Dp) = rim(radius, Color.Transparent, true)
 /** The body, the sheen and the light on the edges. */
 private fun Modifier.rim(radius: Dp, tint: Color, plain: Boolean) = drawWithCache {
     val r = radius.toPx().coerceAtMost(size.minDimension / 2)
-    val shape = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r))) }
-    val dim = if (plain) Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x17FFFFFF))) else Brush.verticalGradient(listOf(Color(0x80141118), Color(0xA60E0C12)))
-    val sheen = Brush.radialGradient(listOf(Color(0x30FFFFFF), Color(0x0AFFFFFF), Color.Transparent), Offset(size.width * 0.22f, -size.height * 0.35f), max(size.width, size.height) * 0.95f)
-    val w = 1.1.dp.toPx()
-    val edge = Brush.linearGradient(0f to Color(0xA6FFFFFF), 0.28f to Color(0x2BFFFFFF), 0.62f to Color(0x14FFFFFF), 1f to Color(0x66FFFFFF), start = Offset.Zero, end = Offset(size.width, size.height))
-    val line = Path().apply { addRoundRect(RoundRect(w / 2, w / 2, size.width - w / 2, size.height - w / 2, CornerRadius((r - w / 2).coerceAtLeast(0f)))) }
+    val shape = plate(size.width, size.height, r)
+    val dim = if (plain) Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x17FFFFFF))) else Brush.verticalGradient(listOf(Color(0x66100E14), Color(0x8C0D0B11)))
+    val sheen = Brush.radialGradient(listOf(Color(0x26FFFFFF), Color(0x0AFFFFFF), Color.Transparent), Offset(size.width * 0.2f, -size.height * 0.3f), max(size.width * 0.6f, size.height))
+    // Light runs along the edge: strong at the upper left, a little at the lower right.
+    val w = 0.9.dp.toPx()
+    val edge = Brush.linearGradient(0f to Color(0x99FFFFFF), 0.3f to Color(0x33FFFFFF), 0.65f to Color(0x12FFFFFF), 1f to Color(0x59FFFFFF), start = Offset.Zero, end = Offset(size.width, size.height))
+    val line = plate(size.width, size.height, r, w / 2)
+    val inner = Brush.verticalGradient(listOf(Color(0x24FFFFFF), Color(0x05FFFFFF), Color(0x14FFFFFF)))
     onDrawBehind {
-        clipPath(shape) { drawRect(dim); if (tint != Color.Transparent) drawRect(tint); drawRect(sheen) }
+        clipPath(shape) { drawRect(dim); if (tint != Color.Transparent) drawRect(tint); drawRect(sheen); drawPath(shape, inner, style = Stroke(5.dp.toPx())) }
         drawPath(line, edge, style = Stroke(w))
     }
 }

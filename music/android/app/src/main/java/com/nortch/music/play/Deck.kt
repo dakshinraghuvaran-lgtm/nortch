@@ -315,6 +315,8 @@ object Deck {
     }
     fun next() { alone(); if (player.hasNextMediaItem()) { player.seekToNextMediaItem(); player.prepare(); player.play() } }
     fun previous() { alone(); if (player.currentPosition > 4000 || !player.hasPreviousMediaItem()) player.seekTo(0) else player.seekToPreviousMediaItem(); player.prepare(); player.play() }
+    /** The song before this one, also in the middle of a song. */
+    fun before() { alone(); if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem() else player.seekTo(0); player.prepare(); player.play() }
     fun goTo(index: Int) { alone(); player.seekTo(index, 0); player.prepare(); player.play() }
     fun seek(ms: Long) { alone(); player.seekTo(ms.coerceAtLeast(0)) }
 

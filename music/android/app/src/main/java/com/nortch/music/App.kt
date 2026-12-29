@@ -54,7 +54,11 @@ object Prefs {
     /** Minutes of music a day. */
     val goal by lazy { MutableStateFlow(box.getInt("goal", 30)) }
     /** Liquid glass: blurs and bends what's behind. */
-    val glass by lazy { MutableStateFlow(box.getBoolean("glass2", false)) }
+    val glass by lazy { MutableStateFlow(box.getBoolean("glass2", !small)) }
+    /** The big player: full (the cover melts into its colors) | frame | record. */
+    val look by lazy { MutableStateFlow(box.getString("look", "full")!!) }
+    /** The player's colors drift while a song plays. */
+    val drift by lazy { MutableStateFlow(box.getBoolean("drift", !small)) }
     /** A phone with little memory: no blurring. */
     val small by lazy { app.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice }
     /** Downloads wait for Wi-Fi. */
@@ -75,6 +79,8 @@ object Prefs {
     fun black(v: Boolean) { black.value = v; box.edit().putBoolean("black", v).apply() }
     fun goal(v: Int) { goal.value = v; box.edit().putInt("goal", v).apply() }
     fun glass(v: Boolean) { glass.value = v; box.edit().putBoolean("glass2", v).apply() }
+    fun look(v: String) { look.value = v; put("look", v) }
+    fun drift(v: Boolean) { drift.value = v; box.edit().putBoolean("drift", v).apply() }
     fun device(v: String) { device.value = v; put("device", v) }
     fun sort(v: String) { sort.value = v; put("sort", v) }
     fun put(k: String, v: String?) = box.edit().putString(k, v).apply()

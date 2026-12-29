@@ -13,12 +13,6 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -45,6 +39,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
@@ -52,7 +47,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -71,6 +68,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nortch.music.cloud.Cloud
+import kotlin.math.sin
+import kotlinx.coroutines.delay
 import com.nortch.music.cloud.Files
 import com.nortch.music.cloud.Playlist
 import com.nortch.music.cloud.Song
@@ -114,11 +113,11 @@ import com.nortch.music.words.singers
 
 @Composable fun Bars(on: Boolean) {
     if (!on) return Canvas(Modifier.size(17.dp, 15.dp)) { for (i in 0..2) drawRoundRect(Hot, Offset(i * 6.dp.toPx(), size.height * 0.7f), Size(4.dp.toPx(), size.height * 0.3f), CornerRadius(2.dp.toPx())) }
-    val t = rememberInfiniteTransition(label = "bars")
-    val a = t.animateFloat(0f, 1f, infiniteRepeatable(tween(520, easing = LinearEasing), RepeatMode.Reverse), "a")
-    val b = t.animateFloat(1f, 0f, infiniteRepeatable(tween(410, easing = LinearEasing), RepeatMode.Reverse), "b")
+    // (Twenty steps a second. With every frame of the screen, the page and the glass over it would be drawn again each time.)
+    val t = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) { while (!still) { delay(50); t.floatValue += 0.05f } }
     Canvas(Modifier.size(17.dp, 15.dp)) {
-        listOf(a.value, b.value, (a.value + b.value) / 2).forEachIndexed { i, v -> val h = size.height * (0.3f + 0.7f * v); drawRoundRect(Hot, Offset(i * 6.dp.toPx(), size.height - h), Size(4.dp.toPx(), h), CornerRadius(2.dp.toPx())) }
+        for (i in 0..2) { val h = size.height * (0.62f + 0.36f * sin(t.floatValue * (6.4f + i * 1.7f) + i * 2.2f)); drawRoundRect(Hot, Offset(i * 6.dp.toPx(), size.height - h), Size(4.dp.toPx(), h), CornerRadius(2.dp.toPx())) }
     }
 }
 
@@ -134,12 +133,14 @@ import com.nortch.music.words.singers
 
 @Composable fun Choice(icon: ImageVector, text: String, bad: Boolean = false, onClick: () -> Unit) = Line(onClick = { Nav.shut(); onClick() }) { Icon(icon, null, Modifier.size(23.dp), if (bad) Bad else Soft); Name(text, color = if (bad) Bad else Paper) }
 
-@Composable fun SongMenu(s: Song, list: Playlist? = null) = Column(Modifier.verticalScroll(rememberScrollState())) {
+/** [player]: opened from the big player. */
+@Composable fun SongMenu(s: Song, list: Playlist? = null, player: Boolean = false) = Column(Modifier.verticalScroll(rememberScrollState())) {
     val c by Cloud.state.collectAsStateWithLifecycle()
     val saved by Files.saved.collectAsStateWithLifecycle()
     Line { Cover(s.cover, Modifier.size(56.dp)); Column(Modifier.weight(1f)) { Name(s.title, lines = 2); Small(s.artist) }; Heart(s.id) }
     val along by Deck.state.collectAsStateWithLifecycle()
     c.members.firstOrNull { it.id == along.along }?.let { f -> Choice(Icons.Rounded.Headphones, "Put in ${f.name.substringBefore(' ')}'s queue") { Cloud.askFor(f.id, s.id); say("Sent to ${f.name.substringBefore(' ')}'s queue.") } }
+    if (player) Line(onClick = { Nav.open { Looks() } }) { Icon(Icons.Rounded.Palette, null, Modifier.size(23.dp), Soft); Name("Player look") }
     Choice(Icons.Rounded.Radio, "Start radio") { Deck.radioOf(s) }
     Choice(Icons.Rounded.PlaylistPlay, "Play next") { Deck.playNext(listOf(s)) }
     Choice(Icons.AutoMirrored.Rounded.QueueMusic, "Add to queue") { Deck.playLast(listOf(s)) }

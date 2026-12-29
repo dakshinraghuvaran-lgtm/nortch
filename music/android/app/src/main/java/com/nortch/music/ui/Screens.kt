@@ -280,7 +280,8 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
                     if (accent == "song") Small("It follows the cover of the song.")
                 }
                 Switched("Pure black", "Saves battery on most screens.", Prefs.black.collectAsStateWithLifecycle().value) { Prefs.black(it) }
-                Switched("Liquid glass", "The small player and the bar float like glass. Keep it off on a slow phone.", glass) { Prefs.glass(it) }
+                Go("Player look", "Full cover, framed, or a record that spins.") { Nav.open { Looks() } }
+                Switched("Liquid glass", "The small player and the bar float like glass. Turn it off if your phone gets slow.", glass) { Prefs.glass(it) }
                 Title("Lyrics letters", Modifier.padding(top = 14.dp), 19.sp)
                 Tabs(listOf("auto" to "Auto", "latin" to "English", "native" to "As written", "both" to "Both"), letters, Modifier.horizontalScroll(rememberScrollState())) { Prefs.letters(it) }
                 Small("Auto: Tamil in Tamil, other languages in English letters.", lines = 2)

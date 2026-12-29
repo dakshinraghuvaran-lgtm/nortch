@@ -26,9 +26,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,7 +84,11 @@ private class Page(val kind: String, val title: String, val sub: String, val son
                     Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(0f to Color(0x66000000), 0.35f to Color.Transparent, 0.62f to Color(0x33000000), 1f to Ink)) }
                     Tap(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.statusBarsPadding().padding(6.dp), Color.White) { Nav.back() }
                     Title(p.title, Modifier.align(Alignment.BottomStart).padding(16.dp, 8.dp), 40.sp, 2, Color.White)
-                } else Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(tint, Color.Transparent))).statusBarsPadding()) {
+                } else Box(Modifier.fillMaxWidth()) {
+                    // The picture's own colors behind it, gone before the songs begin.
+                    if (first?.cover != null && v != View.Liked) Box(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent { drawContent(); drawRect(ramp(Color.Black, 0.35f, 1f, 0.95f, 0f), blendMode = BlendMode.DstIn) }) { Melted(first) }
+                    else Canvas(Modifier.matchParentSize()) { drawRect(ramp(tint, 0f, 1f, 1f, 0f)) }
+                    Column(Modifier.fillMaxWidth().statusBarsPadding()) {
                     Tap(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.padding(6.dp), Paper) { Nav.back() }
                     if (p != null) {
                         val art = Modifier.align(Alignment.CenterHorizontally).size(220.dp).shadow(22.dp, RoundedCornerShape(6.dp))
@@ -90,8 +98,9 @@ private class Page(val kind: String, val title: String, val sub: String, val son
                         Column(Modifier.padding(16.dp, 18.dp, 16.dp, 6.dp), Arrangement.spacedBy(4.dp)) {
                             Title(p.title, size = 26.sp)
                             if (p.sub.isNotEmpty()) Small(p.sub, color = Paper, lines = 2)
-                            Small(p.kind, size = 12.5.sp)
+                            Small(p.kind, color = Color(0xB3FFFFFF), size = 12.5.sp)
                         }
+                    }
                     }
                 }
             }
