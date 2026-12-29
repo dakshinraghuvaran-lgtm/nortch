@@ -23,6 +23,16 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
+import com.nortch.music.words.singers
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -137,28 +147,31 @@ import kotlinx.coroutines.launch
 @Composable fun Island(m: Modifier = Modifier) {
     val s = nowSong() ?: return
     val d by Deck.state.collectAsStateWithLifecycle()
+    val glass by Prefs.glass.collectAsStateWithLifecycle()
     val at = position(500)
     val scope = rememberCoroutineScope()
     val x = remember { Animatable(0f) }
-    val tint by androidx.compose.animation.animateColorAsState(Color(s.color).copy(alpha = 0.3f), androidx.compose.animation.core.tween(700), label = "tint")
+    val tint by androidx.compose.animation.animateColorAsState(deep(s.color, 0.07f), androidx.compose.animation.core.tween(700), label = "tint")
+    val shape = RoundedCornerShape(if (glass) 22.dp else 10.dp)
     Box(
-        m.fillMaxWidth().offset { IntOffset(x.value.roundToInt(), 0) }.glass(26.dp, tint).clip(RoundedCornerShape(26.dp)).clickable { Nav.now = true }
+        m.fillMaxWidth().offset { IntOffset(x.value.roundToInt(), 0) }.then(if (glass) Modifier.glass(22.dp, tint.copy(alpha = 0.3f)).clip(shape) else Modifier.clip(shape).drawBehind { drawRect(tint) }).clickable { Nav.now = true }
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(onDragEnd = { val go = x.value; scope.launch { x.animateTo(0f, spring(0.7f, 500f)) }; if (go < -110) Deck.next() else if (go > 110) Deck.previous() }) { c, by -> c.consume(); scope.launch { x.snapTo((x.value + by * 0.6f).coerceIn(-260f, 260f)) } }
             }
             .pointerInput(Unit) { var up = 0f; detectVerticalDragGestures(onDragStart = { up = 0f }) { c, by -> c.consume(); up += by; if (up < -40) Nav.now = true } },
     ) {
         Canvas(Modifier.matchParentSize()) {
-            val w = size.width - 44.dp.toPx()
-            val y = size.height - 3.5.dp.toPx()
-            drawRoundRect(Color(0x26FFFFFF), Offset(22.dp.toPx(), y), Size(w, 2.dp.toPx()))
-            drawRoundRect(Paper, Offset(22.dp.toPx(), y), Size(w * (at.value / s.ms.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f), 2.dp.toPx()), CornerRadius(4f))
+            val side = 9.dp.toPx()
+            val w = size.width - side * 2
+            val y = size.height - 2.dp.toPx()
+            drawRoundRect(Color(0x33FFFFFF), Offset(side, y), Size(w, 2.dp.toPx()))
+            drawRoundRect(Paper, Offset(side, y), Size(w * (at.value / s.ms.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f), 2.dp.toPx()), CornerRadius(4f))
         }
-        Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 7.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Cover(s.cover, Modifier.size(44.dp), shape = RoundedCornerShape(14.dp))
-            Column(Modifier.weight(1f)) { Name(s.title); Small(if (d.along != null) "With ${along(d.along)}" else s.artist, color = Color(0xCCFFFFFF)) }
-            Tap(if (d.on) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (d.on) "Pause" else "Play", tint = Paper, size = 31.dp) { Deck.toggle() }
-            Tap(Icons.Rounded.SkipNext, "Next", tint = Paper, size = 29.dp) { Deck.next() }
+        Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Cover(s.cover, Modifier.size(42.dp), shape = RoundedCornerShape(if (glass) 12.dp else 5.dp))
+            Column(Modifier.weight(1f)) { Name(s.title, size = 14.sp); Small(if (d.along != null) "With ${along(d.along)}" else s.artist, color = Color(0xB3FFFFFF), size = 12.5.sp) }
+            Heart(s.id, 24.dp)
+            Tap(if (d.on) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (d.on) "Pause" else "Play", tint = Paper, size = 32.dp) { Deck.toggle() }
         }
     }
 }
@@ -201,75 +214,134 @@ internal fun melt(b: android.graphics.Bitmap): ImageBitmap {
     val view = LocalView.current
     DisposableEffect(Nav.side, d.on) { view.keepScreenOn = Nav.side == "lyrics" && d.on; onDispose { view.keepScreenOn = false } }
     LaunchedEffect(s.id) { Lyrics.show(s) }
+    fun let() { if (pull.value > 260) Nav.now = false else scope.launch { pull.animateTo(0f) } }
     val drag = Modifier.pointerInput(Unit) {
-        detectVerticalDragGestures(onDragEnd = { if (pull.value > 260) Nav.now = false else scope.launch { pull.animateTo(0f) } }, onDragCancel = { scope.launch { pull.animateTo(0f) } }) { c, by -> c.consume(); scope.launch { pull.snapTo((pull.value + by).coerceAtLeast(0f)) } }
+        detectVerticalDragGestures(onDragEnd = { let() }, onDragCancel = { scope.launch { pull.animateTo(0f) } }) { c, by -> c.consume(); scope.launch { pull.snapTo((pull.value + by).coerceAtLeast(0f)) } }
     }
     val side = Modifier.pointerInput(Unit) { var x = 0f; detectHorizontalDragGestures(onDragStart = { x = 0f }, onDragEnd = { if (x < -120) Deck.next() else if (x > 120) Deck.previous() }) { c, by -> c.consume(); x += by } }
-    BoxWithConstraints(Modifier.fillMaxSize().offset { IntOffset(0, pull.value.roundToInt()) }.clip(RoundedCornerShape(0.dp)).background(Color(0xFF0A090D)).clickable(null, null) {}) {
-        val tall = maxHeight > maxWidth * 1.55f
-        Melted(s)
-        // The cover fills the top, edge to edge, and fades into its colors.
-        androidx.compose.animation.AnimatedVisibility(Nav.side == "song" && tall, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(300)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200))) {
-            androidx.compose.animation.Crossfade(s.cover, animationSpec = androidx.compose.animation.core.tween(500), label = "art") { path ->
-                Cover(path, Modifier.fillMaxWidth().aspectRatio(0.92f).then(drag).then(side).graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.drawWithContent { drawContent(); drawRect(Brush.verticalGradient(0.62f to Color.Black, 0.8f to Color(0x99000000), 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn) }, true, RoundedCornerShape(0.dp))
+    // The page scrolls down to the words and the singer; pulled down at its top, it closes.
+    val down = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (pull.value <= 0f || available.y >= 0f) return Offset.Zero
+                val used = maxOf(available.y, -pull.value)
+                scope.launch { pull.snapTo(pull.value + used) }
+                return Offset(0f, used)
             }
-            Canvas(Modifier.fillMaxWidth().height(110.dp)) { drawRect(Brush.verticalGradient(listOf(Color(0x73000000), Color.Transparent))) }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (available.y <= 0f || source != NestedScrollSource.UserInput) return Offset.Zero
+                scope.launch { pull.snapTo(pull.value + available.y) }
+                return Offset(0f, available.y)
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity { if (pull.value <= 0f) return Velocity.Zero; let(); return available }
         }
+    }
+    val back by androidx.compose.animation.animateColorAsState(deep(s.color, 0.13f), androidx.compose.animation.core.tween(700), label = "back")
+    Box(Modifier.fillMaxSize().offset { IntOffset(0, pull.value.roundToInt()) }.drawBehind { drawRect(Ink); drawRect(Brush.verticalGradient(0f to back, 0.62f to lerp(back, Ink, 0.6f), 1f to Ink)) }.clickable(null, null) {}) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            Row(drag.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlassTap(Icons.Rounded.KeyboardArrowDown, "Close") { Nav.now = false }
+            Row(drag.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Tap(Icons.Rounded.KeyboardArrowDown, "Close", tint = Paper, size = 30.dp) { Nav.now = false }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (d.along != null) Small("Listening with ${along(d.along)}", Modifier.clip(CircleShape).background(Color(0x59000000)).clickable { Deck.alone() }.padding(12.dp, 5.dp), Paper, 13.sp)
-                    else if (Nav.side == "song") { Small(if (d.like != null && d.ids.indexOf(d.like) in 0..d.index) "More like" else "Playing from", size = 12.sp, color = Color(0xCCFFFFFF)); Name(d.from.ifEmpty { "Your music" }, size = 13.5.sp) }
+                    else { Small(if (d.like != null && d.ids.indexOf(d.like) in 0..d.index) "MORE LIKE" else "PLAYING FROM", size = 10.5.sp, color = Color(0xB3FFFFFF)); Name(d.from.ifEmpty { "Your music" }, size = 13.sp) }
                 }
-                GlassTap(Icons.Rounded.MoreVert, "More") { Nav.open { SongMenu(s) } }
+                Tap(Icons.Rounded.MoreVert, "More", tint = Paper) { Nav.open { SongMenu(s) } }
             }
             // With the words or the list open, the cover steps aside.
             if (Nav.side != "song") Row(drag.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                Cover(s.cover, Modifier.size(58.dp).clickable { Nav.side = "song" }, shape = RoundedCornerShape(12.dp))
+                Cover(s.cover, Modifier.size(54.dp).clickable { Nav.side = "song" }, shape = RoundedCornerShape(6.dp))
                 Column(Modifier.weight(1f)) { Name(s.title, size = 17.sp); Small(s.artist, color = Color(0xB3FFFFFF), size = 14.5.sp) }
                 Heart(s.id, 26.dp)
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val high = maxHeight
                 val wide = maxWidth
-                when (Nav.side) {
-                    "song" -> Box(drag.fillMaxSize().then(side), Alignment.Center) { if (!tall) Cover(s.cover, Modifier.padding(10.dp).then(if (high < wide) Modifier.height(high) else Modifier.fillMaxWidth()).aspectRatio(1f), true, RoundedCornerShape(24.dp)) }
-                    "queue" -> Fading { Queue() }
-                    else -> LyricsView(s)
-                }
-            }
-            Reactions()
-            Column(Modifier.padding(horizontal = 26.dp)) {
-                if (Nav.side == "song") Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Title(s.title, size = 25.sp, lines = 2); Small(s.artist, color = Color(0xCCFFFFFF), size = 17.sp) }; Heart(s.id, 29.dp) }
-                Seek(s)
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Tap(Icons.Rounded.Shuffle, "Shuffle", tint = if (d.shuffle) Hot else Color(0xB3FFFFFF)) { Deck.shuffle(!d.shuffle) }
-                    Tap(Icons.Rounded.SkipPrevious, "Previous", tint = Paper, size = 44.dp, box = 60.dp) { Deck.previous() }
-                    PlayBig(d.on, d.wait)
-                    Tap(Icons.Rounded.SkipNext, "Next", tint = Paper, size = 44.dp, box = 60.dp) { Deck.next() }
-                    Tap(if (d.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, "Repeat", tint = if (d.repeat != Player.REPEAT_MODE_OFF) Hot else Color(0xB3FFFFFF)) { Deck.repeat() }
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp), Arrangement.Center, Alignment.CenterVertically) {
-                    Row(Modifier.glassPlain(26.dp).padding(horizontal = 6.dp, vertical = 3.dp), Arrangement.spacedBy(16.dp)) {
-                        @Composable fun Way(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, f: () -> Unit) = Box(Modifier.clip(CircleShape).background(if (on) Color(0x33FFFFFF) else Color.Transparent)) { Tap(icon, label, tint = if (on) Color.White else Color(0xB3FFFFFF), size = 23.dp, box = 46.dp, onClick = f) }
-                        Way(Icons.Rounded.Lyrics, "Lyrics", Nav.side == "lyrics") { Nav.side = if (Nav.side == "lyrics") "song" else "lyrics" }
-                        Way(Icons.Rounded.Nightlight, "Sleep timer", d.sleep != 0L) { Nav.open { Sleep() } }
-                        Way(Icons.Rounded.GraphicEq, "Sound", Prefs.eq.collectAsStateWithLifecycle().value != "flat" || Prefs.mood.collectAsStateWithLifecycle().value != "none" || Prefs.speed.collectAsStateWithLifecycle().value != 1f) { Nav.open { Sound() } }
-                        Way(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", Nav.side == "queue") { Nav.side = if (Nav.side == "queue") "song" else "queue" }
+                if (Nav.side == "song") {
+                    val c by Cloud.state.collectAsStateWithLifecycle()
+                    val artist = remember(s.artist) { singers(s.artist).firstOrNull().orEmpty() }
+                    val more = remember(c.songs, s.id, artist) { c.songs.filter { it.id != s.id && artist.isNotEmpty() && artist in singers(it.artist) }.take(4) }
+                    Column(Modifier.fillMaxSize().nestedScroll(down).verticalScroll(rememberScrollState())) {
+                        // The first screenful: the cover takes what the buttons leave.
+                        Column(Modifier.fillMaxWidth().height((high - 62.dp).coerceAtLeast(520.dp))) {
+                            Box(Modifier.weight(1f).fillMaxWidth().then(side).padding(horizontal = 24.dp, vertical = 10.dp), Alignment.Center) {
+                                BoxWithConstraints(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    val edge = minOf(maxWidth, maxHeight)
+                                    androidx.compose.animation.Crossfade(s.cover, animationSpec = androidx.compose.animation.core.tween(400), label = "art") { path -> Cover(path, Modifier.size(edge).shadow(24.dp, RoundedCornerShape(10.dp)), true, RoundedCornerShape(10.dp)) }
+                                }
+                            }
+                            Reactions()
+                            Column(Modifier.padding(horizontal = 24.dp)) {
+                                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) { Title(s.title, Modifier.basicMarquee(), 23.sp, 1); Small(s.artist, color = Color(0xB3FFFFFF), size = 16.sp) }
+                                    Heart(s.id, 29.dp)
+                                }
+                                Seek(s)
+                                Controls()
+                                Ways(s)
+                            }
+                        }
+                        LyricsPeek(s)
+                        if (more.isNotEmpty()) MoreFrom(artist, more)
+                        Spacer(Modifier.height(24.dp))
                     }
-                }
+                } else if (Nav.side == "queue") Fading { Queue() } else LyricsView(s)
             }
+            if (Nav.side != "song") Column(Modifier.padding(horizontal = 24.dp)) { Seek(s); Controls(); Ways(s) }
         }
     }
 }
-@Composable private fun GlassTap(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) = Box(Modifier.glassPlain(22.dp)) { Tap(icon, label, tint = Paper, size = 26.dp, box = 42.dp, onClick = onClick) }
-@Composable private fun PlayBig(on: Boolean, wait: Boolean) {
-    val touch = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val down by touch.collectIsPressedAsState()
-    val z by androidx.compose.animation.core.animateFloatAsState(if (down) 0.82f else 1f, spring(0.45f, 600f), label = "press")
-    val a by androidx.compose.animation.core.animateFloatAsState(if (wait) 0.5f else 1f, androidx.compose.animation.core.tween(500), label = "wait")
-    Box(Modifier.size(78.dp).clip(CircleShape).clickable(touch, androidx.compose.material3.ripple()) { Deck.toggle() }.graphicsLayer { scaleX = z; scaleY = z; alpha = a }, Alignment.Center) { Icon(if (on) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (on) "Pause" else "Play", Modifier.size(66.dp), Color.White) }
+
+@Composable private fun Controls() {
+    val d by Deck.state.collectAsStateWithLifecycle()
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Tap(Icons.Rounded.Shuffle, "Shuffle", tint = if (d.shuffle) Hot else Color(0xB3FFFFFF), size = 27.dp) { Deck.shuffle(!d.shuffle) }
+        Tap(Icons.Rounded.SkipPrevious, "Previous", tint = Paper, size = 42.dp, box = 56.dp) { Deck.previous() }
+        Play(d.on, 68.dp, back = Paper, ink = Ink, wait = d.wait) { Deck.toggle() }
+        Tap(Icons.Rounded.SkipNext, "Next", tint = Paper, size = 42.dp, box = 56.dp) { Deck.next() }
+        Tap(if (d.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, "Repeat", tint = if (d.repeat != Player.REPEAT_MODE_OFF) Hot else Color(0xB3FFFFFF), size = 27.dp) { Deck.repeat() }
+    }
+}
+/** The other things under the buttons: words, sleep, sound, what's next. */
+@Composable private fun Ways(s: Song) {
+    val d by Deck.state.collectAsStateWithLifecycle()
+    val eq by Prefs.eq.collectAsStateWithLifecycle()
+    val mood by Prefs.mood.collectAsStateWithLifecycle()
+    val speed by Prefs.speed.collectAsStateWithLifecycle()
+    @Composable fun Way(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, f: () -> Unit) = Tap(icon, label, tint = if (on) Hot else Color(0xB3FFFFFF), size = 23.dp, box = 46.dp, onClick = f)
+    Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Way(Icons.Rounded.Lyrics, "Lyrics", Nav.side == "lyrics") { Nav.side = if (Nav.side == "lyrics") "song" else "lyrics" }
+        Way(Icons.Rounded.Nightlight, "Sleep timer", d.sleep != 0L) { Nav.open { Sleep() } }
+        Way(Icons.Rounded.GraphicEq, "Sound", eq != "flat" || mood != "none" || speed != 1f) { Nav.open { Sound() } }
+        Way(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", Nav.side == "queue") { Nav.side = if (Nav.side == "queue") "song" else "queue" }
+    }
+}
+
+/** A few lines of the words, under the player: tap for all of them. */
+@Composable private fun LyricsPeek(s: Song) {
+    val w by Lyrics.state.collectAsStateWithLifecycle()
+    val at = position(400)
+    val card = lerp(deep(s.color, 0.2f), Color(s.color).copy(alpha = 1f), 0.15f)
+    Column(Modifier.padding(16.dp, 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(card).clickable { Nav.side = "lyrics" }.padding(18.dp, 16.dp), Arrangement.spacedBy(9.dp)) {
+        Name("Lyrics", size = 14.sp)
+        val mine = w.song == s.id
+        if (mine && w.state == "found" && w.synced) {
+            val now by remember(w.lines) { derivedStateOf { w.lines.indexOfLast { it.t <= at.value + 120 } } }
+            val from = (now - 1).coerceIn(0, (w.lines.size - 5).coerceAtLeast(0))
+            for (i in from until minOf(from + 5, w.lines.size)) Title(w.lines[i].text.ifEmpty { "\u266A" }, size = 21.sp, lines = 2, color = if (i == now) Color.White else Color(0x8CFFFFFF))
+        } else if (mine && w.state == "found") w.plain.lines().filter { it.isNotBlank() }.take(5).forEach { Title(it, size = 20.sp, lines = 2, color = Color(0xD9FFFFFF)) }
+        else {
+            Title(if (!mine || w.state == "load") "Looking for the lyrics\u2026" else if (w.state == "instrumental") "No words in this one." else if (w.state == "offline") "Can't reach the lyrics right now." else "Lyrics aren't available right now.", size = 20.sp, lines = 3)
+            if (mine && w.state == "none") Pill("Paste lyrics", icon = Icons.Rounded.ContentPaste) { Nav.open { Paste(s) } }
+        }
+    }
+}
+
+@Composable private fun MoreFrom(artist: String, more: List<Song>) = Column(Modifier.padding(16.dp, 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).padding(vertical = 10.dp)) {
+    Name("More from $artist", Modifier.padding(16.dp, 6.dp), size = 14.sp)
+    more.forEach { x ->
+        Row(Modifier.fillMaxWidth().clickable { Deck.play(more, x.id, artist) }.padding(16.dp, 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Cover(x.cover, Modifier.size(44.dp)); Column(Modifier.weight(1f)) { Name(x.title); Small(x.artist) } }
+    }
+    Small("Go to $artist", Modifier.padding(16.dp, 4.dp).clip(CircleShape).background(Card2).clickable { Nav.go(View.Artist(artist)) }.padding(14.dp, 7.dp), Paper)
 }
 /** What's in it fades out at the top and the bottom. */
 @Composable private fun Fading(content: @Composable () -> Unit) = Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.drawWithContent { drawContent(); drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.07f to Color.Black, 0.86f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn) }) { content() }
@@ -378,8 +450,7 @@ internal fun melt(b: android.graphics.Bitmap): ImageBitmap {
     val c by androidx.compose.animation.animateColorAsState(if (i == now) Color.White else if (i < now) Color(0x66FFFFFF) else Color(0x70FFFFFF), label = "line")
     // The line being sung is a little larger; the others are out of focus, where the phone can do that easily.
     val z by androidx.compose.animation.core.animateFloatAsState(if (i == now) 1f else 0.94f, spring(0.7f, 260f), label = "size")
-    val glass by Prefs.glass.collectAsStateWithLifecycle()
-    val far by androidx.compose.animation.core.animateFloatAsState(if (android.os.Build.VERSION.SDK_INT < 31 || !glass || !soft || now < 0) 0f else abs(i - now).coerceAtMost(5) * 1.1f, label = "far")
+    val far by androidx.compose.animation.core.animateFloatAsState(if (android.os.Build.VERSION.SDK_INT < 31 || Prefs.small || !soft || now < 0) 0f else abs(i - now).coerceAtMost(5) * 1.1f, label = "far")
     val m = Modifier.fillMaxWidth().clickable(null, null) { Deck.seek(l.t) }.padding(vertical = 10.dp).graphicsLayer { scaleX = z; scaleY = z; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f); renderEffect = if (far > 0.3f) androidx.compose.ui.graphics.BlurEffect(far.dp.toPx(), far.dp.toPx(), androidx.compose.ui.graphics.TileMode.Decal) else null }
     val style = androidx.compose.ui.text.TextStyle(fontFamily = Head, fontWeight = FontWeight.Bold, fontSize = 29.sp, lineHeight = 36.sp, letterSpacing = (-0.2).sp)
     Column(m) {

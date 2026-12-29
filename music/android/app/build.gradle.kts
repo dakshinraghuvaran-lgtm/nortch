@@ -58,6 +58,17 @@ android {
         buildConfig = true
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1,DEPENDENCIES,INDEX.LIST}" }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.maxHeapSize = "2g"
+            // Screen pictures are drawn only when SHOTS names a folder for them.
+            val shots = System.getenv("SHOTS").orEmpty()
+            if (shots.isEmpty()) it.exclude("**/ShotsTest*")
+            it.systemProperty("shots", shots)
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+        }
+    }
 }
 
 // The lyrics finder is Nortch's own: the same files (what they need from it is in words/Shared.kt).
@@ -95,4 +106,7 @@ dependencies {
     implementation("com.anyascii:anyascii:0.3.3")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

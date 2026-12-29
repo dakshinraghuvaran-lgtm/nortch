@@ -12,18 +12,11 @@ import com.nortch.music.ui.TapAlong
 import com.nortch.music.ui.Letter
 import com.nortch.music.ui.Hearts
 import com.nortch.music.ui.LocalBehind
-import com.nortch.music.ui.glass
 import com.nortch.music.ui.behindGlass
 import com.nortch.music.ui.Behind
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.material.icons.rounded.Group
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.Canvas
-import androidx.compose.animation.core.spring
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -57,10 +50,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -167,7 +156,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable private fun Inside() {
+@Composable internal fun Inside() {
     val s = nowSong()
     val v = Nav.stack.last()
     BackHandler(Nav.stack.size > 1 && !Nav.now) { Nav.back() }
@@ -203,26 +192,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp)) { drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Ink.copy(alpha = 0.6f), 1f to Ink.copy(alpha = 0.97f))) }
+        Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(184.dp)) { drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.42f to Ink.copy(alpha = 0.82f), 0.7f to Ink.copy(alpha = 0.98f), 1f to Ink)) }
     }
-    // Glass, over the page.
-    CompositionLocalProvider(LocalBehind provides behind) {
-        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp, 0.dp, 12.dp, 8.dp), Arrangement.spacedBy(8.dp)) {
-            if (Chosen.on) Several(Modifier) else Island()
-            Row(Modifier.fillMaxWidth().glass(30.dp).padding(6.dp, 5.dp)) {
-                val root = Nav.stack.getOrNull(1) ?: View.Home
-                val news = Cloud.state.collectAsStateWithLifecycle().value.let { c -> c.notes.any { it.to == c.me?.id && !it.seen } }
-                listOf(Triple(View.Home, Icons.Rounded.Home, "Home"), Triple(View.Search, Icons.Rounded.Search, "Search"), Triple(View.Library, Icons.Rounded.LibraryMusic, "Library"), Triple(View.Friends, Icons.Rounded.Group, "Friends")).forEach { (to, icon, name) ->
-                    val on = if (to == View.Home) root != View.Search && root != View.Library && root != View.Friends else root == to
-                    val lit by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, spring(0.6f, 500f), label = "tab")
-                    Column(Modifier.weight(1f).clip(CircleShape).drawBehind { drawRoundRect(Color.White.copy(alpha = 0.13f * lit.coerceIn(0f, 1f)), Offset(size.width * (1 - lit) / 2, 0f), size.copy(width = size.width * lit), CornerRadius(size.height / 2)) }.clickable { Nav.go(to) }.padding(vertical = 6.dp), Arrangement.spacedBy(1.dp), Alignment.CenterHorizontally) {
-                        Box { Icon(icon, null, Modifier.size(25.dp).graphicsLayer { scaleX = 1 + 0.1f * lit; scaleY = scaleX }, if (on) Hot else Color(0xCCFFFFFF)); if (name == "Friends" && news) Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(Hot)) }
-                        Small(name, color = if (on) Paper else Color(0xB3FFFFFF), size = 11.5.sp)
-                    }
-                }
-            }
-        }
-    }
+    CompositionLocalProvider(LocalBehind provides behind) { BottomBar(Modifier.align(Alignment.BottomCenter)) }
     }
     AnimatedVisibility(full, enter = slideInVertically(tween(320)) { it }, exit = slideOutVertically(tween(260)) { it }) { BackHandler { Nav.now = false }; NowPlaying() }
 }

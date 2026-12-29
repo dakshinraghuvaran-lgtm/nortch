@@ -87,13 +87,13 @@ import com.nortch.music.words.singers
     val pick = Chosen.on
     val picked = pick && s.id in Chosen.ids
     Row(
-        Modifier.fillMaxWidth().background(if (picked) Hot.copy(alpha = 0.16f) else Color.Transparent).combinedClickable(onLongClick = { buzz.performHapticFeedback(HapticFeedbackType.LongPress); if (pick) Chosen.flip(s.id) else menu() }, onClick = { if (pick) Chosen.flip(s.id) else onClick() }).padding(start = 20.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
-        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+        Modifier.fillMaxWidth().background(if (picked) Hot.copy(alpha = 0.16f) else Color.Transparent).combinedClickable(onLongClick = { buzz.performHapticFeedback(HapticFeedbackType.LongPress); if (pick) Chosen.flip(s.id) else menu() }, onClick = { if (pick) Chosen.flip(s.id) else onClick() }).padding(start = 16.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
         if (number > 0) Box(Modifier.size(26.dp, 48.dp), Alignment.Center) { if (playing) Bars(on) else Small("$number") }
-        else Cover(s.cover, Modifier.size(50.dp))
+        else Cover(s.cover, Modifier.size(48.dp), shape = RoundedCornerShape(4.dp))
         Column(Modifier.weight(1f)) {
-            Name(s.title, color = if (playing) Hot else Paper)
+            Name(s.title, color = if (playing) Hot else Paper, size = 16.sp)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (part != null) if (part >= 1f) Icon(Icons.Rounded.CheckCircle, "Downloaded", Modifier.size(14.dp), Mint) else Ring(part)
                 Small(s.artist.ifEmpty { "Unknown" })

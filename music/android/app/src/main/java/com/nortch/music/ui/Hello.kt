@@ -160,7 +160,7 @@ fun today(): String = Calendar.getInstance().run { "%02d-%02d".format(java.util.
         ) {
             val felt = Mood.face
             if (taps > 0 && felt == null) Text(TAPS[(taps - 1) % TAPS.size], color = Hot, fontSize = 26.sp, fontFamily = Symbols, maxLines = 1, softWrap = false)
-            else Face(felt ?: if (settled && d.on && !g.special) "dance" else g.face, size = 26.sp)
+            else Face(felt ?: if (settled && d.on && !g.special) "dance" else g.face, size = if (g.text.length + g.name.length > 13) 20.sp else 26.sp)
         }
     }
 }

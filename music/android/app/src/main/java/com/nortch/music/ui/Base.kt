@@ -29,6 +29,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +58,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -112,13 +116,14 @@ val Body = FontFamily(Font(R.font.figtree_400, FontWeight.Normal), Font(R.font.f
     }
 
 /** The round play button; it gives a little under the finger. */
-@Composable fun Round(icon: ImageVector, label: String, size: Dp, wait: Boolean = false, onClick: () -> Unit) {
+@Composable fun Play(on: Boolean, size: Dp, m: Modifier = Modifier, back: Color = Hot, ink: Color = OnHot, wait: Boolean = false, onClick: () -> Unit) {
     val touch = remember { MutableInteractionSource() }
     val down by touch.collectIsPressedAsState()
-    val s by animateFloatAsState(if (down) 0.92f else 1f, label = "press")
+    val s by animateFloatAsState(if (down) 0.9f else 1f, label = "press")
     val a by animateFloatAsState(if (wait) 0.55f else 1f, tween(500), label = "wait")
-    Box(Modifier.size(size).graphicsLayer { scaleX = s; scaleY = s; alpha = a }.clip(CircleShape).background(Paper).clickable(touch, ripple(), role = Role.Button, onClickLabel = label, onClick = onClick), Alignment.Center) {
-        Icon(icon, label, Modifier.size(size * 0.56f), Color(0xFF131217))
+    val label = if (on) "Pause" else "Play"
+    Box(m.size(size).graphicsLayer { scaleX = s; scaleY = s; alpha = a }.clip(CircleShape).background(back).clickable(touch, ripple(), role = Role.Button, onClickLabel = label, onClick = onClick), Alignment.Center) {
+        Icon(if (on) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, label, Modifier.size(size * 0.6f), ink)
     }
 }
 
@@ -140,14 +145,15 @@ val Body = FontFamily(Font(R.font.figtree_400, FontWeight.Normal), Font(R.font.f
         }
     }
 
-@Composable fun Field(value: String, set: (String) -> Unit, m: Modifier = Modifier, hint: String = "", lines: Int = 1, keys: KeyboardOptions = KeyboardOptions.Default, done: KeyboardActions = KeyboardActions.Default, look: VisualTransformation = VisualTransformation.None, before: @Composable (() -> Unit)? = null, shape: Shape = RoundedCornerShape(14.dp)) =
+@Composable fun Field(value: String, set: (String) -> Unit, m: Modifier = Modifier, hint: String = "", lines: Int = 1, keys: KeyboardOptions = KeyboardOptions.Default, done: KeyboardActions = KeyboardActions.Default, look: VisualTransformation = VisualTransformation.None, before: @Composable (() -> Unit)? = null, shape: Shape = RoundedCornerShape(14.dp), /** Dark words on a light box. */ light: Boolean = false, after: @Composable (() -> Unit)? = null) =
     BasicTextField(
-        value, set, m.fillMaxWidth().clip(shape).background(Card2).padding(horizontal = 16.dp, vertical = 14.dp), textStyle = TextStyle(Paper, 16.sp, fontFamily = Body, lineHeight = 22.sp), cursorBrush = SolidColor(Hot),
+        value, set, m.fillMaxWidth().clip(shape).background(if (light) Paper else Card2).padding(horizontal = 16.dp, vertical = 14.dp), textStyle = TextStyle(if (light) Ink else Paper, 16.sp, fontFamily = Body, fontWeight = if (light) FontWeight.SemiBold else FontWeight.Normal, lineHeight = 22.sp), cursorBrush = SolidColor(if (light) Ink else Hot),
         singleLine = lines == 1, minLines = if (lines > 1) lines else 1, maxLines = if (lines > 1) lines * 2 else 1, keyboardOptions = keys, keyboardActions = done, visualTransformation = look,
         decorationBox = { inner ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 before?.invoke()
-                Box(Modifier.weight(1f)) { if (value.isEmpty()) Small(hint, size = 16.sp, lines = 2); inner() }
+                Box(Modifier.weight(1f)) { if (value.isEmpty()) Small(hint, color = if (light) Color(0xFF55505E) else Soft, size = 16.sp, lines = 2); inner() }
+                after?.invoke()
             }
         },
     )
@@ -161,11 +167,23 @@ val Body = FontFamily(Font(R.font.figtree_400, FontWeight.Normal), Font(R.font.f
         content()
     }
 
+/** A song's color, darkened until white words read on it. */
+fun deep(color: Int, most: Float = 0.11f): Color {
+    var c = Color(color).copy(alpha = 1f)
+    var n = 0
+    while (c.luminance() > most && n++ < 40) c = lerp(c, Color.Black, 0.08f)
+    return c
+}
+
+/** Small choices in a row; the chosen one is light. */
+@Composable fun Chip(text: String, on: Boolean, m: Modifier = Modifier, onClick: () -> Unit) =
+    Box(m.clip(CircleShape).background(if (on) Paper else Card2).clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 15.dp, vertical = 8.dp)) { Name(text, color = if (on) Ink else Paper, size = 13.5.sp) }
+
 /* ---------------- pictures ---------------- */
 
 private val blank = Brush.linearGradient(listOf(Color(0xFF2B2833), Color(0xFF1A181F)))
 
-@Composable fun Cover(path: String?, m: Modifier = Modifier, big: Boolean = false, shape: Shape = RoundedCornerShape(10.dp)) {
+@Composable fun Cover(path: String?, m: Modifier = Modifier, big: Boolean = false, shape: Shape = RoundedCornerShape(6.dp)) {
     var pic by remember(path, big) { mutableStateOf(Files.coverNow(path, big) ?: Files.coverNow(path, false)) }
     LaunchedEffect(path, big) { if (path != null) Files.cover(path, big)?.let { pic = it } }
     Box(m.clip(shape).background(blank), Alignment.Center) {
@@ -174,7 +192,7 @@ private val blank = Brush.linearGradient(listOf(Color(0xFF2B2833), Color(0xFF1A1
 }
 
 /** Four covers in one (playlists), or one. */
-@Composable fun Mosaic(songs: List<Song>, m: Modifier = Modifier, shape: Shape = RoundedCornerShape(12.dp), big: Boolean = false) {
+@Composable fun Mosaic(songs: List<Song>, m: Modifier = Modifier, shape: Shape = RoundedCornerShape(6.dp), big: Boolean = false) {
     val c = remember(songs) { songs.asSequence().mapNotNull { it.cover }.distinct().take(4).toList() }
     if (c.size < 4) return Cover(c.firstOrNull(), m, big, shape)
     val none = RoundedCornerShape(0.dp)
@@ -219,6 +237,9 @@ sealed interface View {
     data object Guess : View
     data object Tidy : View
     data object Wake : View
+    data class Genre(val name: String) : View
+    /** The ten years from [from]. */
+    data class Decade(val from: Int) : View
     /** A playlist's songs, to drag. */
     data class Order(val id: String) : View
 }
@@ -232,7 +253,7 @@ object Nav {
     var timing by mutableStateOf<Pair<Song, String>?>(null)
     /** Big letters over everything. */
     var sing by mutableStateOf(false)
-    var libraryTab by mutableStateOf("songs")
+    var libraryTab by mutableStateOf("all")
     var sheet by mutableStateOf<(@Composable () -> Unit)?>(null)
     fun go(v: View) {
         now = false
