@@ -144,7 +144,7 @@ private fun doors(c: CloudState, saved: Set<String>): List<Door2> {
             val q = plain(lastSearch)
             val singer = f.artists.firstOrNull { plain(it.name).startsWith(q) }
             val first = f.songs.firstOrNull()
-            if (singer != null) item("top") { Top2(singer.songs.firstNotNullOfOrNull { it.cover }, true, singer.name, "Artist \u00b7 " + many(singer.songs.size, "song")) { used(); focus.clearFocus(); Nav.go(View.Artist(singer.name)) } }
+            if (singer != null) item("top") { Top2(singer.songs.face(singer.name), true, singer.name, "Artist \u00b7 " + many(singer.songs.size, "song")) { used(); focus.clearFocus(); Nav.go(View.Artist(singer.name)) } }
             else if (first != null) item("top") { Top2(first.cover, false, first.title, "Song \u00b7 " + first.artist) { used(); focus.clearFocus(); Deck.play(f.songs, first.id, "Search") } }
             if (f.songs.isNotEmpty()) item("songs") { Title("Songs", Modifier.padding(16.dp, 18.dp, 16.dp, 4.dp), 21.sp) }
             items(f.songs, { it.id }) { s -> SongRow(s, d.song == s.id, d.on, saved[s.id]) { used(); focus.clearFocus(); if (d.song == s.id) Nav.now = true else Deck.play(f.songs, s.id, "Search") } }

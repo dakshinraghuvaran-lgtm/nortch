@@ -6,7 +6,10 @@ import { tidy, waiting } from "../lib/files.js";
 import { prefs } from "../lib/store.js";
 import { addFiles, uploads } from "../lib/upload.js";
 import { Dialog, go, Mark, Menu, nav, step, Tap, Toasts } from "./bits.jsx";
-import { Collection, Home, Library, ListArt, makeList, Search, useLists } from "./Views.jsx";
+import { Home } from "./Home.jsx";
+import { Search } from "./Find.jsx";
+import { Collection, Library, makeList } from "./Lists.jsx";
+import { LikedArt, ListArt, useLiked, useLists } from "./cards.jsx";
 import { Island, Now, useSong } from "./Island.jsx";
 import { Settings, Uploads } from "./More.jsx";
 import { Wrapped } from "./Wrapped.jsx";
@@ -76,7 +79,7 @@ function Main() {
   const { stack, i } = nav.use();
   const view = stack[i];
   const s = useSong();
-  const lists = useLists(), online = cloud.use((v) => v.online), me = cloud.use((v) => v.me), gift = cloud.use((v) => v.gift);
+  const lists = useLists(), likes = useLiked().length, open = nav.use((v) => v.now), online = cloud.use((v) => v.online), me = cloud.use((v) => v.me), gift = cloud.use((v) => v.gift);
   const seen = cloud.use((v) => v.notes.filter((n) => n.to === v.me?.id && !n.seen).length);
   const glassy = prefs.use((p) => p.glass), accent = prefs.use((p) => p.accent), black = prefs.use((p) => p.black);
   const mini = small.use((v) => v.on);
@@ -123,7 +126,7 @@ function Main() {
   if (mini) return <Mini />;
   return (
     <div className="app" onDragEnter={(e) => e.dataTransfer.types.includes("Files") && setDrop(true)} onDragOver={(e) => e.preventDefault()} onDrop={async (e) => { e.preventDefault(); setDrop(false); const f = await dropped(e.dataTransfer); if (f.length) { addFiles(f); go({ at: "upload" }); } }}>
-      <nav className="rail">
+      <nav className="rail" inert={open}>
         <div className="brand"><Mark size={26} /><b>Nortch Music</b></div>
         <Link to={{ at: "home" }} icon={<House />}>Home</Link>
         <Link to={{ at: "search" }} icon={<Glass />}>Search</Link>
@@ -134,15 +137,16 @@ function Main() {
         <Link to={{ at: "stats" }} icon={<ChartNoAxesColumn />}>Stats</Link>
         <h2>Playlists <Tap label="New playlist" onClick={makeList}><Plus /></Tap></h2>
         <div className="mine">
+          {likes > 0 && <button className={view.at === "liked" ? "on" : ""} onClick={() => go({ at: "liked" })}><LikedArt className="tiny" /><span>Liked songs</span></button>}
           {lists.map((l) => <button key={l.id} className={view.id === l.id ? "on" : ""} onClick={() => go({ at: "list", id: l.id })}><ListArt l={l} className="tiny" /><span>{l.name}</span></button>)}
-          {!lists.length && <p className="soft">Your playlists show here.</p>}
+          {!lists.length && !likes && <p className="soft">Your playlists show here.</p>}
         </div>
         {down > 0 && <p className="status"><ArrowDownToLine />Downloading {down}</p>}
         {!online && <p className="status"><WifiOff />Offline. Downloaded songs still play.</p>}
         <Link to={{ at: "settings" }} icon={<Gear />}>{me.name}</Link>
       </nav>
-      <main>
-        <div className="top"><Tap label="Back" disabled={!i} onClick={() => step(-1)}><ArrowLeft /></Tap><Tap label="Forward" disabled={i >= stack.length - 1} onClick={() => step(1)}><ArrowRight /></Tap></div>
+      <main inert={open}>
+        <div className="top"><div id="spot" /><Tap label="Back" disabled={!i} onClick={() => step(-1)}><ArrowLeft /></Tap><Tap label="Forward" disabled={i >= stack.length - 1} onClick={() => step(1)}><ArrowRight /></Tap></div>
         <View key={view.at + (view.id || "")} {...view} />
       </main>
       <Several />

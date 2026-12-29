@@ -3,9 +3,21 @@ import { Music2 } from "lucide-react";
 import { coverUrl } from "../lib/files.js";
 import { store, toasts } from "../lib/store.js";
 
+/* ---------- how things move ---------- */
+
+/** Someone asked Windows for less motion. */
+export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** A spring for animations. `w`: how fast; `z`: how soon it settles (below 1 it goes a little too far first). */
+export function spring(w, z, ms) {
+  const d = w * Math.sqrt(1 - z * z), n = 44;
+  const at = (t) => 1 - Math.exp(-z * w * t) * (Math.cos(d * t) + ((z * w) / d) * Math.sin(d * t));
+  return { duration: ms, easing: `linear(${Array.from({ length: n + 1 }, (_, i) => (i === n ? 1 : at(((i / n) * ms) / 1000).toFixed(4))).join(", ")})` };
+}
+
 /* ---------- where you are ---------- */
 
-export const nav = store({ stack: [{ at: "home" }], i: 0, now: false });
+/** `now`: the big player is open; `panel`: what's beside the cover there (lyrics, queue or nothing). */
+export const nav = store({ stack: [{ at: "home" }], i: 0, now: false, panel: "lyrics" });
 export function go(view) {
   const { stack, i } = nav.get();
   if (JSON.stringify(stack[i]) === JSON.stringify(view)) return nav.set({ now: false });
@@ -15,7 +27,7 @@ export const step = (d) => nav.set((v) => ({ i: Math.max(0, Math.min(v.stack.len
 
 /* ---------- pictures ---------- */
 
-export function Cover({ path, size, round, className = "", alt = "" }) {
+export function Cover({ path, size, round, className = "", alt = "", ...p }) {
   const [url, setUrl] = useState(null);
   const el = useRef();
   useEffect(() => {
@@ -28,7 +40,7 @@ export function Cover({ path, size, round, className = "", alt = "" }) {
     return () => { on = false; seen.disconnect(); };
   }, [path]);
   return (
-    <span ref={el} className={`cover ${round ? "round" : ""} ${className}`} style={size ? { width: size, height: size } : undefined}>
+    <span ref={el} className={`cover ${round ? "round" : ""} ${className}`} style={size ? { width: size, height: size } : undefined} {...p}>
       {url ? <img src={url} alt={alt} draggable={false} /> : <Music2 aria-hidden />}
     </span>
   );

@@ -96,6 +96,7 @@ class SumsTest {
         val plays = rows(c.getJSONArray("plays")).map { Play(it.getString(0), it.getLong(1), it.getLong(2), "") }
         val liked = longs(c.getJSONObject("liked"))
         c.getJSONObject("radio").run { assertEquals(strings(getJSONArray("expect")), radio(strings(getJSONArray("seeds")).map(song::getValue), songs, song, plays, getString("key"), getInt("n"), strings(getJSONArray("skip")).toSet()).map { it.id }) }
+        c.getJSONObject("picks").run { assertEquals(strings(getJSONArray("expect")), picks(songs, song, plays, liked, now, getInt("n")).map { it.id }) }
         c.getJSONArray("smart").let { a -> for (i in 0 until a.length()) a.getJSONObject(i).run {
             val rule = getJSONObject("rule").let { r -> Rule.of(r.keys().asSequence().associateWith { r.get(it) }) }
             assertEquals("$rule", strings(getJSONArray("expect")), smart(rule, songs, song, plays, liked, now).map { it.id })

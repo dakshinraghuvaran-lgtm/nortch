@@ -80,7 +80,7 @@ private class Page(val kind: String, val title: String, val sub: String, val son
         LazyColumn(Modifier.fillMaxSize(), rows, contentPadding = PaddingValues(bottom = Below)) {
             item {
                 if (p != null && p.round) Box(Modifier.fillMaxWidth().height(330.dp)) {
-                    Cover(p.songs.firstNotNullOfOrNull { it.cover }, Modifier.fillMaxSize(), true, RoundedCornerShape(0.dp))
+                    Cover(p.songs.face(p.title), Modifier.fillMaxSize(), true, RoundedCornerShape(0.dp))
                     Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(0f to Color(0x66000000), 0.35f to Color.Transparent, 0.62f to Color(0x33000000), 1f to Ink)) }
                     Tap(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.statusBarsPadding().padding(6.dp), Color.White) { Nav.back() }
                     Title(p.title, Modifier.align(Alignment.BottomStart).padding(16.dp, 8.dp), 40.sp, 2, Color.White)

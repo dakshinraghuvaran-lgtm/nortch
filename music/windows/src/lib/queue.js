@@ -62,8 +62,28 @@ export function setShuffle(q, on, rnd = Math.random) {
   return { ...q, shuffle: false, order: q.source, i: Math.max(0, q.source.indexOf(here)) };
 }
 
-/** What's coming, for the queue screen. */
-export const upcoming = (q) => ({ extra: q.extra, rest: q.order.slice(q.i + 1) });
+/** What's coming, in one row: the ones put in by hand, then the rest of the list. `move` and `drop` count in it. */
+export const upcoming = (q) => [...q.extra, ...q.order.slice(q.i + 1)];
+
+/** The song at place `a` goes to place `b`. Among the ones put in by hand it's one of them, else it's part of the list. */
+export function move(q, a, b) {
+  const all = upcoming(q), mine = a < q.extra.length;
+  if (a === b || Math.min(a, b) < 0 || Math.max(a, b) >= all.length) return q;
+  const [id] = all.splice(a, 1), n = q.extra.length - mine;
+  all.splice(b, 0, id);
+  // (Right between the two, it stays what it was.)
+  const by = n + (b < n || (b === n && mine)), order = [...q.order.slice(0, q.i + 1), ...all.slice(by)];
+  return { ...q, extra: all.slice(0, by), order, source: !q.shuffle ? order : q.source.includes(id) || by > n ? q.source : [...q.source, id] };
+}
+
+/** The song at place `k` isn't played after all. */
+export function drop(q, k) {
+  const n = q.extra.length, at = q.i + 1 + k - n;
+  if (k < n) return { ...q, extra: q.extra.filter((_, j) => j !== k) };
+  if (!(at in q.order)) return q;
+  const order = q.order.filter((_, j) => j !== at), j = q.source.lastIndexOf(q.order[at]);
+  return { ...q, order, source: q.shuffle ? q.source.filter((_, x) => x !== j) : order };
+}
 
 /** Songs that were removed from the library leave the queue too. */
 export function without(q, exists) {

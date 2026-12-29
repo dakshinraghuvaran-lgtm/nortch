@@ -9,6 +9,8 @@ import { prefs, toast } from "../lib/store.js";
 import { go, sure } from "./bits.jsx";
 import { openSound } from "./Sound.jsx";
 import { COLORS } from "./Gift.jsx";
+import { LookPicker } from "./art.jsx";
+import { useSong } from "./Island.jsx";
 
 const ROOM = 10e9; // Cloudflare R2, free
 const STEP = { wait: "Waiting", read: "Reading", shrink: "Making it smaller", send: "Sending", done: "In your cloud", have: "Already in your cloud", bad: "" };
@@ -49,7 +51,7 @@ const Item = ({ name, about, children }) => <div className="item"><span><b>{name
 export function Settings() {
   const { me, members, songs, gift } = cloud.use();
   const p = prefs.use(), kept = saved.use(), busy = waiting.use((w) => w.n);
-  const [name, setName] = useState(me.name || "");
+  const playing = useSong(), [name, setName] = useState(me.name || "");
   const [user, setMine] = useState(me.user || "");
   const [auto, setAuto] = useState(null);
   useEffect(() => setMine(me.user || ""), [me.user]);
@@ -81,6 +83,9 @@ export function Settings() {
       <Item name="Lyrics letters" about="Automatic: Tamil in Tamil, other languages in English letters."><select value={p.letters} aria-label="Lyrics letters" onChange={(e) => prefs.set({ letters: e.target.value })}><option value="auto">Automatic</option><option value="latin">English letters</option><option value="native">As written</option><option value="both">Both</option></select></Item>
       <h2>How it looks</h2>
       <Item name="Color" about={gift?.color && !p.accent ? "Yours was picked for you." : "The buttons, bars and hearts."}><div className="row swatches">{[["", "The app's own"], ["song", "From the cover"], ...COLORS.slice(1).map((c) => [c, c])].map(([c, n]) => <button key={c} aria-label={n} title={n.startsWith("#") ? undefined : n} aria-pressed={p.accent === c} className={`${p.accent === c ? "on" : ""} ${c === "song" ? "fromsong" : ""}`} style={c === "song" ? undefined : { background: c || gift?.color || "#ff7a59" }} onClick={() => prefs.set({ accent: c })} />)}</div></Item>
+      <Item name="Player look" about="How the cover shows in the big player." />
+      <LookPicker s={playing || songs.find((s) => s.cover)} />
+      <Item name="Moving colors" about="The cover's colors drift behind the song."><input type="checkbox" checked={p.drift} aria-label="Moving colors" onChange={(e) => prefs.set({ drift: e.target.checked })} /></Item>
       <Item name="Pure black" about="No color in the background."><input type="checkbox" checked={p.black} aria-label="Pure black" onChange={(e) => prefs.set({ black: e.target.checked })} /></Item>
       <Item name="Liquid glass" about="Turn it off if this PC feels slow."><input type="checkbox" checked={p.glass} aria-label="Liquid glass" onChange={(e) => prefs.set({ glass: e.target.checked })} /></Item>
       {inApp && <><Item name="Keep playing when the window is closed" about="It stays next to the clock."><input type="checkbox" checked={p.tray} aria-label="Keep playing" onChange={(e) => { prefs.set({ tray: e.target.checked }); call("set_tray", { on: e.target.checked }); }} /></Item>

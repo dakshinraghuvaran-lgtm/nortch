@@ -1,0 +1,214 @@
+/* The library, and one playlist, album or artist of it. (Android: ui/Shelves.kt, ui/Page.kt.) */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ArrowDownToLine, ArrowDownUp, CircleCheck, Eraser, FileUp, LayoutGrid, ListChecks, ListEnd, ListPlus, MoreHorizontal, Pencil, Plus, Rows3, Shuffle, Trash2, Upload, Users, WandSparkles, X } from "lucide-react";
+import { cloud, editList, newList, removeList, uid } from "../lib/cloud.js";
+import { addLast, queue, shuffle } from "../lib/player.js";
+import { download, saved } from "../lib/files.js";
+import { long, many, plain } from "../lib/words.js";
+import { singers } from "../lib/wrapped.js";
+import { mixes } from "../lib/mix.js";
+import { RULE, smart } from "../lib/next.js";
+import { sendCover } from "../lib/upload.js";
+import { prefs, toast } from "../lib/store.js";
+import { ask, Cover, Empty, go, Mosaic, openMenu, shut, sure, Tap } from "./bits.jsx";
+import { albumCard, byTrack, byWho, Card, coverOf, faceOf, LikedArt, ListArt, PlayOn, Shelf, useAlbums, useArtists, useLiked, useLists, usePlaying, useRecent } from "./cards.jsx";
+import { Colors, deep } from "./art.jsx";
+import { Songs } from "./Songs.jsx";
+import { Face } from "./Hello.jsx";
+import { chosen } from "./Tidy.jsx";
+
+/* ---------- library ---------- */
+
+const TABS = [["playlists", "Playlists"], ["songs", "Songs"], ["albums", "Albums"], ["artists", "Artists"], ["downloads", "Downloaded"]];
+const SORTS = { new: ["Newest first", null], name: ["By name", (a, b) => a.title.localeCompare(b.title)], artist: ["By artist", (a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title)] };
+const DownArt = ({ className = "" }) => <span className={`cover down ${className}`}><ArrowDownToLine /></span>;
+
+/** Playlists, albums and artists as one list: what was played last comes first, or A to Z. */
+function useThings(tab, az) {
+  const songs = cloud.use((v) => v.songs), plays = cloud.use((v) => v.plays), kept = saved.use();
+  const lists = useLists(), albums = useAlbums(), artists = useArtists(), likes = useLiked();
+  return useMemo(() => {
+    const played = {}, out = [], down = songs.filter((s) => kept[s.id]?.keep);
+    for (const p of plays) played[p.song] ??= p.at;
+    const last = (l, or) => Math.max(0, ...l.map((s) => played[s.id] || 0)) || or || 0, added = (l) => Math.max(0, ...l.map((s) => s.at || 0));
+    if (tab === "all" || tab === "playlists") {
+      out.push({ key: "liked", pin: true, title: "Liked songs", sub: `Playlist · ${many(likes.length, "song")}`, songs: likes, art: <LikedArt />, view: { at: "liked" } });
+      if (down.length) out.push({ key: "down", pin: true, title: "Downloaded", sub: `On this PC · ${many(down.length, "song")}`, songs: down, art: <DownArt />, view: { at: "library", tab: "downloads" } });
+      for (const l of lists) out.push({ key: "l" + l.id, title: l.name, sub: `${l.together ? "Together" : l.rule ? "Fills itself" : "Playlist"} · ${many(l.all.length, "song")}`, songs: l.all, art: <ListArt l={l} />, view: { at: "list", id: l.id }, at: last(l.all, l.at) });
+    }
+    if (tab === "all" || tab === "albums") for (const a of albums) out.push({ key: "a" + a.name, title: a.name, sub: `Album · ${byWho(a.songs)}`, songs: byTrack(a.songs), view: { at: "album", id: a.name }, at: last(a.songs, added(a.songs)) });
+    if (tab === "all" || tab === "artists") for (const a of artists) out.push({ key: "r" + a.name, title: a.name, sub: `Artist · ${many(a.songs.length, "song")}`, songs: a.songs, round: true, view: { at: "artist", id: a.name }, at: last(a.songs, added(a.songs)) });
+    return out.sort((a, b) => !!b.pin - !!a.pin || (az ? a.title.localeCompare(b.title) : (b.at || 0) - (a.at || 0)));
+  }, [tab, az, songs, plays, kept, lists, albums, artists, likes]);
+}
+function Thing({ x }) {
+  const [mine] = usePlaying(x.title);
+  return <div className={`thing ${mine ? "now" : ""}`} onClick={() => go(x.view)}><span className="lid">{x.art || <Cover path={x.round ? faceOf(x.title, x.songs) : coverOf(x.songs)} round={x.round} />}<PlayOn songs={x.songs} from={{ label: x.title, view: x.view }} /></span><span className="who"><button className="t">{x.title}</button><small>{x.sub}</small></span></div>;
+}
+const newThing = (e) => openMenu(e, [
+  [<ListPlus />, "Playlist", makeList],
+  [<WandSparkles />, "Playlist that fills itself", () => ask(<ListForm rule={{ ...RULE }} />)],
+  [<FileUp />, "Bring playlists from Spotify", () => go({ at: "bring" })],
+  null,
+  [<Upload />, "Songs from this PC", () => go({ at: "upload" })],
+]);
+
+export function Library({ tab = "all" }) {
+  const songs = cloud.use((v) => v.songs), kept = saved.use(), az = prefs.use((p) => p.az), rows = prefs.use((p) => p.rows), sort = prefs.use((p) => p.sort) || "new";
+  const shown = useMemo(() => (SORTS[sort][1] ? [...songs].sort(SORTS[sort][1]) : songs), [songs, sort]);
+  const down = useMemo(() => shown.filter((s) => kept[s.id]?.keep), [shown, kept]);
+  const things = useThings(tab, az), flat = tab === "songs" || tab === "downloads", list = tab === "songs" ? shown : down;
+  const from = { label: tab === "songs" ? "All songs" : "Downloaded", view: { at: "library", tab } };
+  return (
+    <div className="page">
+      <div className="split"><h1>Your Library</h1><button className="btn" onClick={() => go({ at: "tidy" })}><Eraser />Tidy up</button><button className="btn" onClick={newThing}><Plus />New</button></div>
+      <div className="chips">
+        {tab !== "all" && <Tap label="Show everything" onClick={() => go({ at: "library" })}><X /></Tap>}
+        {TABS.map(([id, name]) => <button key={id} aria-pressed={tab === id} className={tab === id ? "on" : ""} onClick={() => go(tab === id ? { at: "library" } : { at: "library", tab: id })}>{name}</button>)}
+        <span className="grow" />
+        {flat ? <select aria-label="Order" value={sort} onChange={(e) => prefs.set({ sort: e.target.value })}>{Object.entries(SORTS).map(([k, [n]]) => <option key={k} value={k}>{n}</option>)}</select>
+          : <span className="how2"><button className="by" onClick={() => prefs.set({ az: !az })}><ArrowDownUp />{az ? "A to Z" : "Recents"}</button><Tap label={rows ? "As squares" : "As a list"} onClick={() => prefs.set({ rows: !rows })}>{rows ? <LayoutGrid /> : <Rows3 />}</Tap></span>}
+      </div>
+      {!flat ? <>
+        {rows ? <div className="things">{things.map((x) => <Thing key={x.key} x={x} />)}</div>
+          : <div className="grid">{things.map(({ key, ...x }) => <Card key={key} {...x} />)}</div>}
+        {things.length < 3 && <p className="soft">Playlists you make show here. Press New to add one.</p>}
+      </> : list.length ? <><Actions songs={list} from={from} /><Songs songs={list} from={from} head /></>
+        : tab === "songs" ? <Empty title="No songs yet" icon={<Upload />}>Add songs from this PC. They're then on every device where you're signed in.<br /><button className="btn main" onClick={() => go({ at: "upload" })}>Add songs</button></Empty>
+        : <Empty title="Nothing downloaded" icon={<ArrowDownToLine />}>Downloaded songs play without internet. Use the arrow on a song, an album or a playlist.</Empty>}
+    </div>
+  );
+}
+
+/* ---------- play, shuffle, download… ---------- */
+
+/** Scrolled past the big play button: the name and a small one stay at the top. */
+function Stuck({ el, title, color, children }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const o = new IntersectionObserver(([e]) => setOn(e.intersectionRatio < 0.5 && e.boundingClientRect.top < 100), { root: document.querySelector("main"), rootMargin: "-56px 0px 0px", threshold: [0, 0.5] });
+    o.observe(el.current);
+    return () => o.disconnect();
+  }, []);
+  const spot = document.getElementById("spot");
+  return spot && createPortal(<div className={`stuck ${on ? "on" : ""}`} style={{ "--c": color }} inert={!on}>{children}<b>{title}</b></div>, spot);
+}
+function Actions({ songs, from, color, children }) {
+  const ids = songs.map((s) => s.id), mixed = queue.use((q) => q.shuffle), kept = saved.use(), el = useRef();
+  const all = songs.length > 0 && songs.every((s) => kept[s.id]?.keep);
+  if (!songs.length) return <div className="bar">{children}</div>;
+  return (
+    <div className="bar" ref={el}>
+      <PlayOn songs={songs} from={from} className="big" />
+      <Tap label="Shuffle" on={mixed} onClick={() => shuffle(!mixed)}><Shuffle /></Tap>
+      <Tap label={all ? "All downloaded" : "Download all"} on={all} onClick={() => !all && download(songs)}>{all ? <CircleCheck /> : <ArrowDownToLine />}</Tap>
+      <Tap label="Add all to queue" onClick={() => addLast(ids)}><ListEnd /></Tap>
+      <Tap label="Choose several" onClick={() => chosen.set((v) => ({ on: !v.on, ids: [], last: null, list: from.view.at === "list" ? from.view.id : null }))}><ListChecks /></Tap>
+      {children}
+      <span className="grow" />
+      <span className="soft">{many(songs.length, "song")}, {long(songs.reduce((n, s) => n + (s.ms || 0), 0))}</span>
+      <Stuck el={el} title={from.label} color={color || "#1b1922"}><PlayOn songs={songs} from={from} /></Stuck>
+    </div>
+  );
+}
+
+/* ---------- making a playlist ---------- */
+
+export function makeList() { ask(<ListForm />); }
+const ORDERS = { new: "Newest first", plays: "Most played first", name: "By name", mix: "Mixed, new every day" };
+const PLAYED = { any: "Played or not", often: "Played more than once", never: "Not played lately" };
+const DAYS = { 0: "Any time", 7: "Last 7 days", 30: "Last 30 days", 90: "Last 3 months", 365: "Last year" };
+/** `rule`: a playlist that fills itself (next.js). */
+function ListForm({ l, rule: first = l?.rule }) {
+  const [v, set] = useState({ name: l?.name || "", together: !!l?.together }), [rule, setRule] = useState(first && { ...RULE, ...first });
+  const [pic, setPic] = useState(null), [busy, setBusy] = useState(false);
+  const { songs, song, plays, liked } = cloud.use();
+  const fits = useMemo(() => (rule ? smart(rule, { songs, song, plays, liked }).length : 0), [rule, songs, plays, liked]);
+  const genres = useMemo(() => [...new Set(songs.map((s) => s.genre).filter(Boolean))].sort(), [songs]), who = useMemo(() => [...new Set(songs.flatMap((s) => singers(s.artist)))].sort(), [songs]);
+  const put = (part) => setRule((r) => ({ ...r, ...part }));
+  const pickFrom = (o, k) => <select value={rule[k]} onChange={(e) => put({ [k]: k === "days" ? +e.target.value : e.target.value })}>{Object.entries(o).map(([x, n]) => <option key={x} value={x}>{n}</option>)}</select>;
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    const name = v.name.trim() || (rule ? rule.who || rule.genre || "Fills itself" : "New playlist"), more = rule ? { rule } : {};
+    if (pic) try { more.cover = (await sendCover(pic)).cover; } catch { toast("The picture couldn't be sent. The rest is saved."); }
+    if (l) editList(l.id, { name, together: v.together, ...more }); else go({ at: "list", id: newList(name, [], v.together, [], more) });
+    shut();
+  };
+  return (
+    <form onSubmit={save}>
+      <h2>{l ? "Edit playlist" : rule ? "A playlist that fills itself" : "New playlist"}</h2>
+      <label>Name<input autoFocus value={v.name} onChange={(e) => set({ ...v, name: e.target.value })} /></label>
+      {rule && <div className="rules">
+        <label>Singer<input list="who" value={rule.who} placeholder="Anyone" onChange={(e) => put({ who: e.target.value })} /></label><datalist id="who">{who.map((x) => <option key={x} value={x} />)}</datalist>
+        <label>Genre<input list="genres" value={rule.genre} placeholder="Any" onChange={(e) => put({ genre: e.target.value })} /></label><datalist id="genres">{genres.map((x) => <option key={x} value={x} />)}</datalist>
+        <label>From year<input inputMode="numeric" maxLength={4} value={rule.from || ""} placeholder="Any" onChange={(e) => put({ from: +e.target.value.replace(/\D/g, "") })} /></label>
+        <label>To year<input inputMode="numeric" maxLength={4} value={rule.to || ""} placeholder="Any" onChange={(e) => put({ to: +e.target.value.replace(/\D/g, "") })} /></label>
+        <label>Added{pickFrom(DAYS, "days")}</label><label>Played{pickFrom(PLAYED, "played")}</label>
+        <label>Order{pickFrom(ORDERS, "order")}</label><label>At most<select value={rule.max} onChange={(e) => put({ max: +e.target.value })}>{[25, 50, 100, 250, 0].map((n) => <option key={n} value={n}>{n ? `${n} songs` : "All of them"}</option>)}</select></label>
+        <label className="check"><input type="checkbox" checked={rule.liked} onChange={(e) => put({ liked: e.target.checked })} /><span>Only songs I like</span></label>
+        <p>{many(fits, "song")} right now. New songs that fit join by themselves.</p>
+      </div>}
+      <label>Cover<input type="file" accept="image/*" onChange={(e) => setPic(e.target.files[0])} /></label>
+      {l?.cover && <button type="button" className="link" onClick={() => { editList(l.id, { cover: "" }); shut(); }}>Use the songs' covers again</button>}
+      <label className="check"><input type="checkbox" checked={v.together} onChange={(e) => set({ ...v, together: e.target.checked })} /><span>Together<small>{rule ? "Everyone in your cloud sees it, filled with their own likes and plays." : "Everyone in your cloud sees it and can add songs."}</small></span></label>
+      <div className="row end"><button type="button" className="btn" onClick={shut}>Cancel</button><button className="btn main" disabled={busy}>{l ? "Save" : "Create"}</button></div>
+    </form>
+  );
+}
+
+/* ---------- one album, artist, playlist… ---------- */
+
+/** The picture, with its own colors behind the whole top. `tint`: a color instead. */
+function Head({ kind, title, sub, songs, art, round, tint, cover = round ? faceOf(title, songs) : coverOf(songs) }) {
+  return (
+    <>
+      {tint || !cover ? <span className="glow plain" style={{ "--c": tint || deep(songs[0]?.color, 0.14) }} /> : <Colors path={cover} className="glow" />}
+      <header className="head">{art || (round ? <Cover path={cover} round className="xl" /> : <Mosaic songs={songs} className="xl" />)}<div><small>{kind}</small><h1 className={title.length > 24 ? "long" : ""}>{title}</h1>{sub && <p>{sub}</p>}</div></header>
+    </>
+  );
+}
+export function Collection({ at, id }) {
+  const { songs, song, liked, members, loaded, plays } = cloud.use(), lists = useLists(), likes = useLiked();
+  const mix = useMemo(() => at === "mix" && mixes({ songs, song, plays, liked }).find((m) => m.id === id), [at, id, songs]);
+  const { often, n } = useRecent();
+  const albums = useAlbums();
+  const view = { at, id };
+  if (at === "list") {
+    const l = lists.find((x) => x.id === id);
+    if (!l) return loaded ? <Empty title="This playlist is gone">It was deleted, or isn't shared any more.</Empty> : null;
+    const own = l.owner === uid(), all = l.all, who = members.find((m) => m.id === l.owner)?.name, from = { label: l.name, view };
+    return (
+      <div className="page">
+        <Head art={l.cover && <Cover path={l.cover} className="xl" />} cover={l.cover || coverOf(all)} kind={`${l.rule ? "Fills itself" : "Playlist"}${l.together ? ", together" : ""}`} title={l.name} sub={own ? null : `By ${who || "a friend"}`} songs={all} />
+        <Actions songs={all} from={from} color={deep(all[0]?.color, 0.1)}>
+          {own && <Tap label="More" onClick={(e) => openMenu(e, [[<Pencil />, "Edit playlist", () => ask(<ListForm l={l} />)], [<Users />, l.together ? "Make it only mine" : "Share with everyone here", () => editList(l.id, { together: !l.together })], null, [<Trash2 />, "Delete playlist", () => sure(`Delete "${l.name}"?`, "The songs stay in your cloud.", "Delete", () => { go({ at: "library", tab: "playlists" }); removeList(l.id); }), "bad"]])}><MoreHorizontal /></Tap>}
+        </Actions>
+        {l.want?.length > 0 && <details className="found"><summary><span className="who"><b>{many(l.want.length, "song")} not in your cloud yet</b><small>They join by themselves once you add them.</small></span></summary><ul>{l.want.map((w) => <li key={w}>{w.slice(0, w.lastIndexOf("|"))}<small>{w.slice(w.lastIndexOf("|") + 1)}</small></li>)}</ul></details>}
+        {all.length ? <Songs songs={all} from={from} list={l.rule ? undefined : l} head /> : <Empty title="No songs yet">{l.rule ? "Nothing fits right now. Songs join by themselves once they do." : "Right-click a song, then Add to playlist."}</Empty>}
+        {own && !l.rule && all.length > 2 && <p className="soft hint">Drag a song to move it.</p>}
+      </div>
+    );
+  }
+  if (at === "mix" && !mix) return <Empty title="This mix is gone">New ones come every day.</Empty>;
+  const kinds = {
+    mix: () => ["Made for you", mix.name, mix.songs, `${mix.sub}. New every day.`],
+    album: () => { const all = byTrack(songs.filter((s) => s.album === id)), year = all.find((s) => s.year > 0)?.year; return ["Album", id, all, byWho(all, 4) + (year ? ` · ${year}` : "")]; },
+    artist: () => ["Artist", id, songs.filter((s) => singers(s.artist).includes(id))],
+    liked: () => ["Playlist", "Liked songs", likes],
+    often: () => ["Made for you", "On repeat", often, "What you play most this month"],
+    genre: () => ["Genre", id, songs.filter((s) => plain(s.genre) === plain(id))],
+    decade: () => ["Years", `${id}s`, songs.filter((s) => s.year >= id && s.year < +id + 10)],
+  };
+  const [kind, title, all, sub] = kinds[at](), from = { label: title, view };
+  const theirs = at === "artist" ? albums.filter((a) => a.songs.some((s) => all.includes(s))) : [];
+  return (
+    <div className="page">
+      <Head kind={kind} title={title} sub={sub} songs={all} round={at === "artist"} art={at === "liked" && <LikedArt className="xl" />} tint={at === "liked" ? deep("#b5315f", 0.12) : null} />
+      <Actions songs={all} from={from} color={deep(at === "liked" ? "#b5315f" : all[0]?.color, 0.1)} />
+      {all.length ? <Songs songs={all} from={from} plays={at === "often" ? n : null} album={at === "album"} head /> : <Empty title="Nothing here yet"><Face name="nolyrics" className="bigface" /><br />{at === "liked" ? "Tap the heart on a song to keep it here." : at === "often" ? "Play some music first." : "No songs with this any more."}</Empty>}
+      {theirs.length > 0 && <Shelf title="Albums">{theirs.map(albumCard)}</Shelf>}
+    </div>
+  );
+}

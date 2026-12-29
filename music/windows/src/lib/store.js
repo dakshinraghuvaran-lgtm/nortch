@@ -40,6 +40,11 @@ export const prefs = kept("prefs", {
   endless: true, // songs like these after a list is over
   accent: "", // the app's color
   black: false, // pure black
+  look: "full", // the big player: full | frame | record
+  drift: true, // the cover's colors move behind it
+  searched: [], // what was found lately
+  az: false, // the library: A to Z, else what was played last
+  rows: false, // as a list, else squares
   goal: 30, // minutes a day
   best: 0, // the guessing game
 });

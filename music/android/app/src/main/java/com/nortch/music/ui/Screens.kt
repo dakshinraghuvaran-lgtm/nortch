@@ -113,6 +113,8 @@ val Below = 184.dp
 internal val Liked get() = Brush.linearGradient(listOf(Hot, Color(0xFFB5315F)))
 
 class Group(val name: String, val songs: List<Song>)
+/** An artist's picture: from a song of their own, before one they only join. */
+fun List<Song>.face(name: String) = (firstOrNull { it.cover != null && singers(it.artist).firstOrNull() == name } ?: firstOrNull { it.cover != null })?.cover
 internal fun group(songs: List<Song>, keys: (Song) -> List<String>): List<Group> {
     val m = LinkedHashMap<String, ArrayList<Song>>()
     for (s in songs) for (k in keys(s)) m.getOrPut(k) { ArrayList() } += s
@@ -140,7 +142,7 @@ internal fun byTrack(l: List<Song>) = l.sortedWith(compareBy<Song> { if (it.trac
     Column(m.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(bottom = 6.dp), Arrangement.spacedBy(2.dp)) {
         if (liked) Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(Liked), Alignment.Center) { Icon(Icons.Rounded.Favorite, null, Modifier.fillMaxSize(0.36f), Color.White) }
         else if (own != null) Cover(own, Modifier.fillMaxWidth().aspectRatio(1f), true, shape)
-        else if (shape == CircleShape) Cover(songs.firstNotNullOfOrNull { it.cover }, Modifier.fillMaxWidth().aspectRatio(1f), true, shape) else Mosaic(songs, Modifier.fillMaxWidth().aspectRatio(1f), shape, true)
+        else if (shape == CircleShape) Cover(songs.face(title), Modifier.fillMaxWidth().aspectRatio(1f), true, shape) else Mosaic(songs, Modifier.fillMaxWidth().aspectRatio(1f), shape, true)
         Name(title, Modifier.padding(top = 7.dp), size = 14.sp)
         Small(sub, size = 12.5.sp, lines = 2)
     }

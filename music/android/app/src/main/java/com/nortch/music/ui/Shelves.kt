@@ -91,7 +91,7 @@ private var squares by mutableStateOf<Boolean?>(null)
             c.lists.forEach { l -> val s = l.all(c); out += Entry("l" + l.id, "list", l.name, (if (l.together) "Together \u00b7 " else "Playlist \u00b7 ") + many(s.size, "song"), s, l.cover, last(s, l.at)) { Nav.go(View.Tape(l.id)) } }
         }
         if (tab == "all" || tab == "albums") albums.forEach { a -> out += Entry("a" + a.name, "album", a.name, "Album \u00b7 " + a.songs.first().artist, a.songs, a.songs.firstNotNullOfOrNull { it.cover }, last(a.songs, a.songs.maxOf { it.at })) { Nav.go(View.Album(a.name)) } }
-        if (tab == "all" || tab == "artists") artists.forEach { a -> out += Entry("r" + a.name, "artist", a.name, "Artist \u00b7 " + many(a.songs.size, "song"), a.songs, a.songs.firstNotNullOfOrNull { it.cover }, last(a.songs, a.songs.maxOf { it.at })) { Nav.go(View.Artist(a.name)) } }
+        if (tab == "all" || tab == "artists") artists.forEach { a -> out += Entry("r" + a.name, "artist", a.name, "Artist \u00b7 " + many(a.songs.size, "song"), a.songs, a.songs.face(a.name), last(a.songs, a.songs.maxOf { it.at })) { Nav.go(View.Artist(a.name)) } }
         out.sortedWith(compareByDescending<Entry> { it.pinned }.thenBy { if (az) it.title.lowercase() else "" }.thenByDescending { it.at })
     }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {

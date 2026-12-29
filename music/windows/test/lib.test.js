@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as Q from "../src/lib/queue.js";
 import { yearOf, compare, singers, packPlay, openPlay, mood } from "../src/lib/wrapped.js";
-import { openLyrics, toLrc, lineAt } from "../src/lib/lrc.js";
+import { openLyrics, toLrc, lineAt, singable } from "../src/lib/lrc.js";
 import { clock, search, fromFileName, cleanTag, plain } from "../src/lib/words.js";
 import { readFileSync } from "node:fs";
 
@@ -31,6 +31,25 @@ test("queue: shuffle keeps the song, plays each once, and goes back to the order
   q = Q.without(Q.begin(Q.empty, ids, "d"), (x) => x !== "a" && x !== "e");
   assert.equal(q.order[q.i], "d"); assert.equal(Q.next(q).now, "f");
 });
+test("queue: another order, and songs taken out", () => {
+  const q = { ...Q.begin(Q.empty, [..."abcde"], "b"), extra: ["x", "y"] };
+  const see = (v) => [v.extra.join(""), v.order.join(""), v.source.join("")];
+  assert.deepEqual(Q.upcoming(q), ["x", "y", "c", "d", "e"]);
+  assert.deepEqual(see(Q.move(q, 4, 2)), ["xy", "abecd", "abecd"]); // in the list
+  assert.deepEqual(see(Q.move(q, 0, 1)), ["yx", "abcde", "abcde"]); // among the ones put in by hand
+  assert.deepEqual(see(Q.move(q, 3, 0)), ["dxy", "abce", "abce"]); // from the list to the front
+  assert.deepEqual(see(Q.move(q, 0, 3)), ["y", "abcdxe", "abcdxe"]); // and from there into the list
+  assert.deepEqual(see(Q.move(q, 2, 1)), ["xcy", "abde", "abde"]);
+  assert.equal(Q.move(q, 2, 2), q); assert.equal(Q.move(q, 2, 9), q); assert.equal(Q.move(q, -1, 0), q);
+  assert.deepEqual(see(Q.drop(q, 1)), ["x", "abcde", "abcde"]); assert.deepEqual(see(Q.drop(q, 2)), ["xy", "abde", "abde"]);
+  assert.equal(Q.drop(q, 9), q);
+  // Shuffled: the list itself keeps its order, without what was taken out, and with what was put in.
+  const m = { ...q, shuffle: true, order: [..."bdaec"], i: 0, now: "b" };
+  assert.deepEqual(see(Q.move(m, 5, 2)), ["xy", "bcdae", "abcde"]);
+  assert.deepEqual(see(Q.move(m, 0, 2)), ["y", "bdxaec", "abcdex"]);
+  assert.deepEqual(see(Q.drop(m, 2)), ["xy", "baec", "abce"]);
+  assert.equal(Q.setShuffle(Q.drop(m, 2), false).order.join(""), "abce");
+});
 test("wrapped: the shared example", () => {
   const c = JSON.parse(readFileSync(new URL("../../cloud/wrapped-check.json", import.meta.url)));
   const y = yearOf(c.plays.map(openPlay), (id) => c.songs[id], c.year, () => c.offset);
@@ -57,6 +76,15 @@ test("lyrics: plain, timed, again", () => {
   assert.equal(lineAt(l.lines, 4999), -1); assert.equal(lineAt(l.lines, 11000), 1); assert.equal(lineAt(l.lines, 99999), 3);
   assert.deepEqual(openLyrics("one\r\ntwo\n"), { synced: false, lines: [], plain: "one\ntwo" });
 });
+test("lyrics on the screen: words with an end, and breaks", () => {
+  const all = singable([{ t: 8000, text: "one two", ws: [8000, 8500] }, { t: 10000, text: "three", en: "3" }, { t: 11000, text: "" }, { t: 15000, text: "four" }, { t: 16000, text: "" }, { t: 17000, text: "five" }], 30000);
+  assert.deepEqual(all.map((l) => [l.t, l.end, l.text]), [[0, 8000, ""], [8000, 10000, "one two"], [10000, 11000, "three"], [11000, 15000, ""], [15000, 16000, "four"], [17000, 30000, "five"]]);
+  assert.deepEqual(all[1].words, [{ text: "one", t: 8000, end: 8500 }, { text: "two", t: 8500, end: 9400 }]);
+  assert.equal(all[2].words, null);
+  assert.equal(all[2].en, "3");
+  assert.deepEqual(singable([]), []);
+});
+
 test("words", () => {
   assert.equal(clock(65000), "1:05"); assert.equal(clock(3661000), "1:01:01");
   assert.deepEqual(fromFileName("03 - Some One - A_Song (Official Audio) [320kbps].mp3"), { artist: "Some One", title: "A Song" });
@@ -132,6 +160,9 @@ test("3.0: the shared example", async () => {
   const c = JSON.parse(readFileSync(new URL("../../cloud/next-check.json", import.meta.url))), ids = (l) => l.map((s) => s.id);
   const song = Object.fromEntries(c.songs.map((s) => [s.id, s])), plays = c.plays.map(([s, at, ms]) => ({ song: s, at, ms })), v = { songs: c.songs, song, plays, liked: c.liked };
   assert.deepEqual(ids(N.radio(c.radio.seeds.map((x) => song[x]), v, c.radio.key, c.radio.n, new Set(c.radio.skip))), c.radio.expect);
+  const { picks } = await import("../src/lib/mix.js");
+  assert.deepEqual(ids(picks(v, c.now, c.picks.n)), c.picks.expect);
+  assert.deepEqual(picks({ ...v, songs: c.songs.slice(0, 7) }, c.now), []);
   for (const { rule, expect } of c.smart) assert.deepEqual(ids(N.smart(rule, v, c.now)), expect, JSON.stringify(rule));
   const s = N.spanOf(plays, song, c.span.from, c.span.to), top = (l) => l.map((x) => [x.id, x.plays, x.ms]);
   assert.deepEqual([s.ms, s.plays, top(s.songs), top(s.artists), s.hours], [c.span.ms, c.span.plays, c.span.songs, c.span.artists, c.span.hours]);

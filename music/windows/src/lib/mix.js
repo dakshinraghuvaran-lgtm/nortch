@@ -72,6 +72,14 @@ export function blend(tastes, songs, seed, n = 50) {
   return best(scored, n, 6).map(([, song, who]) => ({ song, who }));
 }
 
+/** Songs to start with right now: ones you like and ones near them, not what was just on. Others every few hours. */
+export function picks({ songs, song, plays, liked }, now = Date.now(), n = 20) {
+  if (songs.length < 8) return [];
+  const fit = suits(tasteOf(plays, song, now - 45 * DAY)), just = new Set(plays.filter((p) => p.at > now - 3 * 36e5).map((p) => p.song));
+  const r = dice("picks" + Math.floor(now / (6 * 36e5)));
+  return best(songs.map((s) => [fit(s) * 0.8 + (liked[s.id] ? 0.3 : 0) + r() * 0.8 - (just.has(s.id) ? 0.7 : 0), s]), n, 3).map((x) => x[1]);
+}
+
 /** Playlists made for you, new every day: [{ id, name, sub, songs }] */
 export function mixes({ songs, song, plays, liked }, now = Date.now()) {
   if (songs.length < 12) return [];

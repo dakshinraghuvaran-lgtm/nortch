@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowDownToLine, Check, CircleCheck, Disc3, Heart, ListEnd, ListPlus, ListStart, ListChecks, MicVocal, MoreHorizontal, Pause, Pencil, Play, Plus, Radio, Send, Sparkles, Trash2, User, X } from "lucide-react";
+import { ArrowDownToLine, Check, CircleCheck, Clock3, Disc3, Heart, ListEnd, ListPlus, ListStart, ListChecks, MoreHorizontal, Pause, Pencil, Play, Plus, Radio, Send, Sparkles, Trash2, User, X } from "lucide-react";
 import { addToList, askFor, cloud, editList, editSong, like, newList, removeSong, takeFromList, uid } from "../lib/cloud.js";
 import { addLast, addNext, deck, playList, queue, radioOf, toggle } from "../lib/player.js";
 import { download, forget, getting, saved } from "../lib/files.js";
@@ -7,7 +7,7 @@ import { sendCover } from "../lib/upload.js";
 import { clock } from "../lib/words.js";
 import { singers } from "../lib/wrapped.js";
 import { toast } from "../lib/store.js";
-import { ask, Cover, go, nav, openMenu, shut, sure, Tap } from "./bits.jsx";
+import { ask, Cover, go, openMenu, shut, sure, Tap } from "./bits.jsx";
 import { feel, hearts } from "./Hello.jsx";
 import { sendSong } from "./Friends.jsx";
 import { addOurs } from "./Gift.jsx";
@@ -137,9 +137,8 @@ export function Artists({ of }) {
   return <span className="artists">{names.map((a, i) => <span key={a + i}>{i > 0 && ", "}<button onClick={(e) => { e.stopPropagation(); go({ at: "artist", id: a }); }}>{a}</button></span>)}</span>;
 }
 
-export function Songs({ songs, from, list, plays, album, tag }) {
+/** `head`: with the names of the columns above. */
+export function Songs({ songs, from, list, plays, album, tag, head }) {
   const ids = useMemo(() => songs.map((s) => s.id), [songs]);
-  return <div className="songs">{songs.map((s, i) => <Row key={s.id} s={s} i={i} ids={ids} from={from} list={list} plays={plays?.[s.id]} album={album} tag={tag} />)}</div>;
+  return <div className="songs">{head && <div className="names" aria-hidden><span>#</span><span>Title</span><span>{plays ? "Played" : "Album"}</span><Clock3 /></div>}{songs.map((s, i) => <Row key={s.id} s={s} i={i} ids={ids} from={from} list={list} plays={plays?.[s.id]} album={album} tag={tag} />)}</div>;
 }
-export const openNow = () => nav.set({ now: true });
-export { MicVocal };

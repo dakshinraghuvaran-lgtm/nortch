@@ -201,7 +201,7 @@ internal fun Modifier.fadeDown(k: () -> Float) = drawWithContent {
     Canvas(m) {
         val u = size.minDimension / 100f
         val pin = Offset(size.width - 7 * u, 5 * u)
-        rotate(mix(2f, 21f + 13f * part(), down), pin) {
+        rotate(mix(-17f, 21f * part() - 6.5f, down), pin) {
             val steel = Color(0xFFD9D4DF)
             val a = Path().apply { moveTo(pin.x, pin.y); lineTo(pin.x, pin.y + 40 * u); cubicTo(pin.x, pin.y + 46 * u, pin.x - 1 * u, pin.y + 48 * u, pin.x - 4 * u, pin.y + 53 * u) }
             translate(1.2f * u, 1.6f * u) { drawPath(a, Color(0x59000000), style = Stroke(2.6f * u, cap = StrokeCap.Round)) }

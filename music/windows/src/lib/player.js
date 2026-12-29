@@ -17,6 +17,8 @@ let start = +(localStorage.getItem("nm.at") || 0); // where the last song was le
 
 const songOf = (id) => cloud.get().song[id];
 export const current = () => songOf(queue.get().now);
+/** Where the song is at this very moment (ms); `deck` is only told four times a second. */
+export const where = () => (A.id && A.id === queue.get().now ? A.a.currentTime * 1000 : deck.get().ms);
 /** How loud song `id` plays: ears aren't linear, and loud songs are turned down to match the rest. */
 const loud = (v, id = A.id) => v * v * (prefs.get().level ? Math.min(1, 10 ** ((-14 - (songOf(id)?.loud || -11)) / 20)) : 1);
 
@@ -106,7 +108,7 @@ function goOn() {
 /** Starts from one song and goes on with ones like it. */
 export function radioOf(s) {
   const v = cloud.get(), ids = radio([s], v, s.id + Date.now(), 40).map((x) => x.id);
-  playList([s.id, ...ids], s.id, { label: `${s.title} radio`, view: { at: "library" } });
+  playList([s.id, ...ids], s.id, { label: `${s.title} radio`, view: { at: "library", tab: "songs" } });
 }
 let preparing = null;
 async function ready() {
@@ -237,7 +239,7 @@ export function toggle() {
   const id = queue.get().now;
   if (!id) {
     const all = cloud.get().songs.map((s) => s.id);
-    return playList(all, null, { label: "All songs", view: { at: "library" } });
+    return playList(all, null, { label: "All songs", view: { at: "library", tab: "songs" } });
   }
   if (deck.get().on) return pause();
   play(id, A.id === id ? A.a.currentTime * 1000 : deck.get().ms || start);
@@ -266,18 +268,19 @@ export function setVolume(v) {
 }
 export const shuffle = (on) => { queue.set(Q.setShuffle(queue.get(), on)); B.id = null; ready(); };
 export const repeat = () => { const r = { off: "all", all: "one", one: "off" }[queue.get().repeat]; queue.set({ repeat: r }); };
-export function addNext(ids) { queue.set({ extra: [...ids, ...queue.get().extra] }); toast(ids.length > 1 ? `${ids.length} songs play next.` : "Plays next."); if (!queue.get().now) skipTo(ids[0]); }
+export function addNext(ids) { queue.set({ extra: [...ids, ...queue.get().extra] }); toast(ids.length > 1 ? `${ids.length} songs play next.` : "Plays next."); if (!queue.get().now) jumpTo(0); }
 export function addLast(ids) { queue.set({ extra: [...queue.get().extra, ...ids] }); toast(ids.length > 1 ? `${ids.length} songs added to the queue.` : "Added to the queue."); }
-export const dropExtra = (i) => queue.set({ extra: queue.get().extra.filter((_, j) => j !== i) });
-export const clearExtra = () => queue.set({ extra: [] });
-/** A song from the queue screen. */
-export function skipTo(id, extra = false) {
+export const clearExtra = () => { queue.set({ extra: [] }); ready(); };
+/* The queue screen. Places are counted as in Q.upcoming. */
+export const moveNext = (a, b) => { queue.set(Q.move(queue.get(), a, b)); ready(); };
+export const dropNext = (k) => { queue.set(Q.drop(queue.get(), k)); ready(); };
+export function jumpTo(k) {
   alone();
-  const q = queue.get();
+  const q = queue.get(), n = q.extra.length, i = q.i + 1 + k - n;
+  if (k >= n && !(i in q.order)) return;
   flush();
-  if (extra) { const i = q.extra.indexOf(id); queue.set({ now: id, extra: q.extra.slice(i + 1) }); }
-  else { const i = q.order.indexOf(id, q.i + 1); queue.set(i >= 0 ? { now: id, i } : { now: id, order: [id], source: [id], i: 0 }); }
-  play(id);
+  queue.set(k < n ? { now: q.extra[k], extra: q.extra.slice(k + 1) } : { now: q.order[i], i });
+  play(queue.get().now);
 }
 /** Minutes, "end" (after this song) or null. */
 export function sleepIn(m) {
@@ -289,7 +292,7 @@ export function takeOver(now) {
   alone();
   const all = cloud.get().songs.map((s) => s.id);
   flush();
-  queue.set(Q.begin({ ...queue.get(), shuffle: false }, all, now.song, { label: "All songs", view: { at: "library" } }));
+  queue.set(Q.begin({ ...queue.get(), shuffle: false }, all, now.song, { label: "All songs", view: { at: "library", tab: "songs" } }));
   play(now.song, now.ms);
 }
 

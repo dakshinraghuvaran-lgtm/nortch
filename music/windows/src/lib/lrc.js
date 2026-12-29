@@ -38,6 +38,22 @@ export function lineAt(lines, ms) {
 }
 
 /**
+ * The lines as they're shown: each with its end, its words with their times (if they have them), and
+ * a rest (no text) where nobody sings for a while. (Android: words/Text.kt.)
+ */
+export function singable(lines, length = 0) {
+  const out = [], rest = (t, end) => { if (out.length && !out.at(-1).text) out.at(-1).end = end; else out.push({ t, end, text: "" }); };
+  if (lines[0]?.t > 5000) rest(0, lines[0].t);
+  lines.forEach((l, n) => {
+    const last = n === lines.length - 1, end = last ? Math.max(length, l.t + 4000) : lines[n + 1].t, text = (l.text || "").trim();
+    if (!text) { if (!last && end - l.t > 2500) rest(l.t, end); return; }
+    const words = text.split(/\s+/), { ws, ...line } = l;
+    out.push({ ...line, text, end, words: ws?.length === words.length ? words.map((w, k) => ({ text: w, t: ws[k], end: Math.max(ws[k] + 60, ws[k + 1] ?? Math.min(end, ws[k] + 900)) })) : null });
+  });
+  return out;
+}
+
+/**
  * Words without timings, moving with the song: longer lines get more time, empty lines are a
  * breath. A guess (nobody timed them), until someone taps along. (Android: words/Text.kt.)
  */
