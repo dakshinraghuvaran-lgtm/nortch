@@ -51,7 +51,7 @@ fun together(m: Member) { Nav.now = false; Deck.follow(m.id); say("You're listen
     val d by Deck.state.collectAsStateWithLifecycle()
     val all by tastes()
     val friends = c.members.filter { it.id != c.me?.id }.sortedWith(compareBy({ live(it, c.song) == null }, { it.name.lowercase() }))
-    val notes = c.notes.filter { it.song in c.song }
+    val notes = c.notes.filter { it.song in c.song && !com.nortch.music.words.hearty(it.text) }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = Below)) {
         item { Title("Friends", Modifier.padding(20.dp, 14.dp, 20.dp, 8.dp)) }
         if (friends.isEmpty()) item { Small("Nobody else is here yet. Send your friends the app and the invite code.", Modifier.padding(20.dp, 6.dp), size = 15.sp, lines = 3) }

@@ -7,6 +7,7 @@ import java.util.SimpleTimeZone
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The same example as the Windows app (music/cloud/wrapped-check.json), and the small helpers. */
@@ -158,5 +159,31 @@ class SumsTest {
     @Test fun google() {
         assertEquals("token.of-é.google", unlock("AQIDBAUGBwgJCgsMs84uhXAo-_p0maH84bCcvRxEbNZQOdZ0PlgioNq6PzxwMA", "AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK-2vcTL0tk"))
         assertEquals("AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK-2vcTL0tk", b64(ByteArray(32) { (it * 7).toByte() }))
+    }
+
+    @Test fun recentDays() {
+        val day = 86_400_000L
+        val noon = java.util.Calendar.getInstance().run { set(2026, 11, 31, 12, 0, 0); timeInMillis }
+        assertEquals("Today", com.nortch.music.words.dayTitle(noon - 3 * 3_600_000, noon))
+        assertEquals("Yesterday", com.nortch.music.words.dayTitle(noon - day, noon))
+        assertEquals("Monday", com.nortch.music.words.dayTitle(noon - 3 * day, noon))
+        assertEquals("17 December", com.nortch.music.words.dayTitle(noon - 14 * day, noon))
+        // Midnight on New Year's Eve: a minute ago is yesterday, and last year's days say their year.
+        val late = noon + 12 * 3_600_000 + 30_000
+        assertEquals("Yesterday", com.nortch.music.words.dayTitle(late - 60_000, late))
+        assertEquals("17 December 2026", com.nortch.music.words.dayTitle(noon - 14 * day, late))
+        val p = listOf("a" to 0L, "b" to 1L, "a" to 2L, "gone" to 3L, "a" to 26L).map { (s, h) -> com.nortch.music.words.Play(s, noon - h * 3_600_000, 1000, "") }
+        val d = com.nortch.music.words.playedDays(p, { it != "gone" }, noon)
+        assertEquals(listOf("Today", "Yesterday"), d.map { it.first })
+        assertEquals(listOf("a2", "b1"), d[0].second.map { it.song + it.times })
+        assertEquals(noon, d[0].second[0].at)
+    }
+    @Test fun oneSinger() {
+        assertEquals(1, listOf("A.R. Rahman", "A. R. Rahman", "AR Rahman", "a.r.rahman").map { com.nortch.music.words.who(it) }.toSet().size)
+        assertEquals("A.R. Rahman", com.nortch.music.words.spellings(listOf("A.R. Rahman", "A.R. Rahman, Chinmayi", "AR Rahman"))["arrahman"])
+        assertTrue(com.nortch.music.words.sings("Chinmayi, AR Rahman", "A.R. Rahman"))
+        assertTrue(com.nortch.music.words.who("\u0b87\u0bb3\u0bc8\u0baf\u0bb0\u0bbe\u0b9c\u0bbe") != com.nortch.music.words.who("\u0b87\u0bb3\u0bc8"))
+        assertEquals("!!!", com.nortch.music.words.who("!!!"))
+        assertTrue(com.nortch.music.words.hearty("\u2665\u2665")); assertTrue(!com.nortch.music.words.hearty("")); assertTrue(!com.nortch.music.words.hearty("\u2665 hi"))
     }
 }

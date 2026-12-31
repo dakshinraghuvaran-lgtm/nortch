@@ -303,7 +303,7 @@ private fun Modifier.layout0(k: () -> Float) = layout { p, c -> val a = p.measur
                 val high = maxHeight
                 if (song) {
                     val artist = remember(s.artist) { singers(s.artist).firstOrNull().orEmpty() }
-                    val more = remember(c.songs, s.id, artist) { c.songs.filter { it.id != s.id && artist.isNotEmpty() && artist in singers(it.artist) }.take(4) }
+                    val more = remember(c.songs, s.id, artist) { c.songs.filter { it.id != s.id && artist.isNotEmpty() && com.nortch.music.words.sings(it.artist, artist) }.take(4) }
                     Column(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - 2.2f * side.value).coerceIn(0f, 1f); compositingStrategy = CompositingStrategy.ModulateAlpha }.nestedScroll(remember { down(scope) }).verticalScroll(scroll)) {
                         // The first screenful: the cover takes what the buttons leave; the words peek in below.
                         Column(Modifier.fillMaxWidth().height((high - 62.dp).coerceAtLeast(500.dp))) {

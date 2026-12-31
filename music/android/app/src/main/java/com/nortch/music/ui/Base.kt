@@ -199,11 +199,12 @@ private val blank = Brush.linearGradient(listOf(Color(0xFF2B2833), Color(0xFF1A1
     Column(m.clip(shape)) { for (r in 0..1) Row(Modifier.weight(1f)) { for (i in 0..1) Cover(c[r * 2 + i], Modifier.weight(1f).aspectRatio(1f), big, none) } }
 }
 
-/** The notch with its four bars. */
+/** The switch, on, with music in it. */
 @Composable fun Mark(width: Dp, back: Color = Color.Black) = Canvas(Modifier.size(width, width * 0.6f)) {
     val u = size.width / 48f
-    drawPath(Path().apply { moveTo(0f, 0f); lineTo(48 * u, 0f); cubicTo(44 * u, 0f, 42 * u, 2 * u, 42 * u, 6 * u); lineTo(42 * u, 14 * u); cubicTo(42 * u, 23 * u, 37 * u, 28 * u, 29 * u, 28 * u); lineTo(19 * u, 28 * u); cubicTo(11 * u, 28 * u, 6 * u, 23 * u, 6 * u, 14 * u); lineTo(6 * u, 6 * u); cubicTo(6 * u, 2 * u, 4 * u, 0f, 0f, 0f) }, back)
-    listOf(Triple(15f, 8f, Hot), Triple(21f, 15f, Color(0xFFFFC15E)), Triple(27f, 11f, Mint), Triple(33f, 6f, Color(0xFF7DB4FF))).forEach { (x, h, c) -> drawRoundRect(c, Offset((x - 1.6f) * u, (14 - h / 2) * u), Size(3.2f * u, h * u), CornerRadius(1.6f * u)) }
+    drawRoundRect(back, Offset(0f, 0.9f * u), Size(48 * u, 27 * u), CornerRadius(13.5f * u))
+    listOf(Triple(11f, 7f, Color(0xFFFFC15E)), Triple(16.5f, 14f, Mint), Triple(22f, 9f, Color(0xFF7DB4FF))).forEach { (x, h, c) -> drawRoundRect(c, Offset((x - 1.5f) * u, (14.4f - h / 2) * u), Size(3f * u, h * u), CornerRadius(1.5f * u)) }
+    drawCircle(Hot, 9.8f * u, Offset(34.6f * u, 14.4f * u))
 }
 
 /** A person: their first letter in their color. */
@@ -223,6 +224,7 @@ sealed interface View {
     data object Liked : View
     data object Often : View
     data object Downloaded : View
+    data object Recent : View
     data object Friends : View
     data class Blend(val id: String) : View
     data object Bring : View
@@ -254,6 +256,8 @@ object Nav {
     /** Big letters over everything. */
     var sing by mutableStateOf(false)
     var libraryTab by mutableStateOf("all")
+    /** played or added. */
+    var recentTab by mutableStateOf("played")
     var sheet by mutableStateOf<(@Composable () -> Unit)?>(null)
     fun go(v: View) {
         now = false

@@ -48,20 +48,18 @@ import com.nortch.music.words.many
 import com.nortch.music.words.plain
 import com.nortch.music.words.singers
 
-private class Page(val kind: String, val title: String, val sub: String, val songs: List<Song>, val round: Boolean = false, val none: String = "", val list: Playlist? = null)
+private class Page(val kind: String, val title: String, val sub: String, val songs: List<Song>, val none: String = "", val list: Playlist? = null)
 
 /** An album, artist, playlist, genre… with its picture and color at the top. */
 @Composable fun Collection(v: View) {
     val c by Cloud.state.collectAsStateWithLifecycle()
     val d by Deck.state.collectAsStateWithLifecycle()
     val saved by Files.saved.collectAsStateWithLifecycle()
-    val albums = albums(c)
     val made = made(c)
     val key = if (v is View.Made) (made ?: 0) else if (v == View.Downloaded) saved.keys else 0
     val p = remember(v, c.songs, c.lists, c.liked, c.plays, key) {
         when (v) {
             is View.Album -> byTrack(c.songs.filter { it.album == v.name }).let { l -> Page("Album", v.name, l.flatMap { singers(it.artist) }.distinct().take(4).joinToString(", ") + (l.firstOrNull { it.year > 0 }?.let { " \u00b7 ${it.year}" } ?: ""), l) }
-            is View.Artist -> Page("Artist", v.name, "", c.songs.filter { v.name in singers(it.artist) }, true)
             is View.Tape -> c.lists.firstOrNull { it.id == v.id }?.let { l -> Page((if (l.rule != null) "Fills itself" else "Playlist") + if (l.together) ", together" else "", l.name, if (l.owner == c.me?.id) "" else "By " + (c.members.firstOrNull { it.id == l.owner }?.name ?: "a friend"), l.all(c), none = if (l.rule != null) "Nothing fits right now. Songs join by themselves once they do." else "Hold a song, then Add to playlist.", list = l) }
             View.Liked -> Page("Playlist", "Liked songs", "", c.songs.filter { it.id in c.liked }.sortedByDescending { c.liked[it.id] }, none = "Tap the heart on a song to keep it here.")
             is View.Made -> made?.firstOrNull { it.id == v.id }?.let { Page("Made for you", it.name, "${it.sub}. New every day.", it.songs) } ?: Page("Made for you", "Your mix", "", emptyList(), none = "Play some music first.")
@@ -79,12 +77,7 @@ private class Page(val kind: String, val title: String, val sub: String, val son
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), rows, contentPadding = PaddingValues(bottom = Below)) {
             item {
-                if (p != null && p.round) Box(Modifier.fillMaxWidth().height(330.dp)) {
-                    Cover(p.songs.face(p.title), Modifier.fillMaxSize(), true, RoundedCornerShape(0.dp))
-                    Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(0f to Color(0x66000000), 0.35f to Color.Transparent, 0.62f to Color(0x33000000), 1f to Ink)) }
-                    Tap(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.statusBarsPadding().padding(6.dp), Color.White) { Nav.back() }
-                    Title(p.title, Modifier.align(Alignment.BottomStart).padding(16.dp, 8.dp), 40.sp, 2, Color.White)
-                } else Box(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth()) {
                     // The picture's own colors behind it, gone before the songs begin.
                     if (first?.cover != null && v != View.Liked) Box(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent { drawContent(); drawRect(ramp(Color.Black, 0.35f, 1f, 0.95f, 0f), blendMode = BlendMode.DstIn) }) { Melted(first) }
                     else Canvas(Modifier.matchParentSize()) { drawRect(ramp(tint, 0f, 1f, 1f, 0f)) }
@@ -114,7 +107,6 @@ private class Page(val kind: String, val title: String, val sub: String, val son
                 item { Column(Modifier.padding(16.dp, 20.dp, 16.dp, 6.dp)) { Name("${many(p.list.want.size, "song")} not in your cloud yet"); Small("They join by themselves when someone adds them.", lines = 2) } }
                 items(p.list.want.take(200)) { w -> val x = Want.open(w); Small("${x.title}  \u00b7  ${x.artist}", Modifier.padding(16.dp, 5.dp), Color(0x80F3F0EA), 14.sp) }
             }
-            if (v is View.Artist) albums.filter { a -> a.songs.any { v.name in singers(it.artist) } }.let { theirs -> if (theirs.isNotEmpty()) shelf("Albums") { items(theirs, { it.name }) { AlbumTile(it) } } }
         }
         // Scrolled past the picture: the name stays at the top.
         AnimatedVisibility(stuck && p != null, enter = fadeIn(), exit = fadeOut()) {

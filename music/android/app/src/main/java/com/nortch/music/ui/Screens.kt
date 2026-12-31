@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.nortch.music.words.Lyrics
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
@@ -101,6 +102,8 @@ import com.nortch.music.words.long
 import com.nortch.music.words.many
 import com.nortch.music.words.plain
 import com.nortch.music.words.singers
+import com.nortch.music.words.spellings
+import com.nortch.music.words.who
 import com.nortch.music.words.size
 import com.nortch.music.work
 import java.util.Calendar
@@ -114,13 +117,14 @@ internal val Liked get() = Brush.linearGradient(listOf(Hot, Color(0xFFB5315F)))
 
 class Group(val name: String, val songs: List<Song>)
 /** An artist's picture: from a song of their own, before one they only join. */
-fun List<Song>.face(name: String) = (firstOrNull { it.cover != null && singers(it.artist).firstOrNull() == name } ?: firstOrNull { it.cover != null })?.cover
+fun List<Song>.face(name: String) = (firstOrNull { s -> s.cover != null && singers(s.artist).firstOrNull()?.let(::who) == who(name) } ?: firstOrNull { it.cover != null })?.cover
 internal fun group(songs: List<Song>, keys: (Song) -> List<String>): List<Group> {
     val m = LinkedHashMap<String, ArrayList<Song>>()
     for (s in songs) for (k in keys(s)) m.getOrPut(k) { ArrayList() } += s
     return m.map { Group(it.key, it.value) }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
 }
-@Composable fun artists(c: CloudState) = remember(c.songs) { group(c.songs) { singers(it.artist).distinct() } }
+/** (One singer, however the songs spell the name.) */
+@Composable fun artists(c: CloudState) = remember(c.songs) { spellings(c.songs.map { it.artist }).let { names -> group(c.songs) { s -> singers(s.artist).map { names.getValue(who(it)) }.distinct() } } }
 @Composable fun albums(c: CloudState) = remember(c.songs) { group(c.songs) { if (it.album.isEmpty()) emptyList() else listOf(it.album) } }
 private var madeFor: Triple<Any, Any, String>? = null
 private var madeNow = emptyList<Mix>()
@@ -153,9 +157,10 @@ internal val Wide = Modifier.width(146.dp)
 
 internal fun LazyListScope.shelf(title: String, more: (() -> Unit)? = null, row: LazyListScope.() -> Unit) = item(title) {
     Column(Modifier.padding(top = 26.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Title(title, Modifier.weight(1f), 21.sp, 1)
-            if (more != null) Small("Show all", Modifier.clip(CircleShape).clickable(onClick = more).padding(12.dp, 8.dp))
+        // (The whole title goes to all of them.)
+        Row(Modifier.padding(start = 8.dp, end = 8.dp).clip(RoundedCornerShape(10.dp)).then(if (more != null) Modifier.clickable(onClickLabel = "Show all", onClick = more) else Modifier).padding(8.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Title(title, Modifier.weight(1f, false), 22.sp, 1)
+            if (more != null) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(26.dp), Soft)
         }
         LazyRow(contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 0.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), content = row)
     }
@@ -296,7 +301,7 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
                     if (used.second > 0) Pill("Clear the rest") { work.launch(Dispatchers.IO) { Files.clearLately(); fresh++ } }
                 }
                 Spacer(Modifier.height(12.dp))
-                Small("Nortch Music ${BuildConfig.VERSION_NAME}. No ads, no tracking: only your cloud knows what you play.", lines = 3)
+                Small("Toggle ${BuildConfig.VERSION_NAME}. No ads, no tracking: only your cloud knows what you play.", lines = 3)
             }
         }
     }

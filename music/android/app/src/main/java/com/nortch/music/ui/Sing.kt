@@ -163,7 +163,7 @@ private suspend fun draw(s: Song, lines: List<String>, look: String): android.gr
     val gap = size * 0.22f
     var y = 270 + (900 - rows.sumOf { it.height } - (rows.size - 1) * gap) / 2
     for (r in rows) { g.save(); g.translate(80f, y); r.draw(g); g.restore(); y += r.height + gap }
-    cut("Nortch Music", 80f, 1274f, pen(body, 30f, 150))
+    cut("Toggle", 80f, 1274f, pen(body, 30f, 150))
     return out
 }
 private fun RectF2(l: Float, t: Float, r: Float, b: Float) = android.graphics.RectF(l, t, r, b)

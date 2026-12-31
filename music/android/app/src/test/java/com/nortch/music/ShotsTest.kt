@@ -143,6 +143,33 @@ class ShotsTest {
         File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** A real library: many songs that came alone, and singers written in more than one way. */
+    private fun big(fresh: Boolean = false): CloudState {
+        val d = demo()
+        val who = listOf("A.R. Mahesh", "A. R. Mahesh", "AR Mahesh", "Nila", "Nila, A.R. Mahesh", "Ravi Dev", "Tara Wells", "Tara Wells, Ravi Dev", "June Harbor", "Orin", "Bea Stone", "Kiran V", "Mo Field", "Yara", "Leo Marsh", "Zed", "Priya N", "Old Pier", "Hana", "Ilya", "Cass", "Dev & Asha")
+        val names = listOf("Harbor", "Lantern", "Saffron", "Window Seat", "First Rain", "Mango Street", "Low Tide", "Paper Moon", "Tin Roof", "Long Way", "Hill Station", "Kite Season")
+        val more = (0 until 170).map { i ->
+            val a = who[(i * 7) % who.size]
+            Song("b$i", names[i % 12] + if (i >= 12) " ${i / 12 + 1}" else "", a, if (i % 9 < 2) "Coast Road" else if (i % 4 == 0) "" else "Single $i", i, 2000 + i % 26, listOf("Pop", "Melody", "Folk")[i % 3], 200_000, "g$i", 5_000_000, "covers/art${(i * 5) % 8}.png", colors[(i * 5) % 8], by = if (fresh) "b" else "a", at = now - i * 1_300_000L)
+        }
+        val all = more + d.songs.map { if (fresh) it.copy(by = "b") else it }
+        return d.copy(songs = all, song = all.associateBy { it.id }, plays = if (fresh) emptyList() else (0..60).map { i -> Play(if (i % 5 == 0) "b2" else "b${(i * 11) % 90}", now - i * 4_100_000L, 180_000, "Phone") } , liked = if (fresh) emptyMap() else mapOf("b2" to now, "b7" to now - 5), lists = if (fresh) emptyList() else d.lists)
+    }
+    @Test fun bigLibrary() = shot("big-library", View.Library, state = big())
+    @Test fun bigAlbums() = shot("big-albums", View.Library, state = big()) { Nav.libraryTab = "albums" }
+    @Test fun bigArtists() = shot("big-artists", View.Library, state = big()) { Nav.libraryTab = "artists" }
+    @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi") fun bigArtist() = shot("big-artist", View.Artist("AR Mahesh"), state = big())
+    @Test fun recents() = shot("recents", View.Recent, state = big()) { Nav.recentTab = "played" }
+    @Test fun recentsAdded() = shot("recents-added", View.Recent, state = big(true)) { Nav.recentTab = "added" }
+    /** Someone new, whose friend brought all the songs. */
+    @Test @Config(qualifiers = "w360dp-h1500dp-xhdpi") fun homeNew() = shot("home-new", state = big(true))
+    private fun live() = demo().let { d -> val f = d.members[1].copy(now = com.nortch.music.cloud.Now("s2", 40_000, true, "Phone", now)); d.copy(members = listOf(d.members[0], f)) }
+    @Test fun homeLive() = shot("home-live", state = live()) { online() }
+    @Suppress("UNCHECKED_CAST") private fun online() { val f = Cloud::class.java.getDeclaredField("online"); f.isAccessible = true; (f.get(Cloud) as? MutableStateFlow<Boolean>)?.value = true }
+    /** The heart on the card floats up; many quick taps go as one note. */
+    @Test fun heartSent() = shot("heart-sent", state = live()) { online(); after = { rule.onNodeWithContentDescription("Send Dax a heart").performClick(); repeat(14) { rule.mainClock.advanceTimeByFrame() } } }
+    @Test fun lyricsLit() = shot("lyrics-lit", full = true, wait = 1500) { words(); at(7000); Nav.side = "lyrics"; after = { rule.runOnUiThread { at(8100) }; repeat(26) { rule.mainClock.advanceTimeByFrame() } } }
+
     @Test fun home() = shot("home")
     @Test fun homeFlat() = shot("home-flat", glass = false)
     @Test fun homeSlim() = shot("home-slim", swipes = 1)

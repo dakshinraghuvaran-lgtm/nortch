@@ -16,12 +16,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +41,7 @@ import com.nortch.music.cloud.Files
 import com.nortch.music.cloud.Song
 import com.nortch.music.play.Deck
 import com.nortch.music.words.Mix
+import com.nortch.music.words.hearty
 import com.nortch.music.words.many
 import java.util.Calendar
 
@@ -106,6 +110,19 @@ internal fun quicks(c: CloudState, albums: List<Group>): List<Quick> {
 }
 @Composable private fun Live(onClick: () -> Unit, icon: @Composable () -> Unit, text: String) = Row(Modifier.clip(CircleShape).background(Color(0xB3000000)).clickable(onClick = onClick).padding(14.dp, 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { icon(); Small(text, color = Paper, size = 14.sp) }
 
+/** The first time someone is here: the songs that are already waiting for them. */
+@Composable private fun Welcome(c: CloudState, from: com.nortch.music.cloud.Member?, n: Int) {
+    val some = remember(c.songs) { c.songs.distinctBy { it.cover }.filter { it.cover != null }.take(5) }
+    val color = deep(some.firstOrNull()?.color ?: 0xFFB5432F.toInt(), 0.16f)
+    var spot by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    Column(Modifier.padding(16.dp, 4.dp, 16.dp, 18.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(Hot.copy(alpha = 0.85f), color))).padding(18.dp), Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy((-14).dp)) { some.forEach { Cover(it.cover, Modifier.size(58.dp), shape = RoundedCornerShape(12.dp)) } }
+        Title(if (from != null && n > 0) "${from.name.substringBefore(' ')} put ${many(n, "song")} here for you" else "${many(c.songs.size, "song")} are waiting for you", size = 24.sp, color = Color.White)
+        Small("Press play. Likes, playlists and your own mixes start from here.", color = Color(0xD9FFFFFF), size = 14.sp, lines = 2)
+        Row(Modifier.padding(top = 4.dp).positioned { spot = it }.clip(CircleShape).background(Color.White).clickable { hearts(spot, 12); Deck.play(c.songs.shuffled(), null, "Everything") }.padding(16.dp, 11.dp, 20.dp, 11.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp), Color(0xFF1A1016)); Name("Play them", color = Color(0xFF1A1016)) }
+    }
+}
+
 @Composable fun Home() {
     val c by Cloud.state.collectAsStateWithLifecycle()
     val d by Deck.state.collectAsStateWithLifecycle()
@@ -121,13 +138,16 @@ internal fun quicks(c: CloudState, albums: List<Group>): List<Quick> {
     val made = made(c)
     // (Not after every song: a list that changes while you look at it is no help.)
     val picks = remember(c.songs, c.liked, now / (3 * 3_600_000L)) { com.nortch.music.words.picks(c.songs, c.song, c.plays, c.liked) }
-    val sent = c.notes.filter { it.to == c.me?.id && !it.seen && it.song in c.song }.take(3)
+    val sent = c.notes.filter { it.to == c.me?.id && !it.seen && it.song in c.song && !hearty(it.text) }.take(3)
+    // What the others brought, and for someone new: everything.
+    val theirs = remember(c.songs, c.me?.id) { c.songs.filter { it.by.isNotEmpty() && it.by != c.me?.id && now - it.at < 30 * 86_400_000L } }
+    val from = remember(theirs, c.members) { theirs.groupingBy { it.by }.eachCount().maxByOrNull { it.value }?.key?.let { id -> c.members.firstOrNull { it.id == id } } }
     val others = c.members.filter { it.id != c.me?.id }
     val cal = remember { Calendar.getInstance() }
     val month = cal.get(Calendar.MONTH)
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = Below)) {
         item("top") {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) { Hello(Modifier.weight(1f)); Tap(Icons.Rounded.Settings, "Settings") { Nav.go(View.Settings) } }
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) { Hello(Modifier.weight(1f)); Tap(Icons.Rounded.History, "Recents") { Nav.go(View.Recent) }; Tap(Icons.Rounded.Settings, "Settings") { Nav.go(View.Settings) } }
         }
         item("two") { ForTwo() }
         if (c.songs.isEmpty()) {
@@ -135,10 +155,14 @@ internal fun quicks(c: CloudState, albums: List<Group>): List<Quick> {
             return@LazyColumn
         }
         items(sent, { "n" + it.id }) { NoteCard(it, c, true) }
-        if (other != null || friends.isNotEmpty()) item("live") {
+        if (friends.isNotEmpty()) item("friends") {
+            if (friends.size == 1) LiveCard(friends[0], c, Modifier.padding(16.dp, 0.dp, 16.dp, 12.dp).fillMaxWidth())
+            else LazyRow(contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { items(friends, { it.id }) { LiveCard(it, c, Modifier.width(300.dp)) } }
+        }
+        if (c.plays.isEmpty() && c.songs.size > 7) item("first") { Welcome(c, from, theirs.size) }
+        if (other != null) item("live") {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 12.dp), Arrangement.spacedBy(10.dp)) {
                 if (other != null) Live({ Deck.takeOver(other) }, { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp), Hot) }, "Continue ${c.song[other.song]?.title}, from ${other.device}")
-                friends.forEach { f -> Live({ together(f) }, { Person(f, 24.dp) }, "${f.name} is listening to ${c.song[f.now!!.song]?.title}") }
             }
         }
         item("quick") {
@@ -146,6 +170,7 @@ internal fun quicks(c: CloudState, albums: List<Group>): List<Quick> {
                 quick.chunked(2).forEach { two -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { two.forEach { QuickTile(it, Modifier.weight(1f)) }; if (two.size == 1) Spacer(Modifier.weight(1f)) } }
             }
         }
+        if (theirs.size > 2) shelf("New from ${from?.name?.substringBefore(' ') ?: "your friends"}", { Nav.recentTab = "added"; Nav.go(View.Recent) }) { items(theirs.take(16), { it.id }) { s -> Tile(s.title, s.artist, listOf(s), Wide) { Deck.play(theirs, s.id, "New songs") } } }
         if (made != null) shelf("Made for you") {
             // (No keys: the row should start at its first one, also when more come in.)
             items(made.size) { i -> MixCard(made[i]) }
@@ -158,14 +183,16 @@ internal fun quicks(c: CloudState, albums: List<Group>): List<Quick> {
             val y = cal.get(Calendar.YEAR) - if (month == 0) 1 else 0
             Column(Modifier.padding(16.dp, 24.dp, 16.dp, 0.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Hot, Color(0xFFFFC15E), Mint))).clickable { Nav.go(View.Wrapped(y)) }.padding(20.dp, 18.dp)) { Title("Your $y Wrapped", size = 24.sp, color = OnHot); Small("See what you played this year", color = OnHot) }
         }
-        if (recent.size > 2) shelf("Recently played") { items(recent, { it.id }) { s -> Tile(s.title, s.artist, listOf(s), Modifier.width(112.dp)) { Deck.play(recent, s.id, "Recently played") } } }
+        if (recent.size > 2) shelf("Recently played", { Nav.recentTab = "played"; Nav.go(View.Recent) }) { items(recent, { it.id }) { s -> Tile(s.title, s.artist, listOf(s), Modifier.width(112.dp)) { Deck.play(recent, s.id, "Recently played") } } }
         if (repeat.size > 3) shelf("On repeat", { Nav.go(View.Often) }) { items(repeat.take(12)) { s -> Tile(s.title, s.artist, listOf(s), Wide) { Deck.play(repeat, s.id, "On repeat") } } }
         if (c.lists.isNotEmpty()) shelf("Your playlists", { Nav.libraryTab = "lists"; Nav.go(View.Library) }) {
             if (c.liked.isNotEmpty()) item { Tile("Liked songs", many(c.songs.count { it.id in c.liked }, "song"), emptyList(), Wide, liked = true) { Nav.go(View.Liked) } }
             items(c.lists.take(12), { it.id }) { ListTile(it, c) }
         }
-        shelf("New in your cloud", { Nav.libraryTab = "songs"; Nav.go(View.Library) }) { items(c.songs.take(14), { it.id }) { s -> Tile(s.title, s.artist, listOf(s), Wide) { Deck.play(c.songs, s.id, "All songs") } } }
-        if (albums.size > 1) shelf("Albums", { Nav.libraryTab = "albums"; Nav.go(View.Library) }) { items(albums.sortedByDescending { a -> a.songs.maxOf { it.at } }.take(12), { it.name }) { AlbumTile(it) } }
+        if (theirs.size < c.songs.size) shelf("New in your cloud", { Nav.recentTab = "added"; Nav.go(View.Recent) }) { items(c.songs.take(14), { it.id }) { s -> Tile(s.title, s.artist, listOf(s), Wide) { Deck.play(c.songs, s.id, "All songs") } } }
+        // (An album of one song is that song.)
+        val whole = albums.filter { it.songs.size > 1 }
+        if (whole.size > 1) shelf("Albums", { Nav.libraryTab = "albums"; Nav.go(View.Library) }) { items(whole.sortedByDescending { a -> a.songs.maxOf { it.at } }.take(12), { it.name }) { AlbumTile(it) } }
         if (artists.size > 1) shelf("Artists", { Nav.libraryTab = "artists"; Nav.go(View.Library) }) { items(artists.sortedByDescending { it.songs.size }.take(12), { it.name }) { ArtistTile(it) } }
     }
 }

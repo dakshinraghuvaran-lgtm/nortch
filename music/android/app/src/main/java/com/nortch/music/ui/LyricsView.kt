@@ -129,11 +129,11 @@ private class Waves {
     class One(val by: Float, val from: Int, val at: Long)
     val all = mutableStateListOf<One>()
     var now by mutableLongStateOf(0L)
-    fun of(i: Int): Float { var y = 0f; for (w in all) y += w.by * left((now - w.at) / 1e9f - 0.042f * (i - w.from).coerceIn(0, 9)); return y }
-    fun tidy() { all.removeAll { now - it.at > 1_500_000_000L } }
+    fun of(i: Int): Float { var y = 0f; for (w in all) y += w.by * left((now - w.at) / 1e9f - 0.052f * (i - w.from).coerceIn(0, 8)); return y }
+    fun tidy() { all.removeAll { now - it.at > 2_000_000_000L } }
     /** A spring on its way: 1 at the start, 0 where it rests. */
     private fun left(t: Float): Float = if (t <= 0f) 1f else exp(-Z * W * t) * (cos(D * t) + Z * W / D * sin(D * t))
-    private companion object { const val W = 10.5f; const val Z = 0.84f; val D = W * sqrt(1 - Z * Z) }
+    private companion object { const val W = 7.6f; const val Z = 0.9f; val D = W * sqrt(1 - Z * Z) }
 }
 
 @Composable private fun Timed(all: List<LLine>) {
@@ -141,7 +141,7 @@ private class Waves {
     val lines = remember(all) { if (all.isNotEmpty() && all[0].t > 5000 && all[0].text.isNotEmpty()) listOf(LLine(0, "")) + all else all }
     val byWord = remember(lines) { lines.any { it.ws.size > 1 } }
     val at = position(if (byWord) (if (Prefs.small) 60 else 32) else 80)
-    val now by remember(lines) { derivedStateOf { var a = 0; var b = lines.size; while (a < b) { val m = (a + b) / 2; if (lines[m].t <= at.value + 120) a = m + 1 else b = m }; a - 1 } }
+    val now by remember(lines) { derivedStateOf { var a = 0; var b = lines.size; while (a < b) { val m = (a + b) / 2; if (lines[m].t <= at.value + EARLY) a = m + 1 else b = m }; a - 1 } }
     val list = rememberLazyListState()
     val held by list.interactionSource.collectIsDraggedAsState()
     // Scrolled by hand: it stays there for a while.
@@ -170,21 +170,25 @@ private class Waves {
         }
         LazyColumn(
             Modifier.fillMaxWidth().layout { m, c -> val o = over.roundToPx(); val h = c.maxHeight + 2 * o; val p = m.measure(c.copy(minHeight = h, maxHeight = h)); layout(p.width, c.maxHeight) { p.place(0, -o) } }, list,
-            contentPadding = PaddingValues(start = 24.dp, end = 40.dp, top = 26.dp + over, bottom = maxHeight * 0.75f + over),
+            contentPadding = PaddingValues(start = 24.dp, end = 32.dp, top = 26.dp + over, bottom = maxHeight * 0.75f + over),
         ) {
             itemsIndexed(lines) { i, l -> LyricLine(l, i, now, lines.getOrNull(i + 1)?.t ?: (l.t + 6000), at, hands == 0L) { waves.of(i) } }
         }
     }
 }
-private val LINE = TextStyle(fontFamily = Head, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 37.sp, letterSpacing = (-0.2).sp)
+/** The lines move a little before they're sung, as one breathes in. */
+private const val EARLY = 220
+private val LINE = TextStyle(fontFamily = Head, fontWeight = FontWeight.Bold, fontSize = 33.sp, lineHeight = 40.sp, letterSpacing = (-0.4).sp)
+private val DIM = Color(0x57FFFFFF)
 @Composable private fun LyricLine(l: LLine, i: Int, now: Int, end: Long, at: State<Long>, soft: Boolean, late: () -> Float) {
-    val c by animateColorAsState(if (i == now) Color.White else if (i < now) Color(0x5CFFFFFF) else Color(0x70FFFFFF), tween(if (i == now) 160 else 420), label = "line")
+    val c by animateColorAsState(if (i == now) Color.White else if (i < now && soft) Color(0x33FFFFFF) else DIM, tween(if (i == now) 260 else 650), label = "line")
     // The line being sung is a little larger; the others are out of focus, where the phone can do that easily.
-    val z by animateFloatAsState(if (i == now) 1f else 0.94f, spring(0.7f, 260f), label = "size")
-    val far by animateFloatAsState(if (android.os.Build.VERSION.SDK_INT < 31 || Prefs.small || !soft || now < 0) 0f else abs(i - now).coerceAtMost(5) * 1.1f, label = "far")
-    Column(Modifier.fillMaxWidth().graphicsLayer { translationY = late(); scaleX = z; scaleY = z; transformOrigin = TransformOrigin(0f, 0.5f); renderEffect = if (far > 0.3f) BlurEffect(far.dp.toPx(), far.dp.toPx(), TileMode.Decal) else null }.clickable(null, null) { Deck.seek(l.t) }.padding(vertical = 10.dp)) {
+    val z by animateFloatAsState(if (i == now) 1f else 0.95f, spring(0.85f, 120f), label = "size")
+    val far by animateFloatAsState(if (android.os.Build.VERSION.SDK_INT < 31 || Prefs.small || !soft || now < 0) 0f else abs(i - now).coerceAtMost(5) * 1.5f, tween(500), label = "far")
+    Column(Modifier.fillMaxWidth().graphicsLayer { translationY = late(); scaleX = z; scaleY = z; transformOrigin = TransformOrigin(0f, 0.5f); renderEffect = if (far > 0.3f) BlurEffect(far.dp.toPx(), far.dp.toPx(), TileMode.Decal) else null }.clickable(null, null) { Deck.seek(l.t) }.padding(vertical = 14.dp)) {
         if (l.text.isEmpty()) { if (end - l.t > 2500) Dots(l.t, end, i == now, at) }
         else if (i == now && l.ws.size > 1 && l.ws.size == remember(l) { spans(l.text) }.size) Sung(l, end, at)
+        else if (i == now && !still && !Prefs.small) Lit(l, end)
         else Text(l.text, color = c, style = LINE)
         if (l.sub.isNotEmpty()) Small(l.sub, Modifier.padding(top = 3.dp), c, 16.sp, 3)
     }
@@ -195,6 +199,16 @@ private val LINE = TextStyle(fontFamily = Head, fontWeight = FontWeight.Bold, fo
     val p = if (on) ((at.value - from) / (to - from - 300f).coerceAtLeast(1f)).coerceIn(0f, 1f) else 0f
     val breath = if (on && !still) 1f + 0.11f * sin(at.value / 1000f * PI.toFloat() * 0.9f) else 1f
     for (k in 0..2) drawCircle(Color.White.copy(alpha = if (on) 0.3f + 0.7f * (p * 3 - k).coerceIn(0f, 1f) else 0.3f), 6.dp.toPx() * breath, androidx.compose.ui.geometry.Offset((9 + k * 24).dp.toPx(), center.y))
+}
+
+/** Only the line's start is known: light runs through it once, in reading order, and it stays lit. */
+@Composable private fun Lit(l: LLine, end: Long) {
+    val ms = remember(l) { ((end - l.t) * 0.4f).toLong().coerceIn(260, 900) }
+    val words = remember(l) { spans(l.text) }
+    val line = remember(l) { l.copy(ws = words.map { l.t + ms * it.first / l.text.length.coerceAtLeast(1) }) }
+    val at = remember(l) { mutableLongStateOf(l.t - 90) }
+    LaunchedEffect(l) { val from = withFrameNanos { it }; while (at.longValue < l.t + ms) at.longValue = l.t - 90 + withFrameNanos { it - from } / 1_000_000 }
+    Sung(line, l.t + ms + 1, at)
 }
 
 /** Where each word is in its line. */
@@ -223,7 +237,7 @@ internal fun spans(t: String): List<IntRange> { val out = ArrayList<IntRange>();
         val edge = 9.dp.toPx() * if (k == l.ws.lastIndex && q >= 1f) 0.01f else 1f
         if (row > 0) clipRect(bottom = t.getLineTop(row)) { drawText(t, Color.White) }
         clipRect(top = t.getLineTop(row), bottom = t.getLineBottom(row)) { drawText(t, Brush.horizontalGradient(if (rtl) listOf(Color.Transparent, Color.White) else listOf(Color.White, Color.Transparent), x - edge, x + edge), alpha = 1f) }
-    }, Color(0x70FFFFFF), style = LINE, onTextLayout = { lay = it })
+    }, DIM, style = LINE, onTextLayout = { lay = it })
 }
 
 /* ---------------- what you can do with them ---------------- */

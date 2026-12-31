@@ -20,7 +20,7 @@ class PlayTile : TileService() {
     override fun onStartListening() {
         watch = work.launch(Dispatchers.Main) {
             combine(Deck.state, Cloud.state) { d, c -> d.on to c.song[d.song]?.title }.distinctUntilChanged().collect { (on, title) ->
-                qsTile?.apply { state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE; label = title ?: "Nortch Music"; if (Build.VERSION.SDK_INT >= 29) subtitle = if (on) "Playing" else "Tap to play"; updateTile() }
+                qsTile?.apply { state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE; label = title ?: "Toggle"; if (Build.VERSION.SDK_INT >= 29) subtitle = if (on) "Playing" else "Tap to play"; updateTile() }
             }
         }
     }

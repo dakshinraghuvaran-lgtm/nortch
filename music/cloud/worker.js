@@ -1,4 +1,4 @@
-// Nortch Music: the song files, on Cloudflare. Paste this into a Worker.
+// Toggle: the song files, on Cloudflare. Paste this into a Worker.
 // It needs: a variable PROJECT (the Firebase project's ID) and a store for the files, either an
 // R2 bucket bound as SONGS (10 GB free) or a KV namespace bound as KV (1 GB free, no card).
 // It has no secrets: whoever asks shows their Firebase sign-in, and Firebase says if they're a member.
@@ -70,9 +70,9 @@ export function rangeOf(header, size) {
  * k (Firebase's public web key), p (the project), to (the app, or its port on the PC), s (a secret
  * the app made up). The sign-in goes back locked with that secret, so only that app can use it.
  */
-const PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nortch Music</title>
+const PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Toggle</title>
 <style>:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:18px;text-align:center;font:17px/1.5 system-ui,sans-serif;color:#f3f0ea;background:radial-gradient(900px 600px at 50% -10%,#ff7a5966,transparent 70%),#0e0d12;padding:24px;box-sizing:border-box}h1{font-size:30px;margin:0}p{margin:0;color:#c9c3d0;max-width:26em}button,a{font:600 17px system-ui,sans-serif;color:#21100a;background:#ff7a59;border:0;border-radius:99px;padding:14px 28px;cursor:pointer;text-decoration:none}[hidden]{display:none}</style>
-<h1>Nortch Music</h1><p id="t">Sign in with your Google account, then you go straight back to the app.</p><button id="b" disabled>Continue with Google</button><a id="a" hidden>Back to the app</a>
+<h1>Toggle</h1><p id="t">Sign in with your Google account, then you go straight back to the app.</p><button id="b" disabled>Continue with Google</button><a id="a" hidden>Back to the app</a>
 <script type="module">
 const q = new URLSearchParams(location.hash.slice(1)), t = document.getElementById("t"), b = document.getElementById("b"), a = document.getElementById("a");
 history.replaceState(null, "", location.pathname);
@@ -113,7 +113,7 @@ try {
 export async function handle(req, env, check = whoIs) {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   const url = new URL(req.url);
-  if (url.pathname === "/") return say(200, "Nortch Music is working.");
+  if (url.pathname === "/") return say(200, "Toggle is working.");
   if (url.pathname === "/sign-in") return new Response(PAGE, { headers: { "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "strict-origin", "X-Frame-Options": "DENY" } });
   const key = decodeURIComponent(url.pathname.slice(1));
   if (!/^[\w-]{1,128}\/[\w.-]{1,100}$/.test(key)) return say(404, "not found");

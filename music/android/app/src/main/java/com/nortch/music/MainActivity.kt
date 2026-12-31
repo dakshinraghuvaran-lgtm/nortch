@@ -135,6 +135,7 @@ class MainActivity : ComponentActivity() {
         if (c.phase == Phase.In && c.loaded) Letter()
         Saying(Modifier.align(Alignment.Center).padding(bottom = 90.dp))
         Nav.timing?.let { (s, text) -> BackHandler { Nav.timing = null }; TapAlong(s, text) }
+        LoveComes()
         Hearts()
         val t by toasts.collectAsStateWithLifecycle()
         var shown by remember { mutableStateOf(false) }
@@ -192,6 +193,8 @@ class MainActivity : ComponentActivity() {
                         View.Stats -> Stats()
                         View.Guess -> Guess()
                         View.Tidy -> Tidy()
+                        View.Recent -> Recent()
+                        is View.Artist -> ArtistPage(x.name)
                         View.Wake -> WakePage()
                         is View.Order -> Order(x.id)
                         else -> Collection(x)

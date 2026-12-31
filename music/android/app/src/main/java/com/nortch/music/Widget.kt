@@ -54,7 +54,7 @@ class Widget : AppWidgetProvider() {
                 val v = RemoteViews(app.packageName, R.layout.widget)
                 v.setImageViewBitmap(R.id.hello, hello("Hi $who ", (if (d.on) FACES["dance"] else FACES["hi"])!!.first, hue))
                 v.setContentDescription(R.id.hello, "Hi $who")
-                v.setTextViewText(R.id.title, s?.title ?: "Nortch Music")
+                v.setTextViewText(R.id.title, s?.title ?: "Toggle")
                 v.setTextViewText(R.id.artist, s?.artist ?: "Tap to open")
                 val pic = s?.cover?.let { runCatching { Files.coverBitmap(it) }.getOrNull() }
                 if (pic != null) v.setImageViewBitmap(R.id.cover, round(pic)) else v.setImageViewResource(R.id.cover, R.drawable.ic_widget_blank)
