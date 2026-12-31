@@ -111,7 +111,7 @@ fun rain(n: Int) {
         val each = when (name) { "dance" -> 430L; "night" -> 900L; else -> 0L }
         while (true) { delay(if (each > 0) each else if (shut) 170 else 1900 + Random.nextLong(1800)); shut = !shut }
     }
-    Text(if (shut) b else a, m.clearAndSetSemantics { }, color, size, fontFamily = Symbols, maxLines = 1, softWrap = false)
+    Text(if (shut) b else a, m.clearAndSetSemantics { }, color, fontSize = size, fontFamily = Symbols, maxLines = 1, softWrap = false)
 }
 
 fun today(): String = Calendar.getInstance().run { "%02d-%02d".format(java.util.Locale.US, get(Calendar.MONTH) + 1, get(Calendar.DAY_OF_MONTH)) }
@@ -152,7 +152,7 @@ fun today(): String = Calendar.getInstance().run { "%02d-%02d".format(java.util.
         val size = (g.text.length + g.name.length).let { if (it > 21) 20 else if (it > 13) 22 else 29 }.sp
         // (The letters to come already have their place, so nothing moves.)
         Text(buildAnnotatedString { append(g.text.take(seen)); pushStyle(SpanStyle(Color.Transparent)); append(g.text.drop(seen)); pop() }, color = Paper, fontSize = size, fontFamily = Head, fontWeight = FontWeight.Bold, lineHeight = size * 1.2)
-        if (g.name.isNotEmpty()) Text(g.name, Modifier.graphicsLayer { scaleX = 0.4f + 0.6f * pop.value; scaleY = scaleX; alpha = pop.value.coerceIn(0f, 1f); translationY = (1 - pop.value) * 24 }, Hot, size, fontFamily = Head, fontWeight = FontWeight.Bold, lineHeight = size * 1.2, maxLines = 1)
+        if (g.name.isNotEmpty()) Text(g.name, Modifier.graphicsLayer { scaleX = 0.4f + 0.6f * pop.value; scaleY = scaleX; alpha = pop.value.coerceIn(0f, 1f); translationY = (1 - pop.value) * 24 }, Hot, fontSize = size, fontFamily = Head, fontWeight = FontWeight.Bold, lineHeight = size * 1.2, maxLines = 1)
         Box(
             Modifier.align(Alignment.CenterVertically).onGloballyPositioned { spot = it.boundsInRoot().center }.graphicsLayer { alpha = peek.value.coerceIn(0f, 1f); scaleX = jump.value * (0.5f + 0.5f * peek.value); scaleY = scaleX; rotationZ = (jump.value - 1) * 30 }
                 .clickable(null, null) {

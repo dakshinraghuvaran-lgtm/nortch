@@ -104,7 +104,7 @@ private class Sums(val span: Span, val bars: List<Bar>, val before: Long, val da
                 val most = s.bars.maxOf { it.ms }
                 Top2(if (spanNow == "week" || spanNow == "month") "Day by day" else "Month by month", s.bars.getOrNull(tip)?.let { "${least(it.ms)}, ${it.name}" } ?: "Most: ${least(most)}", tip >= 0)
                 Bars2(s.bars.map { it.ms }, s.bars.lastIndex, tip, 130) { tip = if (it == tip) -1 else it }
-                if (s.bars.size <= 12) Row { s.bars.forEachIndexed { i, b -> Text(b.short, Modifier.weight(1f), if (i == s.bars.lastIndex) Paper else Soft, 12.sp, fontFamily = Body, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1) } }
+                if (s.bars.size <= 12) Row { s.bars.forEachIndexed { i, b -> Text(b.short, Modifier.weight(1f), if (i == s.bars.lastIndex) Paper else Soft, fontSize = 12.sp, fontFamily = Body, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1) } }
                 else Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { listOf(0, s.bars.size / 2, s.bars.lastIndex).forEach { Small(date(s.bars[it].from, if (spanNow == "month") "d MMM" else "MMM yyyy"), size = 12.sp) } }
             }
         }
@@ -177,7 +177,7 @@ private val ICONS = mapOf("hour" to Icons.Rounded.HourglassTop, "ten" to Icons.R
     val scroll = rememberScrollState(Int.MAX_VALUE)
     Column(Modifier.horizontalScroll(scroll)) {
         val weeks = (list.size + 6) / 7
-        Row { for (w in 0 until weeks) { val at = list[w * 7].first; Box(Modifier.width(16.dp).height(18.dp)) { if (date(at, "d").toInt() <= 7) Text(date(at, "MMM"), Modifier.requiredWidth(40.dp).offset(12.dp), Soft, 11.5.sp, fontFamily = Body, maxLines = 1) } } }
+        Row { for (w in 0 until weeks) { val at = list[w * 7].first; Box(Modifier.width(16.dp).height(18.dp)) { if (date(at, "d").toInt() <= 7) Text(date(at, "MMM"), Modifier.requiredWidth(40.dp).offset(12.dp), Soft, fontSize = 11.5.sp, fontFamily = Body, maxLines = 1) } } }
         Canvas(Modifier.size((weeks * 16).dp, 112.dp).pointerInput(list) { detectTapGestures { val i = (it.x / 16.dp.toPx()).toInt() * 7 + (it.y / 16.dp.toPx()).toInt().coerceIn(0, 6); tip = if (i > list.lastIndex || i == tip) -1 else i } }.semantics { contentDescription = "Music on ${many(on, "day")} in the last year" }) {
             val u = 16.dp.toPx()
             list.forEachIndexed { i, (_, ms) -> val o = Offset(i / 7 * u, i % 7 * u); drawRoundRect(shade(ms), o, Size(u * 0.82f, u * 0.82f), CornerRadius(u * 0.22f)); if (i == tip) drawRoundRect(Color.White, o, Size(u * 0.82f, u * 0.82f), CornerRadius(u * 0.22f), Stroke(1.5.dp.toPx())) }

@@ -101,7 +101,7 @@ fun together(m: Member) { Nav.now = false; Deck.follow(m.id); say("You're listen
             }
             Row(Modifier.fillMaxWidth()) {
                 val f = remember(span) { SimpleDateFormat(if (span == "7") "EEE" else "d", Locale.ENGLISH) }
-                if (span == "7") list.forEach { Text(f.format(Date(it.at)), Modifier.weight(1f), if (it.day == now) Paper else Soft, 12.sp, fontFamily = Body, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+                if (span == "7") list.forEach { Text(f.format(Date(it.at)), Modifier.weight(1f), if (it.day == now) Paper else Soft, fontSize = 12.sp, fontFamily = Body, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
                 else listOf(0, 7, 14, 21, 29).forEachIndexed { i, x -> if (i > 0) Spacer(Modifier.weight(1f)); Small(SimpleDateFormat("d MMM", Locale.ENGLISH).format(Date(list[x].at)), size = 12.sp) }
             }
             Tabs(listOf("7" to "Week", "30" to "Month"), span) { span = it }

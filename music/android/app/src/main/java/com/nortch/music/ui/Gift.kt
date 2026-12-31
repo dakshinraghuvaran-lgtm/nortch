@@ -170,7 +170,7 @@ fun addOurs(to: String, song: String) {
 @Composable fun Words(text: String) = text.lines().forEachIndexed { i, l ->
     val a = remember(l) { Animatable(if (still) 1f else 0f) }
     LaunchedEffect(l) { delay(300L + i * 260); a.animateTo(1f, tween(700)) }
-    Text(l.ifEmpty { " " }, Modifier.graphicsLayer { alpha = a.value; translationY = (1 - a.value) * 30 }, Paper, 19.sp, fontFamily = Body, lineHeight = 30.sp)
+    Text(l.ifEmpty { " " }, Modifier.graphicsLayer { alpha = a.value; translationY = (1 - a.value) * 30 }, Paper, fontSize = 19.sp, fontFamily = Body, lineHeight = 30.sp)
 }
 
 /** The hidden playlist. */

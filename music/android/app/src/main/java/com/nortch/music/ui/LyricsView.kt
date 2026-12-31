@@ -284,7 +284,7 @@ private fun toLrc(l: List<Pair<Long, String>>) = l.joinToString("\n") { (t, x) -
         Melted(s)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) { Tap(Icons.Rounded.Close, "Stop", tint = Paper) { Nav.timing = null }; Column(Modifier.weight(1f)) { Name("Tap when each line starts"); Small("Anywhere on the screen. ${at.size} of ${lines.size}", color = Color(0xCCFFFFFF)) } }
-            Box(Modifier.weight(1f)) { Fading { LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(24.dp, 30.dp, 24.dp, 500.dp), userScrollEnabled = false) { itemsIndexed(lines) { i, l -> Text(l, Modifier.padding(vertical = 9.dp), if (i == at.size) Color.White else if (i < at.size) Hot else Color(0x66FFFFFF), 26.sp, fontFamily = Head, fontWeight = FontWeight.Bold, lineHeight = 33.sp) } } } }
+            Box(Modifier.weight(1f)) { Fading { LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(24.dp, 30.dp, 24.dp, 500.dp), userScrollEnabled = false) { itemsIndexed(lines) { i, l -> Text(l, Modifier.padding(vertical = 9.dp), if (i == at.size) Color.White else if (i < at.size) Hot else Color(0x66FFFFFF), fontSize = 26.sp, fontFamily = Head, fontWeight = FontWeight.Bold, lineHeight = 33.sp) } } } }
             Row(Modifier.padding(20.dp, 12.dp), Arrangement.spacedBy(10.dp)) {
                 Pill("Start over", Modifier.weight(1f)) { begin() }
                 if (at.size < lines.size) Pill("One back", Modifier.weight(1f), on = at.isNotEmpty()) { at.removeAt(at.lastIndex); Deck.seek((at.lastOrNull() ?: 0) - 1000) }

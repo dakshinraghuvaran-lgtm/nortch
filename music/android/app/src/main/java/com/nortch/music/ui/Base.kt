@@ -117,11 +117,11 @@ val Body = FontFamily(Font(R.font.figtree_400, FontWeight.Normal), Font(R.font.f
 /* ---------------- words ---------------- */
 
 @Composable fun Title(text: String, m: Modifier = Modifier, size: TextUnit = 30.sp, lines: Int = 3, color: Color = Color.Unspecified) =
-    Text(text, m, color, size, fontFamily = Head, fontWeight = FontWeight.Bold, lineHeight = size * 1.14, letterSpacing = (-0.3).sp, maxLines = lines, overflow = TextOverflow.Ellipsis)
+    Text(text, m, color, fontSize = size, fontFamily = Head, fontWeight = FontWeight.Bold, lineHeight = size * 1.14, letterSpacing = (-0.3).sp, maxLines = lines, overflow = TextOverflow.Ellipsis)
 @Composable fun Name(text: String, m: Modifier = Modifier, color: Color = Color.Unspecified, size: TextUnit = 15.5.sp, lines: Int = 1) =
-    Text(text, m, color, size, fontFamily = Body, fontWeight = FontWeight.SemiBold, maxLines = lines, overflow = TextOverflow.Ellipsis, lineHeight = size * 1.3)
+    Text(text, m, color, fontSize = size, fontFamily = Body, fontWeight = FontWeight.SemiBold, maxLines = lines, overflow = TextOverflow.Ellipsis, lineHeight = size * 1.3)
 @Composable fun Small(text: String, m: Modifier = Modifier, color: Color = Soft, size: TextUnit = 13.5.sp, lines: Int = 1, middle: Boolean = false) =
-    Text(text, m, color, size, fontFamily = Body, textAlign = if (middle) androidx.compose.ui.text.style.TextAlign.Center else null, maxLines = lines, overflow = TextOverflow.Ellipsis, lineHeight = size * 1.35)
+    Text(text, m, color, fontSize = size, fontFamily = Body, textAlign = if (middle) androidx.compose.ui.text.style.TextAlign.Center else null, maxLines = lines, overflow = TextOverflow.Ellipsis, lineHeight = size * 1.35)
 
 /* ---------------- things to tap ---------------- */
 
@@ -178,7 +178,7 @@ val Body = FontFamily(Font(R.font.figtree_400, FontWeight.Normal), Font(R.font.f
 @Composable fun Empty(title: String, text: String, m: Modifier = Modifier, content: @Composable () -> Unit = {}) =
     Column(m.fillMaxWidth().padding(horizontal = 36.dp, vertical = 70.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
         Title(title, size = 23.sp)
-        Text(text, Modifier.widthIn(max = 320.dp).padding(bottom = 10.dp), Soft, 15.sp, fontFamily = Body, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 21.sp)
+        Text(text, Modifier.widthIn(max = 320.dp).padding(bottom = 10.dp), Soft, fontSize = 15.sp, fontFamily = Body, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 21.sp)
         content()
     }
 
