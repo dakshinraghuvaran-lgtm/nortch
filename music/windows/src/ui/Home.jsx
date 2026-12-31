@@ -1,15 +1,17 @@
 /* The first page. (Android: ui/Home.kt.) */
 import { useMemo } from "react";
-import { Play, Upload } from "lucide-react";
+import { History, Play, Upload } from "lucide-react";
 import { cloud, device, left } from "../lib/cloud.js";
-import { follow, playList, takeOver, toggle } from "../lib/player.js";
+import { playList, takeOver, toggle } from "../lib/player.js";
 import { mixes, picks } from "../lib/mix.js";
-import { clock } from "../lib/words.js";
-import { Cover, Empty, go, Mark, Mosaic, openMenu } from "./bits.jsx";
+import { clock, many } from "../lib/words.js";
+import { hearty } from "../lib/recent.js";
+import { Cover, Empty, go, Mark, Mosaic, openMenu, Tap } from "./bits.jsx";
 import { albumCard, artistCard, byTrack, coverOf, LikedArt, LikedCard, listCard, ListArt, PlayOn, Shelf, SongCard, useAlbums, useArtists, useLiked, useLists, usePlaying, useRecent } from "./cards.jsx";
 import { deep } from "./art.jsx";
 import { Artists, LikeButton, songMenu } from "./Songs.jsx";
-import { Face, Hello } from "./Hello.jsx";
+import { Face, hearts, Hello } from "./Hello.jsx";
+import { LiveCard } from "./Love.jsx";
 import { Note, Person } from "./Friends.jsx";
 import { ForTwo } from "./Gift.jsx";
 
@@ -64,6 +66,18 @@ function Pick({ s, all }) {
   );
 }
 
+/** The first time someone is here: the songs that are already waiting for them. */
+function Welcome({ songs, from, n }) {
+  const some = [...new Map(songs.filter((s) => s.cover).map((s) => [s.cover, s])).values()].slice(0, 6);
+  const start = (e) => { hearts(e.clientX, e.clientY, 12); const ids = songs.map((s) => s.id); for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } playList(ids, null, { label: "Everything", view: { at: "library", tab: "songs" } }); };
+  return (
+    <section className="welcome" style={{ "--c": deep(some[0]?.color || "#b5432f", 0.16) }}>
+      <div><h2>{from && n ? `${from.name.split(" ")[0]} put ${many(n, "song")} here for you` : `${many(songs.length, "song")} are waiting for you`}</h2><p>Press play. Likes, playlists and your own mixes start from here.</p><button className="btn" onClick={start}><Play fill="currentColor" />Play them</button></div>
+      <span className="fan">{some.map((s) => <Cover key={s.id} path={s.cover} />)}</span>
+    </section>
+  );
+}
+
 export function Home() {
   const v = cloud.use(), { songs, song, me, mine, loaded, members, liked, notes, plays } = v, lists = useLists(), likes = useLiked();
   const { recent, often } = useRecent();
@@ -77,21 +91,27 @@ export function Home() {
   }
   const last = left({ me, mine });
   const other = last?.song && last.device !== device() && Date.now() - last.at < 12 * 36e5 && song[last.song] ? last : null;
-  const sent = notes.filter((n) => n.to === me.id && !n.seen && song[n.song]).slice(0, 3);
+  const sent = notes.filter((n) => n.to === me.id && !n.seen && song[n.song] && !hearty(n.text)).slice(0, 3);
+  // What the others brought, and for someone new: everything.
+  const theirs = songs.filter((s) => s.by && s.by !== me.id && Date.now() - (s.at || 0) < 30 * 864e5), brought = {};
+  for (const s of theirs) brought[s.by] = (brought[s.by] || 0) + 1;
+  const giver = members.find((m) => m.id === Object.entries(brought).sort((a, b) => b[1] - a[1])[0]?.[0]);
   const others = members.filter((m) => m.id !== me.id);
   const friends = others.filter((m) => m.now?.on && Date.now() - m.now.at < 100000 && song[m.now.song]);
-  const fresh = [...albums].sort((a, b) => Math.max(...b.songs.map((s) => s.at || 0)) - Math.max(...a.songs.map((s) => s.at || 0))).slice(0, 12);
+  const fresh = albums.filter((a) => a.songs.length > 1).sort((a, b) => Math.max(...b.songs.map((s) => s.at || 0)) - Math.max(...a.songs.map((s) => s.at || 0))).slice(0, 12);
   const now = new Date(), year = now.getFullYear() - (now.getMonth() ? 0 : 1), RECENT = { label: "Recently played", view: { at: "home" } };
   return (
     <div className="page home">
-      <Hello />
+      <div className="split"><Hello /><Tap label="Recents" onClick={() => go({ at: "recent" })}><History /></Tap></div>
       <ForTwo />
       {sent.map((n) => <Note key={n.id} n={n} big />)}
-      {(other || friends.length > 0) && <div className="live">
-        {other && <button className="chip" onClick={() => takeOver(other)}><Play fill="currentColor" /><span>Continue <b>{song[other.song].title}</b> from {other.device} at {clock(other.ms)}</span></button>}
-        {friends.map((f) => <button key={f.id} className="chip" onClick={() => follow(f.id)} title={`Listen together with ${f.name}`}><Person m={f} size={26} /><span>{f.name} is listening to <b>{song[f.now.song].title}</b></span></button>)}
+      {friends.length > 0 && <div className="lives">{friends.map((f) => <LiveCard key={f.id} m={f} />)}</div>}
+      {!plays.length && songs.length > 7 && <Welcome songs={songs} from={giver} n={theirs.length} />}
+      {other && <div className="live">
+        <button className="chip" onClick={() => takeOver(other)}><Play fill="currentColor" /><span>Continue <b>{song[other.song].title}</b> from {other.device} at {clock(other.ms)}</span></button>
       </div>}
       <div className="tiles">{quick.map((q) => <Tile key={q.key} q={q} />)}</div>
+      {theirs.length > 2 && <Shelf title={`New from ${giver?.name.split(" ")[0] || "your friends"}`} more={{ at: "recent", tab: "added" }}>{theirs.slice(0, 16).map((s) => <SongCard key={s.id} s={s} all={theirs} label="New songs" view={{ at: "recent", tab: "added" }} />)}</Shelf>}
       {(made.length > 0 || others.length > 0) && <Shelf title="Made for you" className="talls">
         {made.map((m) => <MixCard key={m.id} m={m} />)}
         {others.slice(0, 4).map((m) => <Tall key={m.id} name={`You + ${m.name.split(" ")[0]}`} sub="What you both like, in one list" color={`hsl(${m.hue || 0} 45% 20%)`} view={{ at: "blend", id: m.id }}><span className="cover flat blendart" style={{ background: `linear-gradient(140deg, hsl(${me.hue || 0} 50% 42%), hsl(${m.hue || 0} 45% 20%))` }}><Person m={me} size={82} /><Person m={m} size={82} /></span></Tall>)}
@@ -100,10 +120,10 @@ export function Home() {
       </Shelf>}
       {first.length > 7 && <Shelf title="Quick picks" className="picksline" action={<button className="btn small" onClick={() => playList(first.map((s) => s.id), null, { label: "Quick picks", view: { at: "home" } })}><Play fill="currentColor" />Play all</button>}>{first.map((s) => <Pick key={s.id} s={s} all={first} />)}</Shelf>}
       {(now.getMonth() === 11 || now.getMonth() === 0) && recent.length > 0 && <button className="wrapcall" onClick={() => go({ at: "wrapped", id: year })}><b>Your {year} Wrapped</b><span>See what you played this year</span></button>}
-      {recent.length > 2 && <Shelf title="Recently played">{recent.slice(0, 14).map((s) => <SongCard key={s.id} s={s} all={recent.slice(0, 14)} {...RECENT} />)}</Shelf>}
+      {recent.length > 2 && <Shelf title="Recently played" more={{ at: "recent" }}>{recent.slice(0, 14).map((s) => <SongCard key={s.id} s={s} all={recent.slice(0, 14)} {...RECENT} />)}</Shelf>}
       {often.length > 3 && <Shelf title="On repeat" more={{ at: "often" }}>{often.slice(0, 12).map((s) => <SongCard key={s.id} s={s} all={often} label="On repeat" view={{ at: "often" }} />)}</Shelf>}
       {(lists.length > 0 || likes.length > 0) && <Shelf title="Your playlists" more={{ at: "library", tab: "playlists" }}>{likes.length > 0 && <LikedCard songs={likes} />}{lists.slice(0, 12).map(listCard)}</Shelf>}
-      <Shelf title="New in your cloud" more={{ at: "library", tab: "songs" }}>{songs.slice(0, 14).map((s) => <SongCard key={s.id} s={s} all={songs} label="All songs" view={{ at: "library", tab: "songs" }} />)}</Shelf>
+      {theirs.length < songs.length && <Shelf title="New in your cloud" more={{ at: "recent", tab: "added" }}>{songs.slice(0, 14).map((s) => <SongCard key={s.id} s={s} all={songs} label="All songs" view={{ at: "library", tab: "songs" }} />)}</Shelf>}
       {fresh.length > 1 && <Shelf title="Albums" more={{ at: "library", tab: "albums" }}>{fresh.map(albumCard)}</Shelf>}
       {artists.length > 1 && <Shelf title="Artists" more={{ at: "library", tab: "artists" }}>{[...artists].sort((a, b) => b.songs.length - a.songs.length).slice(0, 12).map(artistCard)}</Shelf>}
     </div>

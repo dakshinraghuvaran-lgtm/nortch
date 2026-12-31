@@ -67,7 +67,7 @@ function useLine(rows) {
   return i;
 }
 
-const SPRING = spring(10.5, 0.84, 950), UP = 0.34;
+const SPRING = spring(7.6, 0.9, 1250), UP = 0.32;
 function Timed({ lines, length, size }) {
   const rows = useMemo(() => singable(lines, length), [lines, length]), i = useLine(rows);
   const el = useRef(), was = useRef({ tops: [], moves: new Map() }), [free, setFree] = useState(false), back = useRef();
@@ -85,7 +85,7 @@ function Timed({ lines, length, size }) {
     list.forEach((r, n) => {
       const a = old[n] - from + off[n], b = tops[n] - to, d = Math.max(-high, Math.min(high, a - b));
       if (Math.abs(d) < 1 || Math.min(a, b) > high + 80 || Math.max(a, b) < -160) return;
-      const m = r.animate([{ translate: `0 ${d}px` }, { translate: "0 0" }], { ...SPRING, delay: Math.max(0, Math.min(9, n - i + 1)) * 42, fill: "backwards" });
+      const m = r.animate([{ translate: `0 ${d}px` }, { translate: "0 0" }], { ...SPRING, delay: Math.max(0, Math.min(8, n - i + 1)) * 52, fill: "backwards" });
       moves.set(r, m);
       m.onfinish = () => moves.get(r) === m && moves.delete(r);
     });
@@ -103,7 +103,7 @@ function Timed({ lines, length, size }) {
     <div className={`timed ${free ? "free" : ""}`} ref={el} onWheel={hold} onTouchMove={hold}>
       {rows.map((l, n) => (
         <button key={n} className={`${n === i ? "on" : n < i ? "was" : ""} ${l.text ? "" : "rest"}`} style={{ "--far": Math.min(5, Math.abs(n - i)) }} tabIndex={l.text ? undefined : -1} aria-hidden={!l.text || undefined} aria-current={n === i || undefined} onClick={() => { clearTimeout(back.current); setFree(false); seek(l.t); }}>
-          {!l.text ? <Rest key={n === i} l={l} on={n === i} /> : n === i && l.words ? <Words l={l} /> : l.text}
+          {!l.text ? <Rest key={n === i} l={l} on={n === i} /> : n === i && l.words ? <Words l={l} /> : n === i && l.text.trim() && !calm() ? <Lit l={l} /> : l.text}
           {l.sub && <small>{l.sub}</small>}
         </button>
       ))}
@@ -132,6 +132,17 @@ function Words({ l }) {
   const el = useRef();
   useLayoutEffect(() => along(l.words.map((w, k) => el.current.children[k].animate([{ "--p": "0%", translate: "0 0" }, { "--p": "100%", translate: "0 -0.035em" }], span(l, w.t, w.end - w.t))), l, 100), [l]);
   return <span ref={el} className="sweep">{l.words.map((w, k) => <span key={k}>{w.text}{" "}</span>)}</span>;
+}
+/** Only the line's start is known: light runs through it once, in reading order, and it stays lit. */
+function Lit({ l }) {
+  const el = useRef(), words = l.text.split(" ");
+  useLayoutEffect(() => {
+    const ms = Math.max(260, Math.min(900, ((l.end || l.t + 3000) - l.t) * 0.4)), n = Math.max(1, l.text.length);
+    let at = 0;
+    const all = words.map((w, k) => { const a = el.current.children[k].animate([{ "--p": "0%", translate: "0 0.05em" }, { "--p": "100%", translate: "0 0" }], { delay: (ms * at) / n, duration: Math.max(160, (ms * (w.length + 1)) / n + 120), fill: "both", easing: "ease-out" }); at += w.length + 1; return a; });
+    return () => { for (const a of all) a.cancel(); };
+  }, [l]);
+  return <span ref={el} className="sweep">{words.map((w, k) => <span key={k}>{w}{" "}</span>)}</span>;
 }
 /** Nobody sings for a while: three dots fill up, and shrink away just before the next line. */
 function Rest({ l, on }) {

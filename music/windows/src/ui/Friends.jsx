@@ -9,6 +9,8 @@ import { toast } from "../lib/store.js";
 import { ask, Cover, Empty, go, openMenu, shut, Tap } from "./bits.jsx";
 import { Songs } from "./Songs.jsx";
 import { Face } from "./Hello.jsx";
+import { hearty } from "../lib/recent.js";
+import { LoveButton } from "./Love.jsx";
 
 /** A person: their first letter in their color. */
 export const Person = ({ m, size = 44 }) => <span className="person" style={{ "--h": m?.hue || 0, width: size, height: size, fontSize: size * 0.44 }} aria-hidden>{[...(m?.name || "?")][0].toUpperCase()}</span>;
@@ -22,7 +24,7 @@ export function Friends() {
   const all = useTastes();
   const friends = members.filter((m) => m.id !== me.id).sort((a, b) => !!live(b, song) - !!live(a, song) || a.name.localeCompare(b.name));
   const champ = members.filter((m) => m.best > 0).sort((a, b) => b.best - a.best)[0];
-  const inbox = notes.filter((n) => song[n.song]);
+  const inbox = notes.filter((n) => song[n.song] && !hearty(n.text));
   return (
     <div className="page">
       <h1>Friends</h1>
@@ -35,6 +37,7 @@ export function Friends() {
             <div key={m.id} className={s ? "on" : ""}>
               <Person m={m} size={52} />
               <span className="who"><b>{m.name}</b><small>{s ? <><span className="bars"><i /><i /><i /></span>{s.title}, {s.artist}</> : m.user ? "@" + m.user : ""}</small></span>
+              <LoveButton m={m} />
               {along === m.id ? <button className="btn" onClick={alone}><X />Stop following</button> : s && <button className="btn main" onClick={() => { follow(m.id); toast(`You're listening with ${m.name}. It ends when you press something in the player.`); }}><Headphones />Listen together</button>}
               <button className="btn" onClick={() => go({ at: "blend", id: m.id })}><Shuffle />Blend</button>
             </div>

@@ -9,6 +9,10 @@ import { Dialog, go, Mark, Menu, nav, step, Tap, Toasts } from "./bits.jsx";
 import { Home } from "./Home.jsx";
 import { Search } from "./Find.jsx";
 import { Collection, Library, makeList } from "./Lists.jsx";
+import { Artist } from "./Artist.jsx";
+import { Recent } from "./Recent.jsx";
+import { LoveComes } from "./Love.jsx";
+import { hearty } from "../lib/recent.js";
 import { LikedArt, ListArt, useLiked, useLists } from "./cards.jsx";
 import { Island, Now, useSong } from "./Island.jsx";
 import { Settings, Uploads } from "./More.jsx";
@@ -43,7 +47,7 @@ function Door({ phase }) {
     try { await f(); } catch (x) { console.warn(x); setErr(why(x)); }
     setBusy(false);
   };
-  if (phase === "setup") return <div className="door"><Mark size={44} /><h1>Nortch Music</h1><p>This copy isn't connected to a cloud yet.</p></div>;
+  if (phase === "setup") return <div className="door"><Mark size={44} /><h1>Toggle</h1><p>This copy isn't connected to a cloud yet.</p></div>;
   return (
     <div className="door">
       <Mark size={44} />
@@ -73,14 +77,14 @@ function Link({ to, icon, children, n }) {
   return <button aria-label={typeof children === "string" ? children : undefined} title={typeof children === "string" ? children : undefined} className={on ? "on" : ""} onClick={() => go(to)}>{icon}<span>{children}</span>{n > 0 && <em>{n}</em>}</button>;
 }
 
-const VIEWS = { home: Home, search: Search, library: Library, upload: Uploads, settings: Settings, wrapped: Wrapped, friends: Friends, blend: Blend, bring: Bring, gift: GiftMaker, ours: Ours, stats: Stats, guess: Guess, tidy: Tidy };
+const VIEWS = { home: Home, search: Search, library: Library, upload: Uploads, settings: Settings, wrapped: Wrapped, friends: Friends, blend: Blend, bring: Bring, gift: GiftMaker, ours: Ours, stats: Stats, guess: Guess, tidy: Tidy, recent: Recent, artist: Artist };
 
 function Main() {
   const { stack, i } = nav.use();
   const view = stack[i];
   const s = useSong();
   const lists = useLists(), likes = useLiked().length, open = nav.use((v) => v.now), online = cloud.use((v) => v.online), me = cloud.use((v) => v.me), gift = cloud.use((v) => v.gift);
-  const seen = cloud.use((v) => v.notes.filter((n) => n.to === v.me?.id && !n.seen).length);
+  const seen = cloud.use((v) => v.notes.filter((n) => n.to === v.me?.id && !n.seen && !hearty(n.text)).length);
   const glassy = prefs.use((p) => p.glass), accent = prefs.use((p) => p.accent), black = prefs.use((p) => p.black);
   const mini = small.use((v) => v.on);
   const busy = uploads.use((u) => u.items.filter((x) => !["done", "have", "bad"].includes(x.step)).length), down = waiting.use((w) => w.n);
@@ -100,7 +104,7 @@ function Main() {
   useEffect(() => { document.documentElement.classList.toggle("black", black); return () => document.documentElement.classList.remove("black"); }, [black]);
   useEffect(unchoose, [view]);
   useEffect(() => { document.documentElement.classList.toggle("noglass", !glassy); }, [glassy]);
-  useEffect(() => { document.title = s ? `${s.title} · ${s.artist}` : "Nortch Music"; }, [s]);
+  useEffect(() => { document.title = s ? `${s.title} · ${s.artist}` : "Toggle"; }, [s]);
   useEffect(() => { document.querySelector("main")?.scrollTo(0, 0); }, [view]);
   useEffect(() => {
     const k = (e) => {
@@ -127,7 +131,7 @@ function Main() {
   return (
     <div className="app" onDragEnter={(e) => e.dataTransfer.types.includes("Files") && setDrop(true)} onDragOver={(e) => e.preventDefault()} onDrop={async (e) => { e.preventDefault(); setDrop(false); const f = await dropped(e.dataTransfer); if (f.length) { addFiles(f); go({ at: "upload" }); } }}>
       <nav className="rail" inert={open}>
-        <div className="brand"><Mark size={26} /><b>Nortch Music</b></div>
+        <div className="brand"><Mark size={26} /><b>Toggle</b></div>
         <Link to={{ at: "home" }} icon={<House />}>Home</Link>
         <Link to={{ at: "search" }} icon={<Glass />}>Search</Link>
         <Link to={{ at: "library" }} icon={<LibraryBig />}>Library</Link>
@@ -157,6 +161,7 @@ function Main() {
       <Menu />
       <Dialog />
       <Letter />
+      <LoveComes />
       {drop && <div className="dropzone" onDragLeave={() => setDrop(false)}><Up /><b>Drop your songs</b><span>Folders work too</span></div>}
     </div>
   );

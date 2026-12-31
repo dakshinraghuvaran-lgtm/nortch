@@ -142,11 +142,12 @@ export function Slider({ value, max, label, text, onChange, onCommit, step = 5 }
   );
 }
 
-/** The mark: a notch with a sound wave in it. */
+/** The mark: a switch, on, with music in it. */
 export const Mark = ({ size = 30 }) => (
   <svg width={size * 1.6} height={size} viewBox="0 0 48 30" aria-hidden>
-    <path d="M0 0h48c-4 0-6 2-6 6v8c0 9-5 14-13 14H19C11 28 6 23 6 14V6c0-4-2-6-6-6Z" fill="currentColor" />
-    {[[15, 8], [21, 15], [27, 11], [33, 6]].map(([x, h], i) => <rect key={x} x={x - 1.6} y={14 - h / 2} width="3.2" height={h} rx="1.6" fill={["#ff7a59", "#ffc15e", "#7fd6a4", "#7db4ff"][i]} />)}
+    <rect y="1.5" width="48" height="27" rx="13.5" fill="currentColor" />
+    {[[11, 7], [16.5, 14], [22, 9]].map(([x, h], i) => <rect key={x} x={x - 1.5} y={15 - h / 2} width="3" height={h} rx="1.5" fill={["#ffc15e", "#7fd6a4", "#7db4ff"][i]} />)}
+    <circle cx="34.6" cy="15" r="9.8" fill="#ff7a59" />
   </svg>
 );
 

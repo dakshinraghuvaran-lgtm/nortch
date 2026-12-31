@@ -1,4 +1,4 @@
-//! Nortch Music's window. The app itself is the page (../../src); this keeps it running next to
+//! Toggle's window. The app itself is the page (../../src); this keeps it running next to
 //! the clock when its window is closed, and looks up lyrics (a page may not ask those services).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -121,7 +121,7 @@ fn main() {
             let h = app.handle();
             let item = |id: &str, name: &str| MenuItem::with_id(h, id, name, true, None::<&str>);
             let menu = Menu::with_items(h, &[&item("open", "Open")?, &PredefinedMenuItem::separator(h)?, &item("toggle", "Play / Pause")?, &item("next", "Next song")?, &item("previous", "Previous song")?, &PredefinedMenuItem::separator(h)?, &item("quit", "Quit")?])?;
-            let mut tray = TrayIconBuilder::with_id("tray").tooltip("Nortch Music").menu(&menu).show_menu_on_left_click(false);
+            let mut tray = TrayIconBuilder::with_id("tray").tooltip("Toggle").menu(&menu).show_menu_on_left_click(false);
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
@@ -152,5 +152,5 @@ fn main() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("Nortch Music couldn't start");
+        .expect("Toggle couldn't start");
 }

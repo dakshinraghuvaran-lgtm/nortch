@@ -6,6 +6,7 @@ import { deck, playList, queue, toggle } from "../lib/player.js";
 import { many } from "../lib/words.js";
 import { counts, singers } from "../lib/wrapped.js";
 import { songsOf } from "../lib/next.js";
+import { spellings, who } from "../lib/recent.js";
 import { calm, Cover, go, Mosaic } from "./bits.jsx";
 
 const group = (songs, keys) => {
@@ -13,7 +14,8 @@ const group = (songs, keys) => {
   for (const s of songs) for (const k of keys(s)) (m.get(k) || m.set(k, []).get(k)).push(s);
   return [...m].map(([name, list]) => ({ name, songs: list }));
 };
-export const useArtists = () => { const songs = cloud.use((v) => v.songs); return useMemo(() => group(songs, (s) => singers(s.artist)).sort((a, b) => a.name.localeCompare(b.name)), [songs]); };
+/** (One singer, however the songs spell the name.) */
+export const useArtists = () => { const songs = cloud.use((v) => v.songs); return useMemo(() => { const names = spellings(songs.map((s) => s.artist)); return group(songs, (s) => new Set(singers(s.artist).map((a) => names.get(who(a))))).sort((a, b) => a.name.localeCompare(b.name)); }, [songs]); };
 export const useAlbums = () => { const songs = cloud.use((v) => v.songs); return useMemo(() => group(songs, (s) => (s.album ? [s.album] : [])).sort((a, b) => a.name.localeCompare(b.name)), [songs]); };
 /** My playlists, each with its songs (`all`); the ones that fill themselves too. */
 export const useLists = () => {
@@ -36,7 +38,7 @@ export const useRecent = () => {
 export const byTrack = (songs) => [...songs].sort((a, b) => (a.track || 999) - (b.track || 999) || a.title.localeCompare(b.title));
 export const coverOf = (songs) => songs.find((s) => s.cover)?.cover;
 /** An artist's picture: from a song of their own, before one they only join. */
-export const faceOf = (name, songs) => songs.find((s) => s.cover && singers(s.artist)[0] === name)?.cover || coverOf(songs);
+export const faceOf = (name, songs) => songs.find((s) => s.cover && who(singers(s.artist)[0] || "") === who(name))?.cover || coverOf(songs);
 export const byWho = (songs, n = 2) => [...new Set(songs.flatMap((s) => singers(s.artist)))].slice(0, n).join(", ");
 
 /* ---------- pictures ---------- */
@@ -55,10 +57,10 @@ export function PlayOn({ songs, from, id, className = "" }) {
 
 /* ---------- cards ---------- */
 
-export function Card({ title, sub, songs, view, round, art, order = (x) => x }) {
+export function Card({ title, sub, songs, view, round, art, menu, order = (x) => x }) {
   const [mine] = usePlaying(title);
   return (
-    <div className={`card ${mine ? "now" : ""}`} onClick={() => go(view)}>
+    <div className={`card ${mine ? "now" : ""}`} onClick={() => go(view)} onContextMenu={menu}>
       <div className="pic">{art || (round ? <Cover path={faceOf(title, songs)} round /> : <Mosaic songs={songs} />)}<PlayOn songs={order(songs)} from={{ label: title, view }} /></div>
       <button className="t">{title}</button><small>{sub}</small>
     </div>
@@ -82,7 +84,7 @@ export function Shelf({ title, children, more, action, className = "" }) {
   const move = (d) => el.current.scrollBy({ left: d * (el.current.clientWidth - 120), behavior: calm() ? "auto" : "smooth" });
   return (
     <section className="shelf">
-      <h2><span>{title}</span>{action}{more && <button className="link" onClick={() => go(more)}>Show all</button>}
+      <h2>{more ? <button className="all" title="Show all" onClick={() => go(more)}>{title}<ChevronRight /></button> : <span>{title}</span>}{action}
         {(at[0] || at[1]) && <span className="arrows"><button aria-label={`${title}: back`} disabled={!at[0]} onClick={() => move(-1)}><ChevronLeft /></button><button aria-label={`${title}: more`} disabled={!at[1]} onClick={() => move(1)}><ChevronRight /></button></span>}
       </h2>
       <div className={`line ${className}`} ref={el} onScroll={look}>{children}</div>

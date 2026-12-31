@@ -95,7 +95,7 @@ export function Settings() {
       <Item name="Tidy up" about="Songs that are there twice, or miss a cover or a singer."><button className="btn" onClick={() => go({ at: "tidy" })}>Look</button></Item>
       <Item name="Playlists from Spotify" about="Bring their names, and find the songs in your cloud."><button className="btn" onClick={() => go({ at: "bring" })}>Bring them</button></Item>
       <Item name="Kept because you played them" about={`${many(loose.length, "song")}, ${size(sum(loose))}. The oldest make room by themselves.`}>{loose.length > 0 && <button className="btn" onClick={async () => { for (const [id] of loose) await forget(id); }}>Clear</button>}</Item>
-      <p className="soft">Nortch Music {__VERSION__}. No ads, no tracking: only your cloud knows what you play.</p>
+      <p className="soft">Toggle {__VERSION__}. No ads, no tracking: only your cloud knows what you play.</p>
     </div>
   );
 }

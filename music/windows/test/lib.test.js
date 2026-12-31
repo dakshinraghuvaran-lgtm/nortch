@@ -178,3 +178,28 @@ test("3.0: the shared example", async () => {
   for (const [now, days, d, left, since] of c.two.expect) { const x = N.nextDay(c.two.gift, now); assert.deepEqual([N.daysSince(c.two.gift.since, now), x.d, x.left, !!x.since], [days, d, left, since]); }
   for (const [ms, p] of c.points) assert.equal(N.points(ms), p);
 });
+
+import { addedDays, dayTitle, hearty, playedDays, sings, spellings, who } from "../src/lib/recent.js";
+test("recents, day by day", () => {
+  const noon = new Date(2026, 11, 31, 12).getTime(), h = 36e5;
+  assert.equal(dayTitle(noon - 3 * h, noon), "Today");
+  assert.equal(dayTitle(noon - 24 * h, noon), "Yesterday");
+  assert.equal(dayTitle(noon - 72 * h, noon), "Monday");
+  assert.equal(dayTitle(noon - 14 * 24 * h, noon), "17 December");
+  // Midnight on New Year's Eve: a minute ago is yesterday, and last year's days say their year.
+  const late = noon + 12 * h + 30000;
+  assert.equal(dayTitle(late - 60000, late), "Yesterday");
+  assert.equal(dayTitle(noon - 14 * 24 * h, late), "17 December 2026");
+  const d = playedDays([["a", 0], ["b", 1], ["a", 2], ["gone", 3], ["a", 26]].map(([song, n]) => ({ song, at: noon - n * h })), (id) => id !== "gone", noon);
+  assert.deepEqual(d.map((x) => x[0]), ["Today", "Yesterday"]);
+  assert.deepEqual(d[0][1], [{ song: "a", at: noon, times: 2 }, { song: "b", at: noon - h, times: 1 }]);
+  assert.deepEqual(addedDays([{ id: 1, at: noon - 24 * h }, { id: 2, at: noon }], noon).map(([n, l]) => [n, l[0].id]), [["Today", 2], ["Yesterday", 1]]);
+});
+test("one singer, however it's written", () => {
+  assert.equal(new Set(["A.R. Rahman", "A. R. Rahman", "AR Rahman", "a.r.rahman"].map(who)).size, 1);
+  assert.equal(spellings(["A.R. Rahman", "A.R. Rahman, Chinmayi", "AR Rahman"]).get("arrahman"), "A.R. Rahman");
+  assert.ok(sings("Chinmayi, AR Rahman", "A.R. Rahman"));
+  assert.notEqual(who("\u0b87\u0bb3\u0bc8\u0baf\u0bb0\u0bbe\u0b9c\u0bbe"), who("\u0b87\u0bb3\u0bc8"));
+  assert.equal(who("!!!"), "!!!");
+  assert.ok(hearty("\u2665\u2665") && !hearty("") && !hearty("\u2665 hi"));
+});

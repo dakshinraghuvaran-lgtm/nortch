@@ -1,4 +1,4 @@
-name: Build Nortch Music for Windows
+name: Build Toggle for Windows
 
 on:
   push:
@@ -45,8 +45,17 @@ jobs:
         shell: pwsh
         run: |
           $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          # Over the app's old name: that one has to go, and what it kept has to stay.
+          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/music-windows-v3.0.0/Nortch.Music_3.0.0_x64-setup.exe" -OutFile old.exe
+          Start-Process "$pwd\old.exe" -ArgumentList "/S" -Wait
+          if (-not (Test-Path "$env:LOCALAPPDATA\Nortch Music\uninstall.exe")) { throw "The old app isn't there to replace" }
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\com.nortch.music" | Out-Null
+          Set-Content "$env:LOCALAPPDATA\com.nortch.music\kept.txt" "still here"
           Start-Process $setup.FullName -ArgumentList "/S" -Wait
-          $exe = Get-ChildItem "$env:LOCALAPPDATA\Nortch Music\*.exe" | Where-Object Name -notlike "unins*" | Select-Object -First 1
+          if (Test-Path "$env:LOCALAPPDATA\Nortch Music") { throw "The old app is still there" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\com.nortch.music\kept.txt")) { throw "What the old app kept is gone" }
+          "The old name is gone, its data stayed."
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Toggle\*.exe" | Where-Object Name -notlike "unins*" | Select-Object -First 1
           $app = Start-Process $exe.FullName -PassThru
           Start-Sleep 15
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -69,7 +78,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Nortch-Music-windows
+          name: Toggle-windows
           path: |
             music/windows/screen.png
             music/windows/src-tauri/target/release/bundle/nsis/*.exe
@@ -86,9 +95,9 @@ jobs:
         if: steps.ver.outputs.ready == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: music-windows-v${{ steps.ver.outputs.v }}
+          tag_name: toggle-windows-v${{ steps.ver.outputs.v }}
           target_commitish: ${{ github.sha }}
-          name: Nortch Music ${{ steps.ver.outputs.v }} for Windows
+          name: Toggle ${{ steps.ver.outputs.v }} for Windows
           make_latest: false
           body: |
             Download the **setup.exe** below and double-click it. You need an invite code to join.

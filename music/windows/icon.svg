@@ -2,9 +2,10 @@
   <defs>
     <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb36b"/><stop offset=".5" stop-color="#ff7a59"/><stop offset="1" stop-color="#b5315f"/></linearGradient>
     <radialGradient id="s" cx=".25" cy="0" r=".9"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
-    <clipPath id="c"><rect x="40" y="40" width="944" height="944" rx="230"/></clipPath>
+    <radialGradient id="k" cx=".35" cy=".25" r=".9"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#ffe3d2"/></radialGradient>
   </defs>
   <rect x="40" y="40" width="944" height="944" rx="230" fill="url(#g)"/><rect x="40" y="40" width="944" height="944" rx="230" fill="url(#s)"/>
-  <path d="M232 40H792C748 40 732 66 732 112V452C732 590 660 662 524 662H500C364 662 292 590 292 452V112C292 66 276 40 232 40Z" fill="#0b0a0e" clip-path="url(#c)"/>
-  <g stroke-linecap="round" stroke-width="56"><path d="M368 310v110" stroke="#ff7a59"/><path d="M464 236v258" stroke="#ffc15e"/><path d="M560 280v170" stroke="#7fd6a4"/><path d="M656 322v86" stroke="#7db4ff"/></g>
+  <rect x="152" y="302" width="720" height="420" rx="210" fill="#0b0a0e"/>
+  <circle cx="662" cy="512" r="156" fill="url(#k)"/>
+  <g stroke-linecap="round" stroke-width="46"><path d="M272 464v96" stroke="#ffc15e"/><path d="M358 402v220" stroke="#7fd6a4"/><path d="M444 444v136" stroke="#7db4ff"/></g>
 </svg>

@@ -334,7 +334,7 @@ let heardAt = Date.now();
 cloud.sub(() => {
   const { members, song } = cloud.get();
   if (!deck.get().on || deck.get().along) return;
-  for (const m of members) if (m.ask?.to === uid() && m.ask.at > heardAt && Date.now() - m.ask.at < 120000) {
+  for (const m of members) if (m.ask && m.ask.to === uid() && m.ask.at > heardAt && Date.now() - m.ask.at < 120000) {
     heardAt = m.ask.at;
     if (!song[m.ask.song]) continue;
     queue.set({ extra: [...queue.get().extra, m.ask.song] });
