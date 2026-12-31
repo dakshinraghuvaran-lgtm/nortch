@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { LookChips } from "./Gift.jsx";
+import { lookOf, LOOKS } from "../lib/looks.js";
 import { Check, CloudUpload, FolderOpen, Music2, RotateCcw } from "lucide-react";
 import { ACCEPT, addFiles, again, clearDone, uploads } from "../lib/upload.js";
 import { cleanUser, cloud, editMe, forgot, leave, quiet, setUser, showTime, uid } from "../lib/cloud.js";
@@ -71,7 +73,7 @@ export function Settings() {
       <Item name="This device" about="What it's called in “Continue from…”."><input value={p.device} placeholder="Windows PC" maxLength={40} aria-label="Device name" onChange={(e) => prefs.set({ device: e.target.value })} /></Item>
       <Item name="Account" about={me.email}><div className="row"><button className="btn" onClick={() => forgot(me.email).then(() => toast("Check your email for the link."), () => toast("That didn't work. Try again later."))}>Change password</button><button className="btn" onClick={() => sure("Sign out?", "Downloaded songs stay on this PC.", "Sign out", () => { if (deck.get().on) pause(); leave(); })}>Sign out</button></div></Item>
       <Item name="In this cloud" about={members.map((m) => m.name + (m.id === uid() ? " (you)" : "")).join(", ")} />
-      <Item name="Something special" about="Greetings, letters, special days and a hidden playlist for one person."><button className="btn" onClick={() => go({ at: "gift" })}>Make it</button></Item>
+      <Item name="Something special" about="A pink app, greetings, letters, special days and a hidden playlist for one person."><button className="btn" onClick={() => go({ at: "gift" })}>Make it</button></Item>
       <h2>What friends see</h2>
       <Item name="Show what I'm playing" about="Friends can listen together with you."><input type="checkbox" checked={!me.quiet} aria-label="Show what I'm playing" onChange={(e) => quiet(!e.target.checked)} /></Item>
       <Item name="Show my listening time" about="Your time a day, for the last 30 days."><input type="checkbox" checked={!!me.time} aria-label="Show my listening time" onChange={(e) => showTime(e.target.checked)} /></Item>
@@ -82,7 +84,8 @@ export function Settings() {
       <Item name="Same loudness for every song" about="Loud songs are turned down a little."><input type="checkbox" checked={p.level} aria-label="Same loudness" onChange={(e) => prefs.set({ level: e.target.checked })} /></Item>
       <Item name="Lyrics letters" about="Automatic: Tamil in Tamil, other languages in English letters."><select value={p.letters} aria-label="Lyrics letters" onChange={(e) => prefs.set({ letters: e.target.value })}><option value="auto">Automatic</option><option value="latin">English letters</option><option value="native">As written</option><option value="both">Both</option></select></Item>
       <h2>How it looks</h2>
-      <Item name="Color" about={gift?.color && !p.accent ? "Yours was picked for you." : "The buttons, bars and hearts."}><div className="row swatches">{[["", "The app's own"], ["song", "From the cover"], ...COLORS.slice(1).map((c) => [c, c])].map(([c, n]) => <button key={c} aria-label={n} title={n.startsWith("#") ? undefined : n} aria-pressed={p.accent === c} className={`${p.accent === c ? "on" : ""} ${c === "song" ? "fromsong" : ""}`} style={c === "song" ? undefined : { background: c || gift?.color || "#ff7a59" }} onClick={() => prefs.set({ accent: c })} />)}</div></Item>
+      <Item name="The app's look" about={gift?.look && !p.theme ? "Yours was picked for you." : "Dark, or bright with white."}><LookChips on={p.theme || lookOf(gift?.look)} set={(theme) => prefs.set({ theme, accent: "" })} /></Item>
+      <Item name="Color" about={gift?.color && !p.accent ? "Yours was picked for you." : "The buttons, bars and hearts."}><div className="row swatches">{[["", "The app's own"], ["song", "From the cover"], ...COLORS.slice(1).map((c) => [c, c])].map(([c, n]) => <button key={c} aria-label={n} title={n.startsWith("#") ? undefined : n} aria-pressed={p.accent === c} className={`${p.accent === c ? "on" : ""} ${c === "song" ? "fromsong" : ""}`} style={c === "song" ? undefined : { background: c || gift?.color || LOOKS.find((l) => l[0] === lookOf(p.theme || gift?.look))[3] }} onClick={() => prefs.set({ accent: c })} />)}</div></Item>
       <Item name="Player look" about="How the cover shows in the big player." />
       <LookPicker s={playing || songs.find((s) => s.cover)} />
       <Item name="Moving colors" about="The cover's colors drift behind the song."><input type="checkbox" checked={p.drift} aria-label="Moving colors" onChange={(e) => prefs.set({ drift: e.target.checked })} /></Item>

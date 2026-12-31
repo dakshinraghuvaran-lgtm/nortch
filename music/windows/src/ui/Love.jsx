@@ -34,7 +34,7 @@ export function LoveComes() {
   useEffect(() => {
     // (In the tray they wait until someone looks.)
     if (!here) return;
-    const come = notes.filter((n) => n.to === me?.id && !n.seen && hearty(n.text) && !had.current.has(n.id));
+    const come = notes.filter((n) => n.to === me?.id && !n.seen && !n.kind && hearty(n.text) && !had.current.has(n.id));
     if (!come.length) return;
     const { members, song } = cloud.get(), from = {};
     let all = 0;

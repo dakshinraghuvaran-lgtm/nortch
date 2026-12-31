@@ -1,6 +1,6 @@
 /* The greeting: letters type in, the name bounces, and a text face blinks, dances and likes being tapped. */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FACES, greeting, TAPS } from "../lib/faces.js";
+import { DEAR_TAPS, FACES, greeting, TAPS } from "../lib/faces.js";
 import { away, opened } from "../lib/away.js";
 import { cloud } from "../lib/cloud.js";
 import { deck } from "../lib/player.js";
@@ -27,6 +27,9 @@ export function hearts(x, y, n = 7) {
     document.body.append(h);
   }
 }
+
+/** Hearts from all over. */
+export const rain = (n) => { for (let i = 0; i < n; i++) setTimeout(() => hearts(innerWidth * (0.08 + 0.84 * Math.random()), innerHeight * (0.6 + 0.35 * Math.random()), 4), i * 160); };
 
 /** One face that blinks (or dances). */
 export function Face({ name, className = "" }) {
@@ -64,13 +67,14 @@ export function Hello() {
     if (c.n >= 5 && (gift?.ours?.length || gift?.opens?.length)) { c.n = 0; hearts(e.clientX, e.clientY, 14); go({ at: "ours" }); }
   };
   const face = felt || (settled && on && !g.special ? "dance" : g.face);
-  const letters = [...g.text], start = letters.length * 42;
+  const kinds = gift ? DEAR_TAPS : TAPS;
+  const letters = [...new Intl.Segmenter().segment(g.text)].map((x) => x.segment), start = letters.length * 42;
   return (
     <h1 className="greet" aria-label={`${g.text} ${g.name}`} key={g.text + g.name}>
       <span aria-hidden>{letters.map((c, i) => <i key={i} style={{ animationDelay: `${i * 42}ms` }}>{c === " " ? "\u00a0" : c}</i>)}</span>
       {g.name && <b aria-hidden style={{ animationDelay: `${start + 60}ms` }}>{g.name}</b>}
       <button ref={el} aria-label="Say hi back" style={{ animationDelay: `${start + 320}ms` }} onClick={tap}>
-        {taps && !felt ? <span key={taps} className="face tapped" aria-hidden>{TAPS[(taps - 1) % TAPS.length]}</span> : <Face key={face} name={face} />}
+        {taps && !felt ? <span key={taps} className="face tapped" aria-hidden>{kinds[(taps - 1) % kinds.length]}</span> : <Face key={face} name={face} />}
       </button>
     </h1>
   );

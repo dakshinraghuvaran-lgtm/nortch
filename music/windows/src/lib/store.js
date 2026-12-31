@@ -39,6 +39,7 @@ export const prefs = kept("prefs", {
   speed: 1,
   endless: true, // songs like these after a list is over
   accent: "", // the app's color
+  theme: "", // the app's look (looks.js), else the one somebody picked for them
   black: false, // pure black
   look: "full", // the big player: full | frame | record
   drift: true, // the cover's colors move behind it

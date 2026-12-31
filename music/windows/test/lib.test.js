@@ -150,8 +150,9 @@ test("greetings", async () => {
   assert.deepEqual(g({ hour: 8 }), ["Good morning", "Asha", "morning"]);
   assert.deepEqual(g({ away: 5 }), ["I missed you", "Asha", "missed"]);
   const gift = { nick: "Star", hellos: ["Hi {name} ♡", ""], days: [{ d: "02-14", t: "Today is ours, {name}" }] };
-  assert.deepEqual(g({ gift }), ["Hi Star ♡", "", "hi"]);
-  assert.deepEqual(g({ gift, today: "02-14" }), ["Today is ours, Star", "", "love"]);
+  assert.deepEqual(g({ gift }), ["Hi Star ♡", "", "hug"]);
+  assert.deepEqual(g({ gift, n: 1 }), ["Hi Star ♡", "", "shy"]);
+  assert.deepEqual(g({ gift, today: "02-14" }), ["Today is ours, Star", "", "hearts"]);
   assert.deepEqual(g({ gift, n: 3 }), ["Hi", "Star", "hi"]);
 });
 test("3.0: the shared example", async () => {

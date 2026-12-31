@@ -1,4 +1,5 @@
 /* The first page. (Android: ui/Home.kt.) */
+import { WishCard } from "./Wish.jsx";
 import { useMemo } from "react";
 import { History, Play, Upload } from "lucide-react";
 import { cloud, device, left } from "../lib/cloud.js";
@@ -87,11 +88,11 @@ export function Home() {
   // (Not after every song: a list that changes while you look at it is no help.)
   const first = useMemo(() => picks(v), [songs, liked, Math.floor(Date.now() / 108e5)]);
   if (!songs.length) {
-    return <div className="page"><Hello /><ForTwo />{!loaded ? <p className="lnote">Getting your music…</p> : <Empty title="Your cloud is empty" icon={<Upload />}>Add songs from this PC. They're then on every device where you're signed in.<br /><button className="btn main" onClick={() => go({ at: "upload" })}>Add songs</button></Empty>}</div>;
+    return <div className="page"><Hello /><ForTwo /><WishCard />{!loaded ? <p className="lnote">Getting your music…</p> : <Empty title="Your cloud is empty" icon={<Upload />}>Add songs from this PC. They're then on every device where you're signed in.<br /><button className="btn main" onClick={() => go({ at: "upload" })}>Add songs</button></Empty>}</div>;
   }
   const last = left({ me, mine });
   const other = last?.song && last.device !== device() && Date.now() - last.at < 12 * 36e5 && song[last.song] ? last : null;
-  const sent = notes.filter((n) => n.to === me.id && !n.seen && song[n.song] && !hearty(n.text)).slice(0, 3);
+  const sent = notes.filter((n) => n.to === me.id && !n.seen && !n.kind && song[n.song] && !hearty(n.text)).slice(0, 3);
   // What the others brought, and for someone new: everything.
   const theirs = songs.filter((s) => s.by && s.by !== me.id && Date.now() - (s.at || 0) < 30 * 864e5), brought = {};
   for (const s of theirs) brought[s.by] = (brought[s.by] || 0) + 1;
@@ -103,7 +104,7 @@ export function Home() {
   return (
     <div className="page home">
       <div className="split"><Hello /><Tap label="Recents" onClick={() => go({ at: "recent" })}><History /></Tap></div>
-      <ForTwo />
+      <ForTwo /><WishCard />
       {sent.map((n) => <Note key={n.id} n={n} big />)}
       {friends.length > 0 && <div className="lives">{friends.map((f) => <LiveCard key={f.id} m={f} />)}</div>}
       {!plays.length && songs.length > 7 && <Welcome songs={songs} from={giver} n={theirs.length} />}

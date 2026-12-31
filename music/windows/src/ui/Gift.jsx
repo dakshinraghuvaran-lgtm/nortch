@@ -7,12 +7,19 @@ import { daysSince, nextDay } from "../lib/next.js";
 import { dayName } from "../lib/mix.js";
 import { kept, toast } from "../lib/store.js";
 import { many, num } from "../lib/words.js";
+import { LETTER, SWEET, SWEET_DAYS } from "../lib/faces.js";
+import { lookOf, LOOKS } from "../lib/looks.js";
 import { ask, Cover, Empty, go, shut, sure, Tap } from "./bits.jsx";
-import { Face, hearts } from "./Hello.jsx";
+import { Face, hearts, rain } from "./Hello.jsx";
 import { Person } from "./Friends.jsx";
 
 export const COLORS = ["", "#ff8fb1", "#ff6f8f", "#c79bff", "#8fb4ff", "#6fd3c1", "#ffc857", "#ff9b6a"];
-const blank = { nick: "", hellos: [], color: "", letter: "", days: [], ours: [], name: "", since: "", opens: [] };
+/** What the app looks like: chips in the look's own colors. */
+export const LookChips = ({ on, set }) => <div className="row lookchips">{LOOKS.map(([id, name, ink, hot, top]) => <button key={id} aria-pressed={on === id} className={on === id ? "on" : ""} style={{ background: `linear-gradient(${top}, ${ink})` }} onClick={() => set(id)}><i style={{ background: hot }} />{name}</button>)}</div>;
+/** Their username, for somebody who isn't here yet. */
+const clean = (t) => t.toLowerCase().replace(/^@/, "").replace(/[^a-z0-9._]/g, "").slice(0, 20);
+const blank = { nick: "", hellos: [], color: "", letter: "", days: [], ours: [], name: "", since: "", opens: [], look: "" };
+const sweet = (nick) => ({ ...blank, nick, hellos: SWEET, look: "pink", letter: LETTER, days: SWEET_DAYS });
 /** The letters that were opened here. */
 const read = kept("letters", {});
 /** Adds a song to someone's hidden playlist (song menu). */
@@ -26,10 +33,11 @@ export function addOurs(to, song) {
 
 export function GiftMaker({ id }) {
   const { members, me, gifts, song } = cloud.use();
-  const to = members.find((m) => m.id === id);
-  const saved = gifts[id];
-  const [g, set] = useState(() => ({ ...blank, ...saved }));
-  const [line, setLine] = useState((saved?.hellos || []).join("\n"));
+  const saved = gifts[id], coming = id?.startsWith("@") ? id.slice(1) : "";
+  const to = coming ? { id, name: coming[0].toUpperCase() + coming.slice(1), user: coming } : members.find((m) => m.id === id);
+  const [name, setName] = useState("");
+  const [g, set] = useState(() => (saved ? { ...blank, ...saved } : sweet(coming ? to.name : "")));
+  const [line, setLine] = useState((saved?.hellos || SWEET).join("\n"));
   const [dirty, setDirty] = useState(false);
   // Songs added from a song's menu meanwhile.
   useEffect(() => { if (saved && !dirty) { set({ ...blank, ...saved }); setLine((saved.hellos || []).join("\n")); } }, [saved]);
@@ -37,11 +45,13 @@ export function GiftMaker({ id }) {
   if (!id) return (
     <div className="page set"><h1>Something special</h1><p className="soft">Their own greetings, a letter, special days and a hidden playlist. Only the two of you can see it.</p>
       <div className="choose tall">{members.filter((m) => m.id !== me.id).map((m) => <button key={m.id} onClick={() => go({ at: "gift", id: m.id })}><Person m={m} size={44} /><span className="who"><b>{gifts[m.id]?.nick || m.name}</b><small>{gifts[m.id] ? (gifts[m.id].opened ? "Opened" : "Made, not opened yet") : m.user ? "@" + m.user : ""}</small></span></button>)}</div>
-      {members.length < 2 && <p className="soft">They need to join first: send them the app and the invite code.</p>}</div>
+      {Object.values(gifts).filter((x) => x.id.startsWith("@")).map((x) => <div key={x.id} className="choose tall"><button onClick={() => go({ at: "gift", id: x.id })}><Heart fill="currentColor" /><span className="who"><b>{x.nick || x.id}</b><small>Waiting for {x.id} to join</small></span></button></div>)}
+      <h2>Not here yet?</h2><p className="soft">Make it now. The moment someone joins with this username, it's theirs, and nobody else's.</p>
+      <form className="row" onSubmit={(e) => { e.preventDefault(); const u = clean(name), here = members.find((m) => m.user === u && m.id !== me.id); if (u.length > 2 && u !== me.user) go({ at: "gift", id: here ? here.id : "@" + u }); }}><input value={name} aria-label="Their username" placeholder="Their username" onChange={(e) => setName(e.target.value)} /><button className="btn main" disabled={clean(name).length < 3}><Heart fill="currentColor" />Make it</button></form></div>
   );
   if (!to) return <Empty title="They aren't in your cloud">Send them the app and the invite code first.</Empty>;
   const who = g.nick || to.name.split(" ")[0];
-  const save = () => { const { id: _, opened, ...rest } = g; saveGift(id, { ...rest, hellos: line.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 60), days: g.days.filter((d) => d.d && d.t.trim()), opens: (g.opens || []).filter((x) => x.w.trim() && x.t.trim()), ...(opened && rest.letter === saved?.letter ? { opened } : {}) }); setDirty(false); toast(`Saved. ${who} sees it the next time the app opens.`); };
+  const save = () => { const { id: _, opened, ...rest } = g; saveGift(id, { ...rest, hellos: line.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 60), days: g.days.filter((d) => d.d && d.t.trim()), opens: (g.opens || []).filter((x) => x.w.trim() && x.t.trim()), ...(opened && rest.letter === saved?.letter ? { opened } : {}) }); setDirty(false); toast(coming ? `Saved. It waits for @${coming}. Keep Toggle open while they join.` : `Saved. ${who} sees it the next time the app opens.`); };
   const ours = (i, part) => put({ ours: g.ours.map((x, n) => (n === i ? { ...x, ...part } : x)) });
   const move = (i, d) => { const l = [...g.ours]; const [x] = l.splice(i, 1); l.splice(i + d, 0, x); put({ ours: l }); };
   return (
@@ -50,10 +60,11 @@ export function GiftMaker({ id }) {
       <p className="soft">Only you and {to.name} can see this.</p>
       <h2>What you call them</h2>
       <input value={g.nick} maxLength={40} aria-label="What you call them" placeholder={to.name.split(" ")[0]} onChange={(e) => put({ nick: e.target.value })} />
+      <h2>How their app looks</h2><LookChips on={lookOf(g.look)} set={(look) => put({ look })} />
       <h2>Their greetings</h2><p className="soft">One a line. The app picks a different one each time. {"{name}"} becomes {who}.</p>
-      <textarea rows={5} aria-label="Greetings" value={line} placeholder={"Hi {name} ♡\nDid you eat, {name}?\nThis app is for you"} onChange={(e) => { setLine(e.target.value); setDirty(true); }} />
-      <h2>A letter</h2><p className="soft">It opens over the whole app, once. Later it's in the hidden playlist.</p>
-      <textarea rows={7} aria-label="Letter" value={g.letter} onChange={(e) => put({ letter: e.target.value })} />
+      <textarea rows={8} aria-label="Greetings" value={line} placeholder={"Hi {name} ♡\nDid you eat, {name}?\nThis app is for you"} onChange={(e) => { setLine(e.target.value); setDirty(true); }} />
+      <h2>A letter</h2><p className="soft">It opens over the whole app, once. Later it's in the hidden playlist. Make it your own words.</p>
+      <textarea rows={11} aria-label="Letter" value={g.letter} onChange={(e) => put({ letter: e.target.value })} />
       <h2>Their color</h2>
       <div className="row swatches">{COLORS.map((c) => <button key={c} aria-label={c || "The app's own"} aria-pressed={g.color === c} className={g.color === c ? "on" : ""} style={{ background: c || "#ff7a59" }} onClick={() => put({ color: c })} />)}</div>
       <h2>Special days</h2><p className="soft">On that day the app greets them with these words, every year.</p>
@@ -80,11 +91,12 @@ export function Letter() {
   const from = members.find((m) => m.id === gift.from);
   return (
     <section className="letter" aria-label="A letter for you">
-      {!open ? <button className="sealed" onClick={(e) => { setOpen(true); hearts(e.clientX, e.clientY, 18); }}><Heart fill="currentColor" /><b>For {gift.nick || "you"}</b><small>From {from?.name || "a friend"}. Tap to open.</small></button>
-        : <article><Face name="love" /><Words text={gift.letter} /><button className="btn main" onClick={openedGift}>Open my music</button></article>}
+      {!open ? <button className="sealed" onClick={(e) => { setOpen(true); hearts(e.clientX, e.clientY, 18); rain(12); }}><Heart fill="currentColor" /><b>For {gift.nick || "you"}</b><small>From {from?.name || "a friend"}. Tap to open.</small></button>
+        : <article><Face name="hearts" /><Words text={named(gift)} /><button className="btn main" onClick={openedGift}>Open my music</button></article>}
     </section>
   );
 }
+const named = (g) => g.letter.replaceAll("{name}", g.nick || cloud.get().me?.name?.split(" ")[0] || "you");
 const Words = ({ text }) => text.split("\n").map((l, i) => <p key={i} style={{ animationDelay: `${300 + i * 260}ms` }}>{l || "\u00a0"}</p>);
 
 /* ---------- letters for later ---------- */
@@ -136,7 +148,7 @@ export function Ours() {
       <header><Face name="love" className="bigface" /><h1>{name}</h1><p className="soft">{many(list.length, "song")}, from {members.find((m) => m.id === gift.from)?.name}</p>
         <div className="row">{ids.length > 0 && <button className="btn main" onClick={() => playList(ids, null, from)}><Play fill="currentColor" />Play</button>}{gift.letter && <button className="btn" onClick={() => setReading(!reading)}>{reading ? "Close the letter" : "Read the letter"}</button>}</div></header>
       <Opens list={gift.opens} />
-      {reading && <article className="again"><Words text={gift.letter} /></article>}
+      {reading && <article className="again"><Words text={named(gift)} /></article>}
       {list.map((x) => <button key={x.s} className={`ourrow ${now === x.s ? "now" : ""}`} onClick={() => playList(ids, x.s, from)}><Cover path={song[x.s].cover} size={92} /><span className="who"><b>{song[x.s].title}</b><small>{song[x.s].artist}</small>{x.n && <p>{x.n}</p>}</span></button>)}
     </div>
   );

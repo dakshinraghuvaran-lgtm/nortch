@@ -93,6 +93,20 @@ test("taste, notes and gifts", async () => {
   await yes(updateDoc(doc(c, "gifts", "cat"), { opened: 1 }));
   await no(deleteDoc(doc(c, "gifts", "cat")));
   await yes(deleteDoc(doc(b, "gifts", "cat")));
+  // For somebody who isn't here yet: it waits under their @name, only Bob sees it, and moves to them when they join.
+  await yes(setDoc(doc(b, "gifts", "@star"), { from: "bob", nick: "Star", look: "pink" }));
+  await yes(getDocs(query(collection(b, "gifts"), where("from", "==", "bob"))));
+  for (const db of [a, c]) { await no(getDoc(doc(db, "gifts", "@star"))); await no(setDoc(doc(db, "gifts", "@star"), { from: "ann" })); await no(deleteDoc(doc(db, "gifts", "@star"))); }
+  await yes(setDoc(doc(b, "gifts", "cat"), { from: "bob", nick: "Star", look: "pink" }));
+  await yes(deleteDoc(doc(b, "gifts", "@star")));
+  await yes(getDoc(doc(c, "gifts", "cat")));
+  await yes(deleteDoc(doc(b, "gifts", "cat")));
+  // A wish: the two of them read it, whoever it's for marks it as seen, a third one never sees it.
+  await yes(setDoc(doc(b, "notes", "w"), { from: "bob", to: "cat", song: "", kind: "wish", text: "a good year", at: 1, seen: 0 }));
+  await yes(getDoc(doc(c, "notes", "w")));
+  await yes(updateDoc(doc(c, "notes", "w"), { seen: 2 }));
+  await no(getDoc(doc(a, "notes", "w")));
+  await yes(deleteDoc(doc(b, "notes", "w")));
 });
 test("playlists", async () => {
   await yes(setDoc(doc(a, "lists", "p"), { owner: "ann", name: "Mine", together: false, songs: [] }));

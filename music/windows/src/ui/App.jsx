@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Wishes } from "./Wish.jsx";
+import { wear } from "../lib/looks.js";
 import { ArrowDownToLine, ArrowLeft, ArrowRight, ChartNoAxesColumn, House, LibraryBig, Plus, Search as Glass, Users, Settings as Gear, Sparkles, Upload as Up, WifiOff } from "lucide-react";
 import { cloud, forgot, google, googleReady, join, leave, myName, signIn, useCode, why } from "../lib/cloud.js";
 import { deck, leftover, previous, seek, setVolume, skip, toggle } from "../lib/player.js";
@@ -77,15 +79,15 @@ function Link({ to, icon, children, n }) {
   return <button aria-label={typeof children === "string" ? children : undefined} title={typeof children === "string" ? children : undefined} className={on ? "on" : ""} onClick={() => go(to)}>{icon}<span>{children}</span>{n > 0 && <em>{n}</em>}</button>;
 }
 
-const VIEWS = { home: Home, search: Search, library: Library, upload: Uploads, settings: Settings, wrapped: Wrapped, friends: Friends, blend: Blend, bring: Bring, gift: GiftMaker, ours: Ours, stats: Stats, guess: Guess, tidy: Tidy, recent: Recent, artist: Artist };
+const VIEWS = { home: Home, search: Search, library: Library, upload: Uploads, settings: Settings, wrapped: Wrapped, friends: Friends, blend: Blend, bring: Bring, gift: GiftMaker, ours: Ours, stats: Stats, guess: Guess, tidy: Tidy, recent: Recent, artist: Artist, wishes: Wishes };
 
 function Main() {
   const { stack, i } = nav.use();
   const view = stack[i];
   const s = useSong();
   const lists = useLists(), likes = useLiked().length, open = nav.use((v) => v.now), online = cloud.use((v) => v.online), me = cloud.use((v) => v.me), gift = cloud.use((v) => v.gift);
-  const seen = cloud.use((v) => v.notes.filter((n) => n.to === v.me?.id && !n.seen && !hearty(n.text)).length);
-  const glassy = prefs.use((p) => p.glass), accent = prefs.use((p) => p.accent), black = prefs.use((p) => p.black);
+  const seen = cloud.use((v) => v.notes.filter((n) => n.to === v.me?.id && !n.seen && !n.kind && !hearty(n.text)).length);
+  const glassy = prefs.use((p) => p.glass), accent = prefs.use((p) => p.accent), look = prefs.use((p) => p.theme), black = prefs.use((p) => p.black);
   const mini = small.use((v) => v.on);
   const busy = uploads.use((u) => u.items.filter((x) => !["done", "have", "bad"].includes(x.step)).length), down = waiting.use((w) => w.n);
   const [drop, setDrop] = useState(false);
@@ -101,6 +103,7 @@ function Main() {
   // The color: picked in Settings, else her own if someone gave her one. ("song": the cover's.)
   const hot = accent === "song" ? "color-mix(in oklab, var(--song) 62%, #fff)" : accent || gift?.color;
   useEffect(() => { const e = document.documentElement.style; if (hot) e.setProperty("--hot", hot); else e.removeProperty("--hot"); return () => e.removeProperty("--hot"); }, [hot]);
+  useEffect(() => wear(look || gift?.look), [look, gift?.look]);
   useEffect(() => { document.documentElement.classList.toggle("black", black); return () => document.documentElement.classList.remove("black"); }, [black]);
   useEffect(unchoose, [view]);
   useEffect(() => { document.documentElement.classList.toggle("noglass", !glassy); }, [glassy]);

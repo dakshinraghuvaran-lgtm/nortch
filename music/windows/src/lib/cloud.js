@@ -141,7 +141,7 @@ function start(user) {
 
 function everything(me, on) {
   const rows = (s) => s.docs.map((d) => ({ id: d.id, ...d.data() }));
-  on(collection(db, "members"), (s) => cloud.set({ members: rows(s) }));
+  on(collection(db, "members"), (s) => { cloud.set({ members: rows(s) }); arrived(); });
   on(collection(db, "songs"), (s) => {
     shelves = Object.fromEntries(s.docs.map((d) => [d.id, d.data()]));
     const old = cloud.get().song, songs = [];
@@ -161,7 +161,7 @@ function everything(me, on) {
   on(query(collection(db, "notes"), where("to", "==", me)), (s) => { notes.a = rows(s); post(); });
   on(query(collection(db, "notes"), where("from", "==", me)), (s) => { notes.b = rows(s); post(); });
   on(ref("gifts", me), (d) => cloud.set({ gift: d.data() || null }));
-  on(query(collection(db, "gifts"), where("from", "==", me)), (s) => cloud.set({ gifts: Object.fromEntries(rows(s).map((g) => [g.id, g])) }));
+  on(query(collection(db, "gifts"), where("from", "==", me)), (s) => { cloud.set({ gifts: Object.fromEntries(rows(s).map((g) => [g.id, g])) }); arrived(); });
   const now = new Date();
   const months = { now: [], last: [] };
   const plays = () => cloud.set({ plays: [...months.last, ...months.now].map(openPlay).filter(Boolean).sort((a, b) => b.at - a.at) });
@@ -315,10 +315,22 @@ async function firstName(name) {
 /* ---------- songs sent with a few words, and something special for one person ---------- */
 
 export const sendNote = (to, song, text) => send(setDoc(ref("notes", newId()), { from: uid(), to, song, text: text.trim().slice(0, 1000), at: Date.now(), seen: 0 }));
+/** A wish, for only the two of them. */
+export const sendWish = (to, text) => send(setDoc(ref("notes", newId()), { from: uid(), to, song: "", kind: "wish", text: text.trim().slice(0, 1000), at: Date.now(), seen: 0 }));
 export const seeNote = (id) => send(updateDoc(ref("notes", id), { seen: Date.now() }));
 export const dropNote = (id) => send(deleteDoc(ref("notes", id)));
-/** { nick, hellos, color, letter, days: [{d: "02-14", t}], ours: [{s: song, n: words}], name } */
+/** { nick, hellos, color, letter, look, days: [{d: "02-14", t}], ours: [{s: song, n: words}], name } */
 export const saveGift = (to, g) => send(setDoc(ref("gifts", to), { ...g, from: uid(), at: Date.now() }));
+/** Something made for a @name before they joined: it's theirs once they're here. */
+function arrived() {
+  const { gifts, members } = cloud.get();
+  for (const [to, { id, ...g }] of Object.entries(gifts)) {
+    const m = to.startsWith("@") && members.find((x) => x.user === to.slice(1) && x.id !== uid());
+    if (!m) continue;
+    if (!gifts[m.id]) { saveGift(m.id, g); toast(`${g.nick || m.name} is here! What you made is on its way.`); }
+    dropGift(to);
+  }
+}
 export const dropGift = (to) => send(deleteDoc(ref("gifts", to)));
 export const openedGift = () => send(updateDoc(ref("gifts", uid()), { opened: Date.now() }));
 
