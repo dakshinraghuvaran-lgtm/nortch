@@ -1,0 +1,4 @@
+# What Android compiles as soon as it can after installing: the whole app, so the first scroll and the
+# first tap are as smooth as the hundredth. (Compose, Media3 and the others bring their own.)
+HSPLcom/nortch/music/**->**(**)**
+Lcom/nortch/music/**;

@@ -138,7 +138,7 @@ private fun plate(w: Float, h: Float, r: Float, by: Float = 0f) = Path().apply {
     val b = LocalBehind.current
     if (!on) return drawWithCache {
         val r = CornerRadius(radius.toPx().coerceAtMost(size.minDimension / 2))
-        onDrawBehind { drawRoundRect(Color(0xFF17151C), cornerRadius = r); drawRoundRect(tint.copy(alpha = tint.alpha * 0.6f), cornerRadius = r); drawRoundRect(Color(0x1FFFFFFF), cornerRadius = r, style = Stroke(1.dp.toPx())) }
+        onDrawBehind { drawRoundRect(if (theme.top == null) Color(0xFF17151C) else theme.sheet, cornerRadius = r); drawRoundRect(tint.copy(alpha = tint.alpha * 0.6f), cornerRadius = r); drawRoundRect(Color(0x1FFFFFFF), cornerRadius = r, style = Stroke(1.dp.toPx())) }
     }
     if (b == null) return rim(radius, tint, true)
     val whole = rememberGraphicsLayer()
@@ -183,7 +183,7 @@ fun Modifier.glassPlain(radius: Dp) = rim(radius, Color.Transparent, true)
 private fun Modifier.rim(radius: Dp, tint: Color, plain: Boolean) = drawWithCache {
     val r = radius.toPx().coerceAtMost(size.minDimension / 2)
     val shape = plate(size.width, size.height, r)
-    val dim = if (plain) Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x17FFFFFF))) else Brush.verticalGradient(listOf(Color(0x66100E14), Color(0x8C0D0B11)))
+    val dim = if (plain) Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x17FFFFFF))) else if (theme.top == null) Brush.verticalGradient(listOf(Color(0x66100E14), Color(0x8C0D0B11))) else Brush.verticalGradient(listOf(theme.sheet.copy(alpha = 0.42f), theme.sheet.copy(alpha = 0.62f)))
     val sheen = Brush.radialGradient(listOf(Color(0x26FFFFFF), Color(0x0AFFFFFF), Color.Transparent), Offset(size.width * 0.2f, -size.height * 0.3f), max(size.width * 0.6f, size.height))
     // Light runs along the edge: strong at the upper left, a little at the lower right.
     val w = 0.9.dp.toPx()

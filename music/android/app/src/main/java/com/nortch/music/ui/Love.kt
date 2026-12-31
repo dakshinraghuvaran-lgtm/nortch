@@ -72,7 +72,7 @@ object Love {
     val c by Cloud.state.collectAsStateWithLifecycle()
     val v = LocalView.current
     val had = remember { HashSet<String>() }
-    val come = c.notes.filter { it.to == c.me?.id && !it.seen && hearty(it.text) && it.id !in had }
+    val come = c.notes.filter { it.to == c.me?.id && !it.seen && it.kind.isEmpty() && hearty(it.text) && it.id !in had }
     LaunchedEffect(come.map { it.id }) {
         if (come.isEmpty()) return@LaunchedEffect
         had += come.map { it.id }

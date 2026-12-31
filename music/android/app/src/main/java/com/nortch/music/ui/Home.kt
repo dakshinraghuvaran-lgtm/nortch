@@ -84,7 +84,8 @@ internal fun quicks(c: CloudState, albums: List<Group>): List<Quick> {
 }
 @Composable private fun MixCard(m: Mix) {
     // The color of what's at the bottom of the picture.
-    val color = remember(m) { m.songs.distinctBy { it.cover }.filter { it.cover != null }.let { l -> deep((if (l.size > 3) l[2] else l.firstOrNull() ?: m.songs[0]).color, 0.09f) } }
+    val own = remember(m) { m.songs.distinctBy { it.cover }.filter { it.cover != null }.let { l -> deep((if (l.size > 3) l[2] else l.firstOrNull() ?: m.songs[0]).color, 0.09f) } }
+    val color = toned(own, 0.45f)
     Tall(m.name, m.sub, color, { Nav.go(View.Made(m.id)) }) { Mosaic(m.songs, Modifier.fillMaxSize(), RoundedCornerShape(0.dp), true); Box(Modifier.fillMaxSize().padding(12.dp), Alignment.TopEnd) { Mark(28.dp) } }
 }
 @Composable private fun FaceCard(name: String, sub: String, face: String, a: Color, b: Color, go: () -> Unit) = Tall(name, sub, b, go) { Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(a, b)))); Text(face, color = Color.White, fontSize = 30.sp, fontFamily = Symbols, maxLines = 1, softWrap = false) }
@@ -113,9 +114,9 @@ internal fun quicks(c: CloudState, albums: List<Group>): List<Quick> {
 /** The first time someone is here: the songs that are already waiting for them. */
 @Composable private fun Welcome(c: CloudState, from: com.nortch.music.cloud.Member?, n: Int) {
     val some = remember(c.songs) { c.songs.distinctBy { it.cover }.filter { it.cover != null }.take(5) }
-    val color = deep(some.firstOrNull()?.color ?: 0xFFB5432F.toInt(), 0.16f)
+    val color = toned(deep(some.firstOrNull()?.color ?: 0xFFB5432F.toInt(), 0.16f), 0.9f)
     var spot by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    Column(Modifier.padding(16.dp, 4.dp, 16.dp, 18.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(Hot.copy(alpha = 0.85f), color))).padding(18.dp), Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.padding(16.dp, 4.dp, 16.dp, 18.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(theme.top ?: Hot.copy(alpha = 0.85f), color))).padding(18.dp), Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy((-14).dp)) { some.forEach { Cover(it.cover, Modifier.size(58.dp), shape = RoundedCornerShape(12.dp)) } }
         Title(if (from != null && n > 0) "${from.name.substringBefore(' ')} put ${many(n, "song")} here for you" else "${many(c.songs.size, "song")} are waiting for you", size = 24.sp, color = Color.White)
         Small("Press play. Likes, playlists and your own mixes start from here.", color = Color(0xD9FFFFFF), size = 14.sp, lines = 2)
@@ -150,6 +151,7 @@ internal fun quicks(c: CloudState, albums: List<Group>): List<Quick> {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) { Hello(Modifier.weight(1f)); Tap(Icons.Rounded.History, "Recents") { Nav.go(View.Recent) }; Tap(Icons.Rounded.Settings, "Settings") { Nav.go(View.Settings) } }
         }
         item("two") { ForTwo() }
+        item("wishes") { WishCard() }
         if (c.songs.isEmpty()) {
             item { if (c.loaded) Empty("Your cloud is empty", "Add songs from this phone. They're then on every device where you're signed in.") { Pill("Add songs", main = true) { Nav.go(View.Add) } } else Small("Getting your music\u2026", Modifier.padding(20.dp)) }
             return@LazyColumn

@@ -70,7 +70,7 @@ private class Page(val kind: String, val title: String, val sub: String, val son
         }
     }
     val first = p?.songs?.firstOrNull()
-    val tint = if (v == View.Liked) deep(0xFFB5315F.toInt(), 0.12f) else deep(first?.color ?: 0xFF5A4A78.toInt(), 0.14f)
+    val tint = toned(if (v == View.Liked) deep(0xFFB5315F.toInt(), 0.12f) else deep(first?.color ?: 0xFF5A4A78.toInt(), 0.14f), 0.5f)
     val rows = rememberLazyListState()
     val past = with(LocalDensity.current) { 225.dp.toPx() }
     val stuck by remember { derivedStateOf { rows.firstVisibleItemIndex > 0 || rows.firstVisibleItemScrollOffset > past } }

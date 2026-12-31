@@ -50,6 +50,8 @@ object Prefs {
     val endless by lazy { MutableStateFlow(box.getBoolean("endless", true)) }
     /** The app's color: "" (its own, or the one picked for you), "song", or "#rrggbb". */
     val accent by lazy { MutableStateFlow(box.getString("accent", "")!!) }
+    /** The app's look: "" (the one picked for you, else the dark one) or a [Theme]'s id. */
+    val theme by lazy { MutableStateFlow(box.getString("theme", "")!!) }
     val black by lazy { MutableStateFlow(box.getBoolean("black", false)) }
     /** Minutes of music a day. */
     val goal by lazy { MutableStateFlow(box.getInt("goal", 30)) }
@@ -76,6 +78,7 @@ object Prefs {
     fun fade(v: Int) { fade.value = v; box.edit().putInt("fade", v).apply() }
     fun endless(v: Boolean) { endless.value = v; box.edit().putBoolean("endless", v).apply() }
     fun accent(v: String) { accent.value = v; put("accent", v) }
+    fun theme(v: String) { theme.value = v; put("theme", v) }
     fun black(v: Boolean) { black.value = v; box.edit().putBoolean("black", v).apply() }
     fun goal(v: Int) { goal.value = v; box.edit().putInt("goal", v).apply() }
     fun glass(v: Boolean) { glass.value = v; box.edit().putBoolean("glass2", v).apply() }

@@ -90,6 +90,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
+        // The screen's fastest speed (90, 120 or 144 a second): some phones give an app 60 unless it asks.
+        runCatching {
+            @Suppress("DEPRECATION") val d = if (Build.VERSION.SDK_INT >= 30) display!! else windowManager.defaultDisplay
+            val now = d.mode
+            d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.maxByOrNull { it.refreshRate }?.let { best -> window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId } }
+        }
         if (b == null) { Seen.open(); opened(intent) }
         setContent { Look { Root { if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) ask.launch(Manifest.permission.POST_NOTIFICATIONS) } } }
     }
@@ -120,12 +126,15 @@ class MainActivity : ComponentActivity() {
     // The color somebody chose for you.
     val accent by Prefs.accent.collectAsStateWithLifecycle()
     val cover = if (accent == "song") nowSong()?.color else null
-    LaunchedEffect(c.gift?.color, accent, cover, Hot) { Hot = hotOf(c, accent, cover) }
+    val look by Prefs.theme.collectAsStateWithLifecycle()
+    LaunchedEffect(look, c.gift?.look, c.phase, c.loaded) { if (c.phase != Phase.Loading && (c.loaded || c.phase != Phase.In)) themeOf(look.ifEmpty { c.gift?.look }).let { if (it != theme) { theme = it; Prefs.put("theme now", it.id) } } }
+    LaunchedEffect(c.gift?.color, accent, cover, Hot, theme) { Hot = hotOf(c, accent, cover) }
     Box(Modifier.fillMaxSize().background(Ink)) {
         when (c.phase) {
             Phase.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { Mark(76.dp) }
             Phase.In -> {
                 LaunchedEffect(Unit) { signedIn(); Cloud.state.first { it.songs.isNotEmpty() }; Deck.restore() }
+                LaunchedEffect(c.songs.size) { delay(2500); Files.warm(c.songs) }
                 Inside()
             }
             else -> Door(c.phase)
@@ -190,6 +199,7 @@ class MainActivity : ComponentActivity() {
                         View.Bring -> Bring()
                         is View.Special -> Special(x.id)
                         View.Ours -> Ours()
+                        View.Wishes -> Wishes()
                         View.Stats -> Stats()
                         View.Guess -> Guess()
                         View.Tidy -> Tidy()

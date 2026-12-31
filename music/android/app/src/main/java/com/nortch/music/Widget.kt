@@ -46,7 +46,7 @@ class Widget : AppWidgetProvider() {
             val d = Deck.state.value
             val s = c.song[d.song]
             val who = c.gift?.nick?.ifEmpty { null } ?: c.me?.name?.substringBefore(' ').orEmpty()
-            val hue = c.gift?.color?.let { runCatching { android.graphics.Color.parseColor(it) }.getOrNull() } ?: 0xFFFF7A59.toInt()
+            val hue = c.gift?.color?.let { runCatching { android.graphics.Color.parseColor(it) }.getOrNull() } ?: if (c.gift?.look == "pink") 0xFFFF8FB1.toInt() else 0xFFFF7A59.toInt()
             val key = "$n ${s?.id} ${s?.cover} ${d.on} $who $hue"
             if (key == was) return
             was = key

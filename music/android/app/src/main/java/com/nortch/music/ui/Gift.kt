@@ -49,7 +49,7 @@ val COLORS = listOf("", "#ff8fb1", "#ff6f8f", "#c79bff", "#8fb4ff", "#6fd3c1", "
 fun colorOf(hex: String?): Color = hex?.takeIf { it.isNotEmpty() }?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: OWN
 
 /** Your own pick, or the color somebody chose for you. */
-fun hotOf(c: com.nortch.music.cloud.CloudState, accent: String, cover: Int?) = if (cover != null) androidx.compose.ui.graphics.lerp(Color(cover), Color.White, 0.38f) else colorOf(accent.takeIf { it.isNotEmpty() && it != "song" } ?: c.gift?.color)
+fun hotOf(c: com.nortch.music.cloud.CloudState, accent: String, cover: Int?) = if (cover != null) androidx.compose.ui.graphics.lerp(Color(cover), Color.White, 0.38f) else (accent.takeIf { it.isNotEmpty() && it != "song" } ?: c.gift?.color?.ifEmpty { null })?.let { colorOf(it) } ?: theme.hot
 
 @Composable fun BackBar(title: String) = Row(Modifier.padding(8.dp, 8.dp, 20.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) { Tap(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Paper) { Nav.back() }; if (title.isNotEmpty()) Title(title, Modifier.padding(start = 6.dp), 26.sp, 2) }
 
@@ -61,19 +61,37 @@ fun addOurs(to: String, song: String) {
     say("Hidden in ${g.nick.ifEmpty { "their" }} playlist. Add a few words in Settings.")
 }
 
+/** One of the looks, in its own colors. */
+@Composable fun ThemeChip(x: Theme, on: Boolean, pick: () -> Unit) = Row(
+    Modifier.clip(CircleShape).background(Brush.verticalGradient(listOf(x.top ?: Color(0xFF3A3446), x.ink))).border(if (on) 2.5.dp else 1.dp, if (on) Color.White else Color(0x40FFFFFF), CircleShape).clickable(onClick = pick).semantics { contentDescription = x.title + if (on) ", chosen" else "" }.padding(16.dp, 11.dp),
+    Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+) { if (on) Icon(Icons.Rounded.Check, null, Modifier.size(17.dp), Color.White) else Box(Modifier.size(13.dp).clip(CircleShape).background(x.hot)); Name(x.title, color = Color.White, size = 14.5.sp) }
+
 @Composable fun Special(id: String?) {
     val c by Cloud.state.collectAsStateWithLifecycle()
-    val to = c.members.firstOrNull { it.id == id }
+    // "@name": somebody who isn't here yet.
+    val to = c.members.firstOrNull { it.id == id || id != null && id == "@" + it.user } ?: id?.takeIf { it.startsWith("@") }?.let { Member(it, it.drop(1).replaceFirstChar { x -> x.uppercase() }, 330, null, it.drop(1)) }
     if (to == null) return LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = Below)) {
         item { BackBar("Something special") }
         item { Small("Their own greetings, letters, special days and a hidden playlist. Only the two of you can see it.", Modifier.padding(20.dp, 4.dp, 20.dp, 12.dp), size = 15.sp, lines = 4) }
         items(c.members.filter { it.id != c.me?.id }, { it.id }) { m -> val g = c.gifts[m.id]; Line(onClick = { Nav.go(View.Special(m.id)) }) { Person(m, 46.dp); Column { Name(g?.nick?.ifEmpty { null } ?: m.name, size = 16.5.sp); Small(if (g == null) (if (m.user.isEmpty()) "" else "@${m.user}") else if (g.opened > 0) "Opened" else "Made, not opened yet") } } }
-        if (c.members.size < 2) item { Small("They need to join first: send them the app and the invite code.", Modifier.padding(20.dp, 8.dp), lines = 3) }
+        items(c.gifts.keys.filter { it.startsWith("@") }, { it }) { k -> Line(onClick = { Nav.go(View.Special(k)) }) { Person(Member(k, k.drop(1), 330, null), 46.dp); Column { Name(c.gifts[k]?.nick?.ifEmpty { null } ?: k, size = 16.5.sp); Small("Ready. Waits for $k to join.") } } }
+        item {
+            var user by remember { mutableStateOf("") }
+            val clean = user.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '.' }.take(20)
+            Column(Modifier.padding(20.dp, 14.dp), Arrangement.spacedBy(10.dp)) {
+                Name("Not here yet?", size = 17.sp)
+                Small("Make it now. The moment someone joins with this username, it's theirs, and nobody else's.", lines = 3)
+                Field(user, { user = it.take(24) }, hint = "Their username")
+                Pill("Make it", Modifier.fillMaxWidth(), true, Icons.Rounded.Favorite, clean.length > 2) { Nav.go(View.Special("@$clean")) }
+            }
+        }
     }
     val saved = c.gifts[to.id]
-    var g by remember { mutableStateOf(saved ?: Gift()) }
-    var lines by remember { mutableStateOf(saved?.hellos.orEmpty().joinToString("\n")) }
-    var dirty by remember { mutableStateOf(false) }
+    // (A new one starts with something sweet, to change.)
+    var g by remember(to.id) { mutableStateOf(saved ?: Gift(nick = if (to.id.startsWith("@")) to.name else "", hellos = SWEET, look = "pink", letter = LETTER, days = SWEET_DAYS)) }
+    var lines by remember(to.id) { mutableStateOf(g.hellos.joinToString("\n")) }
+    var dirty by remember(to.id) { mutableStateOf(false) }
     // Songs added from a song's menu meanwhile.
     LaunchedEffect(saved) { if (saved != null && !dirty) { g = saved; lines = saved.hellos.joinToString("\n") } }
     fun put(x: Gift) { g = x; dirty = true }
@@ -85,19 +103,20 @@ fun addOurs(to: String, song: String) {
             Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(6.dp)) {
                 Small("Only you and ${to.name} can see this.", size = 15.sp)
                 Labeled("What you call them") { Field(g.nick, { put(g.copy(nick = it.take(40))) }, hint = to.name.substringBefore(' ')) }
+                Labeled("How their app looks") { Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { THEMES.forEach { x -> ThemeChip(x, g.look.ifEmpty { "night" } == x.id) { put(g.copy(look = x.id, color = "")) } } } }
                 Labeled("Their greetings") { Small("One a line. The app picks a different one each time. {name} becomes $who.", lines = 3); Field(lines, { lines = it; dirty = true }, hint = "Hi {name} ♡\nDid you eat, {name}?", lines = 4) }
-                Labeled("A letter") { Small("It opens over the whole app, once. Later it's in the hidden playlist.", lines = 2); Field(g.letter, { put(g.copy(letter = it)) }, lines = 6) }
+                Labeled("A letter") { Small("It opens over the whole app, once. Later it's in the hidden playlist. Make it your own words.", lines = 3); Field(g.letter, { put(g.copy(letter = it)) }, lines = 6) }
                 Labeled("Their color") { Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) { COLORS.forEach { x -> Box(Modifier.size(44.dp).clip(CircleShape).background(colorOf(x)).clickable { put(g.copy(color = x)) }.semantics { contentDescription = "Color ${x.ifEmpty { "of the app" }}" }, Alignment.Center) { if (g.color == x) Icon(Icons.Rounded.Check, "Chosen", Modifier.size(24.dp), OnHot) } } } }
                 Labeled("Special days") {
                     Small("On that day the app greets them with these words, every year.", lines = 2)
                     g.days.forEachIndexed { i, (day, words) ->
                         fun set(d: String = day, t: String = words) = put(g.copy(days = g.days.mapIndexed { n, x -> if (n == i) d to t else x }))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Pill(if (day.isEmpty()) "Day" else SimpleDateFormat("d MMM", Locale.ENGLISH).format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse("2024-$day")!!)) {
+                            Pill(if (day.isEmpty()) "Pick a day" else SimpleDateFormat("d MMM", Locale.ENGLISH).format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse("2024-$day")!!)) {
                                 val n = Calendar.getInstance()
                                 DatePickerDialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert, { _, _, m, d -> set(d = "%02d-%02d".format(Locale.US, m + 1, d)) }, n.get(Calendar.YEAR), if (day.isEmpty()) n.get(Calendar.MONTH) else day.take(2).toInt() - 1, if (day.isEmpty()) n.get(Calendar.DAY_OF_MONTH) else day.takeLast(2).toInt()).show()
                             }
-                            Field(words, { set(t = it.take(120)) }, Modifier.weight(1f), "Happy birthday, {name}")
+                            Field(words, { set(t = it.take(120)) }, Modifier.weight(1f), "Happy birthday, {name} \u2661")
                             Tap(Icons.Rounded.Close, "Remove", size = 20.dp) { put(g.copy(days = g.days.filterIndexed { n, _ -> n != i })) }
                         }
                     }
@@ -121,7 +140,7 @@ fun addOurs(to: String, song: String) {
                 Pill("Save", Modifier.weight(1.4f), true, Icons.Rounded.Favorite) {
                     val x = g.copy(hellos = lines.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(60), days = g.days.filter { it.first.isNotEmpty() && it.second.isNotBlank() }, opens = g.opens.filter { it.on.isNotBlank() && it.text.isNotBlank() }, opened = if (g.letter == saved?.letter) g.opened else 0)
                     Cloud.saveGift(to.id, x); g = x; dirty = false
-                    say("Saved. $who sees it the next time the app opens.")
+                    say(if (to.id.startsWith("@")) "Saved. It waits for ${to.id}." else "Saved. It's on $who's phone now.")
                 }
             }
         }
@@ -138,12 +157,12 @@ fun addOurs(to: String, song: String) {
     val beat = remember { Animatable(1f) }
     LaunchedEffect(open) { while (!open && !still) { delay(900); beat.animateTo(1.12f, tween(160)); beat.animateTo(1f, tween(420)) } }
     Box(Modifier.fillMaxSize().background(Ink).background(Brush.radialGradient(listOf(Hot.copy(alpha = 0.55f), Color.Transparent), radius = 1500f)).clickable(null, null) {}, Alignment.Center) {
-        if (!open) Column(Modifier.clip(RoundedCornerShape(36.dp)).onGloballyPositioned { spot = it.boundsInRoot().center }.clickable { open = true; hearts(spot, 18) }.padding(40.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+        if (!open) Column(Modifier.clip(RoundedCornerShape(36.dp)).onGloballyPositioned { spot = it.boundsInRoot().center }.clickable { open = true; hearts(spot, 18); rain(12) }.padding(40.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
             Icon(Icons.Rounded.Favorite, null, Modifier.size(84.dp).graphicsLayer { scaleX = beat.value; scaleY = beat.value }, Hot)
             Title("For ${g.nick.ifEmpty { "you" }}", size = 32.sp); Small("From ${c.members.firstOrNull { it.id == g.from }?.name ?: "a friend"}. Tap to open.", size = 16.sp)
         }
         else Column(Modifier.fillMaxSize().systemBarsPadding()) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(28.dp, 40.dp), Arrangement.spacedBy(2.dp)) { Face("love", Modifier.padding(bottom = 18.dp), 30.sp); Words(g.letter) }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(28.dp, 40.dp), Arrangement.spacedBy(2.dp)) { Face("love", Modifier.padding(bottom = 18.dp), 30.sp); Words(g.letter.replace("{name}", g.nick.ifEmpty { c.me?.name?.substringBefore(' ').orEmpty() })) }
             Pill("Open my music", Modifier.fillMaxWidth().padding(24.dp), true) { Cloud.openedGift() }
         }
     }
@@ -173,7 +192,7 @@ fun addOurs(to: String, song: String) {
             }
         }
         if (g.opens.isNotEmpty()) item { Opens(g.opens) }
-        if (read) item { Column(Modifier.padding(16.dp, 0.dp, 16.dp, 14.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Hot.copy(alpha = 0.16f)).padding(22.dp)) { Words(g.letter) } }
+        if (read) item { Column(Modifier.padding(16.dp, 0.dp, 16.dp, 14.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Hot.copy(alpha = 0.16f)).padding(22.dp)) { Words(g.letter.replace("{name}", g.nick.ifEmpty { c.me?.name?.substringBefore(' ').orEmpty() })) } }
         items(list, { it.first.id }) { (s, n) ->
             Row(Modifier.padding(16.dp, 5.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(if (d.song == s.id) Hot.copy(alpha = 0.2f) else Card).clickable { if (d.song == s.id) Nav.now = true else Deck.play(songs, s.id, name) }.padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                 Cover(s.cover, Modifier.size(82.dp), shape = RoundedCornerShape(16.dp))

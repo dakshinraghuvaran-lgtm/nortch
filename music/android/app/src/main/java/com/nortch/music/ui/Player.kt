@@ -176,7 +176,7 @@ object Lift {
     val sides = beside(d, c.song)
     val density = LocalDensity.current
     val far = with(density) { 110.dp.toPx() }
-    val tint by animateColorAsState(deep(s.color, if (glass) 0.16f else 0.07f), tween(700), label = "tint")
+    val tint by animateColorAsState(toned(deep(s.color, if (glass) 0.16f else 0.07f)), tween(700), label = "tint")
     val shape = if (glass) CircleShape else RoundedCornerShape(10.dp)
     Box(
         m.fillMaxWidth().onGloballyPositioned { c0 -> page?.rect(c0)?.let { if (it.width > 1) { Lift.from = it; Lift.round = if (glass) it.height / 2 else with(density) { 10.dp.toPx() } } } }

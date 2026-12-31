@@ -65,7 +65,7 @@ object Deck {
                 state.value = state.value.copy(song = p.currentMediaItem?.mediaId, index = p.currentMediaItemIndex, on = p.playWhenReady && p.playbackState != Player.STATE_ENDED && p.playbackState != Player.STATE_IDLE, wait = p.playWhenReady && p.playbackState == Player.STATE_BUFFERING, repeat = p.repeatMode)
                 if (e.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                     main.removeCallbacks(beat)
-                    if (p.isPlaying) { last = SystemClock.elapsedRealtime(); main.post(beat); goOn() } else tick()
+                    if (p.isPlaying) { last = SystemClock.elapsedRealtime(); main.post(beat); goOn(); p.nextMediaItemIndex.let { n -> Files.ahead(if (n < 0) emptyList() else (n until minOf(n + 2, p.mediaItemCount)).map { p.getMediaItemAt(it).mediaId }) } } else tick()
                     tell()
                     save()
                 }

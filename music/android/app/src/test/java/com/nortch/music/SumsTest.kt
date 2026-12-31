@@ -151,8 +151,10 @@ class SumsTest {
         assertEquals("offline", greeting("Asha", 14, online = false).face)
         assertEquals(Greeting("I missed you", "Asha", "missed"), greeting("Asha", 14, away = 5.0))
         val own = { n: Int, today: String -> greeting("Asha", 14, nick = "Star", hellos = listOf("Hi {name} ♡", ""), days = listOf("02-14" to "Today is ours, {name}"), today = today, n = n) }
-        assertEquals(Greeting("Hi Star ♡", "", "hi"), own(0, ""))
-        assertEquals(Greeting("Today is ours, Star", "", "love", true), own(0, "02-14"))
+        assertEquals(Greeting("Hi Star ♡", "", "hug"), own(0, ""))
+        assertEquals("Hi Star ♡" to "shy", own(1, "").let { it.text to it.face })
+        assertEquals(Greeting("Today is ours, Star", "", "hearts", true), own(0, "02-14"))
+        for (f in DEAR) assert(f in FACES) { f }
         assertEquals(Greeting("Hi", "Star", "hi"), own(3, ""))
     }
     /** Locked by a browser, the way the sign-in page does it. */

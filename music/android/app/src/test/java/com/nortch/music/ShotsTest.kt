@@ -24,6 +24,10 @@ import com.nortch.music.cloud.Playlist
 import com.nortch.music.cloud.Song
 import com.nortch.music.play.Deck
 import com.nortch.music.play.DeckState
+import com.nortch.music.ui.Hot
+import com.nortch.music.ui.NIGHT
+import com.nortch.music.ui.theme
+import com.nortch.music.ui.themeOf
 import com.nortch.music.ui.Chosen
 import com.nortch.music.ui.Look
 import com.nortch.music.ui.Nav
@@ -121,6 +125,7 @@ class ShotsTest {
         put(state ?: demo())
         Deck.state.value = if (state != null) DeckState() else DeckState("s4", playing, false, listOf("s4", "s1", "s6", "s0"), 0, "Road trip")
         Nav.stack.clear(); Nav.stack.add(View.Home); if (v != View.Home) Nav.stack.add(v)
+        theme = NIGHT; Hot = NIGHT.hot
         Nav.side = "song"; Nav.sheet = null; Nav.libraryTab = "all"; Nav.now = full; Chosen.stop(); Lift.hold(if (full) 1f else 0f)
         before()
         rule.mainClock.autoAdvance = false
@@ -169,6 +174,25 @@ class ShotsTest {
     /** The heart on the card floats up; many quick taps go as one note. */
     @Test fun heartSent() = shot("heart-sent", state = live()) { online(); after = { rule.onNodeWithContentDescription("Send Dax a heart").performClick(); repeat(14) { rule.mainClock.advanceTimeByFrame() } } }
     @Test fun lyricsLit() = shot("lyrics-lit", full = true, wait = 1500) { words(); at(7000); Nav.side = "lyrics"; after = { rule.runOnUiThread { at(8100) }; repeat(26) { rule.mainClock.advanceTimeByFrame() } } }
+
+    /** What it's like for whoever something special was made for: her side, and what the two of them share. */
+    private fun hers(big: Boolean = false) = (if (big) big(true) else demo()).let { d ->
+        fun wish(i: Int, from: String, text: String) = com.nortch.music.cloud.Note("w$i", from, if (from == "a") "b" else "a", "", text, now - i * 50_000_000L, true, "wish")
+        d.copy(gift = com.nortch.music.cloud.Gift("b", "Star", com.nortch.music.words.SWEET, letter = com.nortch.music.words.LETTER, look = "pink", days = com.nortch.music.words.SWEET_DAYS, opened = 1), notes = listOf(wish(0, "b", "Happy New Yearrr Star \uD83C\uDF89\uD83D\uDC95 You and only you"), wish(1, "a", "This year I wish for us a long road trip with all these songs"), wish(3, "b", "One day we will sing this on a beach \u2661")))
+    }
+    private fun pink() { theme = themeOf("pink"); Hot = theme.hot }
+    @Test fun pinkHome() = shot("pink-home", state = hers(true)) { pink() }
+    @Test fun pinkHomeSong() = shot("pink-home-song") { put(hers()); pink() }
+    @Test fun pinkLibrary() = shot("pink-library", View.Library) { put(hers()); pink() }
+    @Test fun pinkPlayer() = shot("pink-player", full = true) { put(hers()); pink() }
+    @Test fun pinkLyrics() = shot("pink-lyrics", full = true, wait = 1500) { put(hers()); pink(); words(); at(7000); Nav.side = "lyrics"; after = { rule.runOnUiThread { at(8100) }; repeat(26) { rule.mainClock.advanceTimeByFrame() } } }
+    @Test fun pinkAlbum() = shot("pink-album", View.Album("Side Streets")) { put(hers()); pink() }
+    @Test fun pinkFriends() = shot("pink-friends", View.Friends) { put(hers()); pink() }
+    @Test fun wishes() = shot("wishes", View.Wishes) { put(hers()); pink() }
+    @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi") fun specialNew() = shot("special-new", View.Special("@star"))
+    @Test fun specialList() = shot("special-list", View.Special(null))
+    @Test fun skyHome() = shot("sky-home") { theme = themeOf("sky"); Hot = theme.hot }
+    @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi") fun pinkSettings() = shot("pink-settings", View.Settings) { put(hers()); pink() }
 
     @Test fun home() = shot("home")
     @Test fun homeFlat() = shot("home-flat", glass = false)

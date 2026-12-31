@@ -72,7 +72,7 @@ private class Sorted(
         Sorted(all, all.sortedWith(compareByDescending<Song> { (n[it.id] ?: 0) * 2 + if (it.id in c.liked) 1 else 0 }.thenByDescending { it.at }), all.maxByOrNull { it.at }, albums, own.filter { it.id !in inAlbum }.sortedByDescending { it.at }, joins, near, mine.sumOf { it.ms })
     }
     var more by rememberSaveable(key) { mutableStateOf(false) }
-    val tint = deep(x.all.firstOrNull()?.color ?: 0xFF5A4A78.toInt(), 0.14f)
+    val tint = toned(deep(x.all.firstOrNull()?.color ?: 0xFF5A4A78.toInt(), 0.14f), 0.5f)
     val rows = rememberLazyListState()
     val past = with(LocalDensity.current) { 250.dp.toPx() }
     val stuck by remember { derivedStateOf { rows.firstVisibleItemIndex > 0 || rows.firstVisibleItemScrollOffset > past } }

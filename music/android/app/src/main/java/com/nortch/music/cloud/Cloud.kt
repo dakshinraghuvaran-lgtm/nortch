@@ -74,13 +74,14 @@ import org.json.JSONObject
 /** A letter for later: "Open when [on]"; closed until [day], if there is one; perhaps with a song. */
 @Immutable data class Later(val id: String, val on: String = "", val text: String = "", val day: String = "", val song: String = "")
 /** A song sent with a few words. */
-@Immutable data class Note(val id: String, val from: String, val to: String, val song: String, val text: String, val at: Long, val seen: Boolean)
+@Immutable data class Note(val id: String, val from: String, val to: String, val song: String, val text: String, val at: Long, val seen: Boolean, /** "" (a song with words, or hearts) or "wish". */ val kind: String = "")
 /** Something special for one person, seen only by the two of them. */
 @Immutable data class Gift(
     val from: String = "", val nick: String = "", val hellos: List<String> = emptyList(), val color: String = "", val letter: String = "",
     /** "02-14" and the words for that day. */ val days: List<Pair<String, String>> = emptyList(), /** Songs, each with a few words. */ val ours: List<Pair<String, String>> = emptyList(),
     /** What the hidden playlist is called. */ val name: String = "", val opened: Long = 0,
     /** The day it all began ("2024-02-14"). */ val since: String = "", val opens: List<Later> = emptyList(),
+    /** How the app looks for them. */ val look: String = "",
 )
 class Taste(val share: Share, val days: Map<String, Long>)
 enum class Phase { Setup, Loading, Out, Code, In }
@@ -248,7 +249,7 @@ object Cloud {
     }
 
     private fun everything(me: String) {
-        stops += db.collection("members").addSnapshotListener(side) { s, _ -> if (s != null) _state.update { it.copy(members = s.documents.map(::memberOf)) } }
+        stops += db.collection("members").addSnapshotListener(side) { s, _ -> if (s != null) { _state.update { it.copy(members = s.documents.map(::memberOf)) }; arrived() } }
         stops += db.collection("songs").addSnapshotListener(side) { s, _ ->
             if (s == null) return@addSnapshotListener
             val old = now.song
@@ -270,11 +271,11 @@ object Cloud {
         var got = emptyList<Note>()
         var sent = emptyList<Note>()
         fun notes() = _state.update { it.copy(notes = (got + sent).sortedByDescending { n -> n.at }) }
-        fun noteOf(d: DocumentSnapshot) = Note(d.id, d.s("from"), d.s("to"), d.s("song"), d.s("text"), d.n("at"), d.n("seen") > 0)
+        fun noteOf(d: DocumentSnapshot) = Note(d.id, d.s("from"), d.s("to"), d.s("song"), d.s("text"), d.n("at"), d.n("seen") > 0, d.s("kind"))
         stops += db.collection("notes").whereEqualTo("to", me).addSnapshotListener(side) { s, _ -> if (s != null) { got = s.documents.map(::noteOf); notes() } }
         stops += db.collection("notes").whereEqualTo("from", me).addSnapshotListener(side) { s, _ -> if (s != null) { sent = s.documents.map(::noteOf); notes() } }
         stops += doc("gifts", me).addSnapshotListener(side) { d, _ -> if (d != null) _state.update { it.copy(gift = if (d.exists()) giftOf(d) else null) } }
-        stops += db.collection("gifts").whereEqualTo("from", me).addSnapshotListener(side) { s, _ -> if (s != null) _state.update { it.copy(gifts = s.documents.associate { d -> d.id to giftOf(d) }) } }
+        stops += db.collection("gifts").whereEqualTo("from", me).addSnapshotListener(side) { s, _ -> if (s != null) _state.update { it.copy(gifts = s.documents.associate { d -> d.id to giftOf(d) }) }.also { arrived() } }
         var a = emptyList<Play>()
         var b = emptyList<Play>()
         fun plays() = _state.update { it.copy(plays = (a + b).sortedByDescending { p -> p.at }) }
@@ -293,7 +294,7 @@ object Cloud {
     private fun memberOf(d: DocumentSnapshot) = Member(d.id, d.s("name"), d.n("hue").toInt(), nowOf(d.get("now")), d.s("user"), d.get("quiet") == true, d.get("time") == true, d.s("with"), d.n("best"), (d.get("say") as? Map<*, *>)?.let { Said(text(it, "x"), num(it, "at")) }, (d.get("ask") as? Map<*, *>)?.let { Asks(text(it, "to"), text(it, "song"), num(it, "at")) })
     private fun giftOf(d: DocumentSnapshot): Gift {
         fun pairs(k: String, a: String, b: String) = (d.get(k) as? List<*>)?.mapNotNull { m -> (m as? Map<*, *>)?.let { (it[a] as? String).orEmpty() to (it[b] as? String).orEmpty() } }.orEmpty()
-        return Gift(d.s("from"), d.s("nick"), (d.get("hellos") as? List<*>)?.map { it.toString() }.orEmpty(), d.s("color"), d.s("letter"), pairs("days", "d", "t"), pairs("ours", "s", "n"), d.s("name"), d.n("opened"), d.s("since"), (d.get("opens") as? List<*>)?.mapNotNull { m -> (m as? Map<*, *>)?.let { Later(text(it, "id"), text(it, "w"), text(it, "t"), text(it, "d"), text(it, "s")) } }.orEmpty())
+        return Gift(d.s("from"), d.s("nick"), (d.get("hellos") as? List<*>)?.map { it.toString() }.orEmpty(), d.s("color"), d.s("letter"), pairs("days", "d", "t"), pairs("ours", "s", "n"), d.s("name"), d.n("opened"), d.s("since"), (d.get("opens") as? List<*>)?.mapNotNull { m -> (m as? Map<*, *>)?.let { Later(text(it, "id"), text(it, "w"), text(it, "t"), text(it, "d"), text(it, "s")) } }.orEmpty(), d.s("look"))
     }
     private fun listOf(d: DocumentSnapshot): Playlist {
         fun all(k: String) = (d.get(k) as? List<*>)?.map { it.toString() }.orEmpty()
@@ -436,10 +437,20 @@ object Cloud {
         val m = mapOf(
             "from" to uid, "nick" to g.nick, "hellos" to g.hellos, "color" to g.color, "letter" to g.letter, "name" to g.name, "at" to System.currentTimeMillis(),
             "days" to g.days.map { mapOf("d" to it.first, "t" to it.second) }, "ours" to g.ours.map { mapOf("s" to it.first, "n" to it.second) },
-            "since" to g.since, "opens" to g.opens.map { mapOf("id" to it.id, "w" to it.on, "t" to it.text, "d" to it.day, "s" to it.song) },
+            "since" to g.since, "look" to g.look, "opens" to g.opens.map { mapOf("id" to it.id, "w" to it.on, "t" to it.text, "d" to it.day, "s" to it.song) },
         )
         send(doc("gifts", to).set(if (g.opened > 0) m + ("opened" to g.opened) else m))
     }
+    /** Something made for an @name before they were here is theirs the moment they join. */
+    private fun arrived() {
+        val c = now
+        c.gifts.forEach { (to, g) ->
+            val m = if (to.startsWith("@")) c.members.firstOrNull { it.user == to.drop(1) && it.id != uid } else null
+            if (m != null) { if (m.id !in c.gifts) { saveGift(m.id, g); say("${g.nick.ifEmpty { m.name }} is here! What you made is on its way.") }; dropGift(to) }
+        }
+    }
+    /** A wish, for only the two of them. */
+    fun sendWish(to: String, text: String) = send(doc("notes", newId()).set(mapOf("from" to uid, "to" to to, "song" to "", "kind" to "wish", "text" to text.trim().take(1000), "at" to System.currentTimeMillis(), "seen" to 0)))
     fun dropGift(to: String) = send(doc("gifts", to).delete())
     fun openedGift() = send(doc("gifts", uid!!).update("opened", System.currentTimeMillis()))
     fun rename(name: String) = send(doc("members", uid!!).update("name", name.trim().take(40)))

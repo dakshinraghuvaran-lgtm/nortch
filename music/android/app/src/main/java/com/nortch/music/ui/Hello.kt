@@ -52,6 +52,7 @@ import com.nortch.music.Seen
 import com.nortch.music.app
 import com.nortch.music.cloud.Cloud
 import com.nortch.music.play.Deck
+import com.nortch.music.words.DEAR_TAPS
 import com.nortch.music.words.FACES
 import com.nortch.music.words.TAPS
 import com.nortch.music.words.greeting
@@ -79,6 +80,11 @@ fun hearts(at: Offset, n: Int = 7) {
     if (still) return
     val t = android.os.SystemClock.uptimeMillis()
     repeat(n) { flying += Up(at.x, at.y, t + it * 60, Random.nextFloat() - 0.5f, (Random.nextFloat() - 0.5f) * 70, 0.6f + Random.nextFloat() * 0.9f) }
+}
+/** Hearts from all over the screen. */
+fun rain(n: Int) {
+    val d = app.resources.displayMetrics
+    repeat(n) { i -> com.nortch.music.main.postDelayed({ hearts(Offset(d.widthPixels * (0.08f + 0.84f * Random.nextFloat()), d.heightPixels * (0.55f + 0.4f * Random.nextFloat())), 4) }, i * 170L) }
 }
 @Composable fun Hearts() {
     if (flying.isEmpty()) return
@@ -130,11 +136,12 @@ fun today(): String = Calendar.getInstance().run { "%02d-%02d".format(java.util.
     var spot by remember { mutableStateOf(Offset.Zero) }
     val jump = remember { Animatable(1f) }
     LaunchedEffect(g) {
-        while (seen < g.text.length) { delay(42); seen++ }
+        // (An emoji is two letters long: never half of one.)
+        while (seen < g.text.length) { delay(42); seen++; if (g.text[seen - 1].isHighSurrogate()) seen++ }
         delay(60)
         pop.animateTo(1f, spring(0.42f, Spring.StiffnessMediumLow))
         peek.animateTo(1f, spring(0.5f, Spring.StiffnessMediumLow))
-        if (g.special) hearts(spot, 16)
+        if (g.special) { hearts(spot, 16); rain(14) }
     }
     LaunchedEffect(Unit) { delay(6000); settled = true }
     LaunchedEffect(taps) { if (taps > 0) { jump.snapTo(1.35f); jump.animateTo(1f, spring(0.35f, Spring.StiffnessMedium)); delay(2200); taps = 0 } }
@@ -159,7 +166,7 @@ fun today(): String = Calendar.getInstance().run { "%02d-%02d".format(java.util.
                 }.padding(vertical = 4.dp),
         ) {
             val felt = Mood.face
-            if (taps > 0 && felt == null) Text(TAPS[(taps - 1) % TAPS.size], color = Hot, fontSize = 26.sp, fontFamily = Symbols, maxLines = 1, softWrap = false)
+            if (taps > 0 && felt == null) Text((if (gift != null) DEAR_TAPS else TAPS).let { it[(taps - 1) % it.size] }, color = Hot, fontSize = 26.sp, fontFamily = Symbols, maxLines = 1, softWrap = false)
             else Face(felt ?: if (settled && d.on && !g.special) "dance" else g.face, size = if (g.text.length + g.name.length > 13) 20.sp else 26.sp)
         }
     }

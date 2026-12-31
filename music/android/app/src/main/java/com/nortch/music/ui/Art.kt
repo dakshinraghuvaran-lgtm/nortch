@@ -136,7 +136,10 @@ internal suspend fun colorsOf(cover: String): Pair<ImageBitmap, ImageBitmap>? = 
     LaunchedEffect(moving) { while (moving) { delay(80); t.floatValue += 0.08f } }
     Canvas(Modifier.fillMaxSize()) { drawRect(back.copy(alpha = 0.5f).compositeOver(Color(0xFF0A090D))) }
     Crossfade(pics, animationSpec = tween(800), label = "melt") { p -> if (p != null) Canvas(Modifier.fillMaxSize()) { drift(p.first, p.second, t.floatValue) } }
-    Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(listOf(Color(0x1F000000), Color(0x4D000000), Color(0x80000000)))) }
+    // (In a bright look the cover's colors get some of it.)
+    theme.top?.let { x -> val low = theme.ink; Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(listOf(x.copy(alpha = 0.42f), low.copy(alpha = 0.72f)))) } }
+    val dark = if (theme.top == null) 1f else 0.45f
+    Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(listOf(Color(0x1F000000), Color(0x4D000000), Color(0x80000000))), alpha = dark) }
 }
 /** The whole picture turns, and two soft spots of it go around on their own ways. [t]: seconds. */
 private fun DrawScope.drift(all: ImageBitmap, spot: ImageBitmap, t: Float) {

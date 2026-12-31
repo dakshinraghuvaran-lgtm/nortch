@@ -46,6 +46,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -70,7 +71,7 @@ object Files {
         covers = File(c.filesDir, "covers").apply { mkdirs() }
         val db = StandaloneDatabaseProvider(c)
         kept = SimpleCache(File(c.filesDir, "songs"), NoOpCacheEvictor(), db)
-        lately = SimpleCache(File(c.cacheDir, "lately"), LeastRecentlyUsedCacheEvictor(700L * 1024 * 1024), db)
+        lately = SimpleCache(File(c.cacheDir, "lately"), LeastRecentlyUsedCacheEvictor((c.cacheDir.usableSpace / 4).coerceIn(500L shl 20, 4L shl 30)), db)
         downloads = DownloadManager(c, db, kept, web(), Executors.newFixedThreadPool(3)).apply {
             maxParallelDownloads = 3
             // (Not Media3's own network check: it waits for Android to call the internet "tested", which some networks never get.)
@@ -99,6 +100,34 @@ object Files {
     fun source(): DataSource.Factory {
         val near = CacheDataSource.Factory().setCache(lately).setUpstreamDataSourceFactory(web()).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         return CacheDataSource.Factory().setCache(kept).setCacheWriteDataSinkFactory(null).setUpstreamDataSourceFactory(near).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    }
+
+    private var ahead: kotlinx.coroutines.Job? = null
+    @Volatile private var writing: androidx.media3.datasource.cache.CacheWriter? = null
+    /** The songs that come next are brought here before anyone asks, so "next" plays at once. */
+    fun ahead(ids: List<String>) {
+        ahead?.cancel()
+        writing?.cancel()
+        if (ids.isEmpty() || !may()) return
+        ahead = work.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(6000)
+            ids.forEach { id ->
+                val s = Cloud.now.song[id] ?: return@forEach
+                if ((saved.value[id] ?: 0f) >= 1f) return@forEach
+                // (What's here already isn't fetched again.)
+                val w = androidx.media3.datasource.cache.CacheWriter(CacheDataSource.Factory().setCache(lately).setUpstreamDataSourceFactory(web()).createDataSource(), DataSpec.Builder().setUri(songUri(id)).setKey(id).build(), null, null)
+                writing = w
+                if (isActive) runCatching { w.cache() }
+                s.cover?.let { runCatching { cover(it, true) } }
+            }
+        }
+    }
+
+    private var warming: kotlinx.coroutines.Job? = null
+    /** All covers come to the phone once, so no list ever waits for one. */
+    fun warm(songs: List<Song>) {
+        if (warming?.isActive == true || !may()) return
+        warming = work.launch(Dispatchers.IO) { songs.mapNotNull { it.cover }.distinct().forEach { p -> if (!File(covers, p.replace('/', '_')).exists()) runCatching { coverFile(p) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; kotlinx.coroutines.delay(1500) } } }
     }
 
     /* ---------------- downloads ---------------- */
@@ -205,7 +234,7 @@ object Files {
         f
     }
 
-    private val memory = object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 7).toInt()) {
+    private val memory = object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 5).toInt()) {
         override fun sizeOf(key: String, v: ImageBitmap) = v.width * v.height * if (key[0] == 's') 2 else 4
     }
     private fun key(path: String, big: Boolean) = (if (big) "b" else "s") + path

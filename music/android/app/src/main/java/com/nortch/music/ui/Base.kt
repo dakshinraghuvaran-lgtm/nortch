@@ -78,18 +78,33 @@ import com.nortch.music.cloud.Files
 import com.nortch.music.cloud.Member
 import com.nortch.music.cloud.Song
 
-val Ink = Color(0xFF0E0D12)
-val Paper = Color(0xFFF3F0EA)
-val Soft = Color(0xFFA7A1AF)
+/** How the whole app looks: what's behind, what's written on it, and the color of what you tap. [top]: the light from above; none in the dark one, where it comes from the song. */
+class Theme(val id: String, val title: String, val ink: Color, val sheet: Color, val paper: Color, val soft: Color, val card: Color, val card2: Color, val hot: Color, val onHot: Color, val top: Color? = null)
+val NIGHT = Theme("night", "Night", Color(0xFF0E0D12), Color(0xFF1C1A22), Color(0xFFF3F0EA), Color(0xFFA7A1AF), Color(0x0FFFFFFF), Color(0x1AFFFFFF), Color(0xFFFF7A59), Color(0xFF21100A))
+private fun bright(id: String, title: String, ink: Long, sheet: Long, soft: Long, hot: Long, onHot: Long, top: Long) = Theme(id, title, Color(ink), Color(sheet), Color.White, Color(soft), Color(0x24FFFFFF), Color(0x38FFFFFF), Color(hot), Color(onHot), Color(top))
+val THEMES = listOf(
+    NIGHT,
+    bright("pink", "Pink & white", 0xFFA93468, 0xFF8C2752, 0xFFFFD9E7, 0xFFFFD3E3, 0xFF8E1F50, 0xFFF27BAC),
+    bright("sky", "Sky & white", 0xFF2A5C9E, 0xFF214A82, 0xFFD3E6FF, 0xFFC9E1FF, 0xFF1B4379, 0xFF6BA6EC),
+    bright("violet", "Violet & white", 0xFF5D3FA3, 0xFF4B3187, 0xFFE4D9FF, 0xFFDDCFFF, 0xFF452A85, 0xFFA080EA),
+)
+fun themeOf(id: String?) = THEMES.firstOrNull { it.id == id } ?: NIGHT
+/** (As it was the last time, so the app doesn't start dark and then change.) */
+var theme by mutableStateOf(runCatching { themeOf(com.nortch.music.Prefs.get("theme now")) }.getOrDefault(NIGHT))
+/** A color that comes from a cover, brought near the app's look. */
+fun toned(c: Color, k: Float = 0.62f) = if (theme.top == null) c else lerp(c, theme.ink, k)
+val Ink get() = theme.ink
+val Paper get() = theme.paper
+val Soft get() = theme.soft
 /** The app's color, or the one somebody chose for you. */
-var Hot by mutableStateOf(Color(0xFFFF7A59))
+var Hot by mutableStateOf(theme.hot)
 val OWN = Color(0xFFFF7A59)
-val OnHot = Color(0xFF21100A)
+val OnHot get() = theme.onHot
 val Mint = Color(0xFF7FD6A4)
 val Bad = Color(0xFFFF9B9D)
-val Card = Color(0x0FFFFFFF)
-val Card2 = Color(0x1AFFFFFF)
-val Sheet = Color(0xFF1C1A22)
+val Card get() = theme.card
+val Card2 get() = theme.card2
+val Sheet get() = theme.sheet
 
 val Head = FontFamily(Font(R.font.bricolage_700, FontWeight.Bold))
 val Body = FontFamily(Font(R.font.figtree_400, FontWeight.Normal), Font(R.font.figtree_500, FontWeight.Medium), Font(R.font.figtree_600, FontWeight.SemiBold))
@@ -181,7 +196,9 @@ fun deep(color: Int, most: Float = 0.11f): Color {
 
 /* ---------------- pictures ---------------- */
 
-private val blank = Brush.linearGradient(listOf(Color(0xFF2B2833), Color(0xFF1A181F)))
+private val dark = Brush.linearGradient(listOf(Color(0xFF2B2833), Color(0xFF1A181F)))
+private val light = Brush.linearGradient(listOf(Color(0x40FFFFFF), Color(0x1FFFFFFF)))
+private val blank get() = if (theme.top == null) dark else light
 
 @Composable fun Cover(path: String?, m: Modifier = Modifier, big: Boolean = false, shape: Shape = RoundedCornerShape(6.dp)) {
     var pic by remember(path, big) { mutableStateOf(Files.coverNow(path, big) ?: Files.coverNow(path, false)) }
@@ -230,6 +247,7 @@ sealed interface View {
     data object Bring : View
     data class Special(val id: String?) : View
     data object Ours : View
+    data object Wishes : View
     data class Made(val id: String) : View
     data class Wrapped(val year: Int) : View
     data class Artist(val name: String) : View
@@ -275,11 +293,12 @@ object Nav {
 @Composable fun Line(m: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable RowScope.() -> Unit) =
     Row((if (onClick != null) m.fillMaxWidth().clickable(onClick = onClick) else m.fillMaxWidth()).padding(horizontal = 20.dp, vertical = 13.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically, content)
 @Composable fun Glow(color: Color, m: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
-    val c by animateColorAsState(color, tween(900), label = "glow")
-    val black by com.nortch.music.Prefs.black.collectAsState()
+    val top = theme.top
+    val c by animateColorAsState(if (top == null) color else lerp(color, top, 0.86f), tween(900), label = "glow")
+    val black = com.nortch.music.Prefs.black.collectAsState().value && top == null
     Box(m.fillMaxSize().background(if (black) Color.Black else Ink)) {
         // Drawn, not blurred: old phones too.
-        if (!black) Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(listOf(c.copy(alpha = 0.5f), Color.Transparent), 0f, size.height * 0.42f)) }
+        if (!black) Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(listOf(c.copy(alpha = if (top == null) 0.5f else 0.95f), if (top == null) Color.Transparent else c.copy(alpha = 0f)), 0f, size.height * if (top == null) 0.42f else 0.72f)) }
         content()
     }
 }
