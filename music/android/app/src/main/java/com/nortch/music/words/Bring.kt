@@ -31,7 +31,17 @@ fun readLists(file: String, text: String): List<Brought> {
         j.optJSONArray("tracks")?.let { p -> return tidy(listOf(Brought("Liked on Spotify", p.each(::track)))) }
         return emptyList()
     }
-    val name = file.replace(Regex("\\.[a-z]+$", RegexOption.IGNORE_CASE), "").replace('_', ' ')
+    val name = file.replace(Regex("\\.[a-z][a-z0-9]{1,4}$", RegexOption.IGNORE_CASE), "").replace('_', ' ')
+    // What most players write a playlist to: "#EXTINF:215,Singer - Song", then where its file is.
+    if (t.startsWith("#EXTM3U") || file.endsWith(".m3u", true) || file.endsWith(".m3u8", true)) {
+        val out = ArrayList<Want>()
+        var said: Want? = null
+        for (l in t.lines().map { it.trim() }.filter { it.isNotEmpty() }) {
+            if (l.startsWith("#EXTINF:")) { val p = l.substringAfter(',', "").trim().split(Regex("\\s+[-–]\\s+"), 2); said = Want(p.last(), if (p.size > 1) p[0] else "", (l.substringAfter(':').substringBefore(',').substringBefore(' ').toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0).toLong() * 1000).takeIf { it.title.isNotEmpty() } }
+            else if (!l.startsWith("#")) { out += said ?: fromFileName(l.replace('\\', '/').substringAfterLast('/')).let { Want(it.first, it.second) }; said = null }
+        }
+        return tidy(listOf(Brought(name, out)))
+    }
     val rows = csv(t)
     if (rows.isEmpty()) return emptyList()
     val head = rows[0].map(::plain)
@@ -86,7 +96,7 @@ fun finder(songs: List<Song>): (Want) -> Song? {
     }
 }
 
-private val LISTS = Regex("(Playlist\\d*|YourLibrary)\\.json|.*\\.csv", RegexOption.IGNORE_CASE)
+private val LISTS = Regex("(Playlist\\d*|YourLibrary)\\.json|.*\\.(csv|m3u8?)", RegexOption.IGNORE_CASE)
 /** The lists in a ZIP (what Spotify sends), or in one file. */
 fun readFile(name: String, data: ByteArray): List<Brought> {
     if (data.size < 4 || data[0] != 0x50.toByte() || data[1] != 0x4b.toByte()) return readLists(name, data.decodeToString())

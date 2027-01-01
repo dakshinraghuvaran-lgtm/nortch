@@ -24,7 +24,8 @@
     { "name": "Playlist1.json", "text": "{\"playlists\":[{\"name\":\"Trip\",\"items\":[{\"track\":{\"trackName\":\"Home\",\"artistName\":\"Late Trams\",\"albumName\":\"x\"},\"episode\":null},{\"track\":null}]},{\"name\":\"Empty\",\"items\":[]}]}", "lists": [["Trip", ["Home|Late Trams"]]] },
     { "name": "YourLibrary.json", "text": "{\"tracks\":[{\"artist\":\"Ravi\",\"album\":\"Kite Season\",\"track\":\"Morning Lamp\"}],\"albums\":[]}", "lists": [["Liked on Spotify", ["Morning Lamp|Ravi"]]] },
     { "name": "road_trip.csv", "text": "\"Track URI\",\"Track Name\",\"Artist Name(s)\"\r\n\"a\",\"He said \"\"hi\"\", then left\",\"A, B\"\r\n\"b\",\"Two\",\"C\"\r\n", "lists": [["road trip", ["He said \"hi\", then left|A, B", "Two|C"]]] },
-    { "name": "mine.txt", "text": "1. Late Trams - Home\nMorning Lamp\n", "lists": [["mine", ["Home|Late Trams", "Morning Lamp|"]]] }
+    { "name": "mine.txt", "text": "1. Late Trams - Home\nMorning Lamp\n", "lists": [["mine", ["Home|Late Trams", "Morning Lamp|"]]] },
+    {"name": "Night drive.m3u8", "text": "#EXTM3U\n#EXTINF:215,Late Trams - Home\n/storage/emulated/0/Music/a.mp3\n#EXTINF:-1,Morning Lamp\nb.mp3\n\nC:\\Music\\Kaviya - Vaanam Vanthathu.mp3\n", "lists": [["Night drive", ["Home|Late Trams", "Morning Lamp|", "Vaanam Vanthathu|Kaviya"]]]}
   ],
   "spread": { "text": "\none two three\n\nfour\nfive six\n", "length": 100000, "lines": [[7000, "one two three"], [38547, ""], [50170, "four"], [70094, "five six"]] }
 }

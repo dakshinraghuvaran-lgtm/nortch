@@ -75,6 +75,9 @@ object Prefs {
     /** Every song of the cloud is downloaded by itself. */
     val all by lazy { MutableStateFlow(box.getBoolean("all", false)) }
     fun all(v: Boolean) { all.value = v; box.edit().putBoolean("all", v).apply() }
+    /** New songs on this phone go to everyone by themselves: off | wanted (a playlist or a friend waits for them) | all. */
+    val auto by lazy { MutableStateFlow(box.getString("auto", "wanted")!!) }
+    fun auto(v: String) { auto.value = v; put("auto", v); if (v == "all") put("auto since", "${System.currentTimeMillis()}"); com.nortch.music.cloud.Upload.bySelf() }
     /** The songs that are on this phone show, too. */
     val phone by lazy { MutableStateFlow(box.getBoolean("phone", true)) }
     val device by lazy { MutableStateFlow(box.getString("device", null) ?: android.os.Build.MODEL.orEmpty().ifEmpty { "Phone" }) }

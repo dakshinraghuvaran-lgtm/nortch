@@ -193,6 +193,24 @@ class SumsTest {
         assertEquals("2", find(Want("Home", "Late Trams", 300_000))?.id)
         assertEquals(listOf("ML", "H", "\u266A", "\u0bae\u0baa\u0bbe"), listOf("Morning Lamp (live)", "(Home)", "- -", "\u0bae\u0bb4\u0bc8 \u0baa\u0bbe\u0b9f\u0bb2\u0bcd").map { Lettered.first(it) })
     }
+    /** The same from YouTube Music (and from apps that share its links). */
+    @Test fun tubeLinks() {
+        val l = com.nortch.music.words.Link("yt", "PLabcdefghij_-0123456789")
+        for (t in listOf("https://music.youtube.com/playlist?list=PLabcdefghij_-0123456789&si=secret", "Look https://www.youtube.com/playlist?si=x&list=PLabcdefghij_-0123456789", "https://music.youtube.com/playlist?list=VLPLabcdefghij_-0123456789")) assertEquals(t, listOf(l), com.nortch.music.words.links(t))
+        for (t in listOf("https://music.youtube.com/watch?v=aB3-_6789xY&si=secret", "https://youtu.be/aB3-_6789xY?t=3", "https://www.youtube.com/watch?list=PLabcdefghij_-0123456789&v=aB3-_6789xY")) assertEquals(t, listOf(com.nortch.music.words.Link("ytsong", "aB3-_6789xY")), com.nortch.music.words.links(t))
+        for (t in listOf("https://music.youtube.com/", "https://music.youtube.com/channel/UCabcdefghij", "https://example.com/playlist?list=PLabcdefghij_-0123456789", "https://youtu.be/short")) assertFalse(t, com.nortch.music.words.isLink(t))
+        fun row(t: String, a: String, d: String) = """{"musicResponsiveListItemRenderer":{"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$t"}]}}},{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$a"},{"text":" & "},{"text":"Ravi"}]}}}],"fixedColumns":[{"musicResponsiveListItemFixedColumnRenderer":{"text":{"runs":[{"text":"$d"}]}}}]}}"""
+        val more = """{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"NEXT"}}}}"""
+        // (What YouTube would add to it isn't part of it.)
+        val (songs, next) = com.nortch.music.words.readTube(JSONObject("""{"contents":{"a":[{"musicPlaylistShelfRenderer":{"contents":[${row("Home", "Late Trams", "3:01")},${row("\u0bae\u0bb4\u0bc8", "Kaviya", "1:00:05")},$more]}},{"musicShelfRenderer":{"contents":[${row("Not in it", "Nobody", "2:00")}]}}]}}"""))
+        assertEquals(listOf(Want("Home", "Late Trams, Ravi", 181_000), Want("\u0bae\u0bb4\u0bc8", "Kaviya, Ravi", 3_605_000)), songs); assertEquals("NEXT", next)
+        val (rest, end) = com.nortch.music.words.readTube(JSONObject("""{"onResponseReceivedActions":[{"appendContinuationItemsAction":{"continuationItems":[${row("Slow River", "DJ Olive", "0:59")}]}}]}"""))
+        assertEquals(listOf("Slow River|DJ Olive, Ravi"), rest.map { it.packed }); assertEquals(null, end)
+        assertEquals(0, com.nortch.music.words.readTube(JSONObject("""{"contents":{}}""")).first.size)
+        val one = com.nortch.music.words.readTubeSong(com.nortch.music.words.Link("ytsong", "aB3-_6789xY"), """{"title":"Home (Official Video)","author_name":"Late Trams - Topic"}""")!!
+        assertEquals(listOf("Home|Late Trams"), one.tracks.map { it.packed }); assertEquals("ytsong:aB3-_6789xY", one.from)
+        assertEquals("https://music.youtube.com/playlist?list=PLx", com.nortch.music.words.linkOf("yt:PLx")); assertEquals("https://open.spotify.com/playlist/x", com.nortch.music.words.linkOf("playlist:x")); assertEquals(null, com.nortch.music.words.linkOf(""))
+    }
     @Test fun bringing() {
         val c = JSONObject(File("../../cloud/bring-check.json").readText())
         val find = finder(c.getJSONArray("songs").let { a -> List(a.length()) { a.getJSONObject(it).run { song(getString("id"), getString("title"), getString("artist"), getString("album")) } } })

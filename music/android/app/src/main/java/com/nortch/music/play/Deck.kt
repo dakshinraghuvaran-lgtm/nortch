@@ -76,7 +76,7 @@ object Deck {
     private var base = emptyList<String>()
 
     fun start(c: Context) {
-        player = maker(c, C.USAGE_MEDIA, true)
+        player = maker(c, C.USAGE_MEDIA, true, ear = true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK)
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(50_000, 120_000, 700, 2000).build())
             .build()
@@ -84,6 +84,7 @@ object Deck {
             override fun onEvents(p: Player, e: Player.Events) {
                 if (e.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) listed()
                 state.value = state.value.copy(song = p.currentMediaItem?.mediaId, index = p.currentMediaItemIndex, on = p.playWhenReady && p.playbackState != Player.STATE_ENDED && (p.playbackState != Player.STATE_IDLE || hoping), wait = p.playWhenReady && (p.playbackState == Player.STATE_BUFFERING || hoping), repeat = p.repeatMode)
+                if (e.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) Beat.run(p.isPlaying, p.playbackParameters.speed)
                 if (e.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                     main.removeCallbacks(beat)
                     if (p.isPlaying) { last = SystemClock.elapsedRealtime(); main.post(beat); goOn(); p.nextMediaItemIndex.let { n -> Files.ahead(if (n < 0) emptyList() else (n until minOf(n + 2, p.mediaItemCount)).map { p.getMediaItemAt(it).mediaId }) } } else tick()
@@ -95,14 +96,14 @@ object Deck {
             }
             override fun onPlayWhenReadyChanged(on: Boolean, why: Int) { if (!following) alone(); if (!on) { unmix(); giveUp() }; if (why == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) sleepIn(0) }
             // The same song again (repeat) is another play.
-            override fun onPositionDiscontinuity(a: Player.PositionInfo, b: Player.PositionInfo, why: Int) { if (why == Player.DISCONTINUITY_REASON_SEEK && !mixing) unmix(); if (why == Player.DISCONTINUITY_REASON_AUTO_TRANSITION && a.mediaItemIndex == b.mediaItemIndex) { tick(); flush() } }
+            override fun onPositionDiscontinuity(a: Player.PositionInfo, b: Player.PositionInfo, why: Int) { if (why != Player.DISCONTINUITY_REASON_AUTO_TRANSITION) Beat.jump(); if (why == Player.DISCONTINUITY_REASON_SEEK && !mixing) unmix(); if (why == Player.DISCONTINUITY_REASON_AUTO_TRANSITION && a.mediaItemIndex == b.mediaItemIndex) { tick(); flush() } }
             override fun onPlayerError(e: PlaybackException) = failed(e)
         })
         leftover()
         com.nortch.music.work.launch(kotlinx.coroutines.Dispatchers.Main) { Cloud.state.map { c -> c.members }.distinctUntilChanged().collect { keepUp(); asked(it) } }
     }
     /** A player for our songs. [focus]: other apps' sound stops for it. */
-    fun maker(c: Context, usage: Int, focus: Boolean, feel: () -> String = { how().first }) = ExoPlayer.Builder(c, Moods.Factory(c, feel))
+    fun maker(c: Context, usage: Int, focus: Boolean, ear: Boolean = false, feel: () -> String = { how().first }) = ExoPlayer.Builder(c, Moods.Factory(c, feel, ear))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(usage).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), focus)
         .setMediaSourceFactory(DefaultMediaSourceFactory(c, Exact).setDataSourceFactory(Files.source()).setLoadErrorHandlingPolicy(PATIENT))
     /** On weak internet it tries a few more times before the song stops; without any it doesn't. */

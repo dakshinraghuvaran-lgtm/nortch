@@ -90,10 +90,10 @@ class Fx(rate: Int) {
 }
 
 /** Puts [Fx] in the player's sound, after the song is unpacked. */
-class Moods(private val mood: () -> String) : BaseAudioProcessor() {
+class Moods(private val mood: () -> String, /** The figure that dances listens to this one. */ private val ear: Boolean = false) : BaseAudioProcessor() {
     private var fx: Fx? = null
     override fun onConfigure(f: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat = if (f.encoding == C.ENCODING_PCM_16BIT && f.channelCount <= 2) f else AudioProcessor.AudioFormat.NOT_SET
-    override fun onFlush() { fx = null }
+    override fun onFlush() { fx = null; if (ear) Beat.flushed() }
     override fun onReset() { fx = null }
     override fun queueInput(b: ByteBuffer) {
         val n = b.remaining()
@@ -101,6 +101,7 @@ class Moods(private val mood: () -> String) : BaseAudioProcessor() {
         val out = replaceOutputBuffer(n).order(ByteOrder.nativeOrder())
         val m = mood()
         val two = inputAudioFormat.channelCount == 2
+        if (ear) Beat.hear(b, two, inputAudioFormat.sampleRate)
         if (m == "none" || m == "fast" || (!two && m != "slow")) { fx = null; out.put(b); out.flip(); return }
         val f = fx ?: Fx(inputAudioFormat.sampleRate).also { fx = it }
         while (b.remaining() >= if (two) 4 else 2) {
@@ -115,7 +116,7 @@ class Moods(private val mood: () -> String) : BaseAudioProcessor() {
     }
     private fun level(x: Float) = (x * 32767f).coerceIn(-32768f, 32767f).toInt().toShort()
 
-    class Factory(c: Context, private val mood: () -> String) : DefaultRenderersFactory(c) {
-        override fun buildAudioSink(c: Context, float: Boolean, params: Boolean): AudioSink = DefaultAudioSink.Builder(c).setAudioProcessors(arrayOf(Moods(mood))).build()
+    class Factory(c: Context, private val mood: () -> String, private val ear: Boolean = false) : DefaultRenderersFactory(c) {
+        override fun buildAudioSink(c: Context, float: Boolean, params: Boolean): AudioSink = DefaultAudioSink.Builder(c).setAudioProcessors(arrayOf(Moods(mood, ear))).build()
     }
 }

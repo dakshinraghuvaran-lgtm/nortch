@@ -138,7 +138,7 @@ private class Page(val kind: String, val title: String, val sub: String, val son
 @Composable private fun ListMenu(l: Playlist) = Column {
     Line(onClick = { Nav.open { EditList(l) } }) { Icon(Icons.Rounded.Edit, null, Modifier.size(23.dp), Soft); Name("Edit playlist") }
     if (l.rule == null) Line(onClick = { Nav.open { AddSongs(l.id) } }) { Icon(Icons.Rounded.Add, null, Modifier.size(23.dp), Soft); Name("Add songs") }
-    if (l.from.startsWith("playlist:")) Line(onClick = { Nav.open { FromLink("https://open.spotify.com/" + l.from.replace(':', '/')) } }) { Icon(Icons.Rounded.Refresh, null, Modifier.size(23.dp), Soft); Column { Name("Get what's new from Spotify"); Small("Songs added there join here too") } }
+    com.nortch.music.words.linkOf(l.from)?.takeIf { !l.from.startsWith("album:") }?.let { to -> Line(onClick = { Nav.open { FromLink(to) } }) { Icon(Icons.Rounded.Refresh, null, Modifier.size(23.dp), Soft); Column { Name(if (l.from.startsWith("yt:")) "Get what's new from YouTube Music" else "Get what's new from Spotify"); Small("Songs added there join here too") } } }
     if (l.rule == null && l.songs.size > 1) Choice(Icons.Rounded.SwapVert, "Change the order") { Nav.go(View.Order(l.id)) }
     Line(onClick = { Nav.open { Sure("Delete \"${l.name}\"?", "The songs stay in your cloud.", "Delete") { Nav.back(); Cloud.removeList(l.id) } } }) { Icon(Icons.Rounded.Delete, null, Modifier.size(23.dp), Bad); Name("Delete playlist", color = Bad) }
 }

@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -129,6 +130,13 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
                 Row(Modifier.clickable(null, null) { Prefs.shrink(!shrink) }.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Make big files smaller"); Small(if (shrink) "You'll hardly hear it, and they take a third of the room and data." else "Off: your files are kept exactly as they are.", lines = 2) }; Check(shrink) { Prefs.shrink(it) } }
             }
         }
+        if (mine) item("self") {
+            val auto by Prefs.auto.collectAsStateWithLifecycle()
+            Column(Modifier.padding(20.dp, 12.dp, 16.dp, 4.dp), Arrangement.spacedBy(9.dp)) {
+                Column { Name("New songs on this phone go up by themselves"); Small(when (auto) { "all" -> "Every song that's new on this phone, from now on."; "off" -> "Off. You add each one here, or share it to Toggle."; else -> "The ones a playlist is missing, or that someone asked for." }, lines = 2) }
+                Tabs(listOf("wanted" to "The wanted ones", "all" to "All new ones", "off" to "Off"), auto) { Prefs.auto(it) }
+            }
+        }
         if (items.isNotEmpty()) item("way") {
             val done = items.count { it.step == Step.Done || it.step == Step.Have }
             Column(Modifier.padding(16.dp, 12.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card).padding(16.dp, 12.dp), Arrangement.spacedBy(10.dp)) {
@@ -136,6 +144,8 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
                     val there = items.count { it.step == Step.Have }
                     Column(Modifier.weight(1f)) { Title(if (busy) "$done of ${items.size} done" else if (done == there) "Nothing new" else many(done - there, "song") + " added", size = 18.sp); if (there > 0) Small(if (there == 1) "One was there already" else "$there were there already") }
                     if (!busy && items.any { it.step == Step.Bad }) Tap(Icons.Rounded.Refresh, "Try again", tint = Paper) { Upload.again() }
+                    val up = items.mapNotNull { x -> x.there.ifEmpty { null }?.let { c.song[it] } }
+                    if (!busy && up.size > 1) Tap(Icons.AutoMirrored.Rounded.PlaylistAdd, "Put them in a playlist", tint = Paper) { Nav.open { PickList(up) } }
                     if (!busy) Pill("Clear") { Upload.clear() }
                 }
                 if (busy) Filled((items.sumOf { (if (it.step == Step.Done || it.step == Step.Have || it.step == Step.Bad) 1f else it.part * 0.9f).toDouble() } / items.size).toFloat())
@@ -193,7 +203,7 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
     }
 }
 @Composable private fun Filled(part: Float) = Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Card2)) { Box(Modifier.fillMaxWidth(part.coerceIn(0.01f, 1f)).fillMaxHeight().clip(CircleShape).background(Mint)) }
-@Composable private fun HowFar(x: Up) {
+@Composable internal fun HowFar(x: Up) {
     val p = (x.part * 100).toInt()
     if (x.step == Step.Done) Icon(Icons.Rounded.CheckCircle, "For everyone now", Modifier.size(22.dp), Mint)
     else if (x.twin.isNotEmpty()) Small("Add anyway", Modifier.clip(CircleShape).background(Card2).clickable { Upload.anyway(x.id) }.padding(12.dp, 7.dp), Paper)

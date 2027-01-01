@@ -68,7 +68,7 @@ object Phone {
             runCatching { app.contentResolver.registerContentObserver(ALL, true, object : ContentObserver(com.nortch.music.main) { override fun onChange(self: Boolean) = look(4000, true) }) }
         }
         job?.cancel()
-        job = work.launch(quiet) { delay(wait); first(); find(); dress() }
+        job = work.launch(quiet) { delay(wait); first(); find(); delay(300); Upload.bySelf(); dress() }
     }
     private var job: Job? = null
     @Volatile private var looked = 0L

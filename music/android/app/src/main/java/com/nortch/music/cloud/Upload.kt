@@ -3,6 +3,7 @@
 package com.nortch.music.cloud
 
 import android.app.Service
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
@@ -16,6 +17,7 @@ import androidx.compose.runtime.Immutable
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.transformer.Composition
@@ -28,8 +30,10 @@ import com.nortch.music.Prefs
 import com.nortch.music.R
 import com.nortch.music.app
 import com.nortch.music.say
+import com.nortch.music.words.Want
 import com.nortch.music.words.already
 import com.nortch.music.words.cleanTag
+import com.nortch.music.words.finder
 import com.nortch.music.words.fromFileName
 import com.nortch.music.words.nameless
 import com.nortch.music.words.properly
@@ -48,11 +52,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 enum class Step { Wait, Read, Shrink, Send, Done, Have, Bad }
 @Immutable data class Up(val id: String, val uri: Uri, val name: String, val by: String = "", val step: Step = Step.Wait, val part: Float = 0f, val why: String = "",
-    /** It's there already, under this name. */ val twin: String = "", /** To be added all the same. */ val sure: Boolean = false)
+    /** It's there already, under this name. */ val twin: String = "", /** To be added all the same. */ val sure: Boolean = false, /** Which song of the cloud it is now. */ val there: String = "")
 
 /**
  * Songs from this phone into the cloud: reads their name, singer and cover, and sends them as they
@@ -66,7 +72,8 @@ object Upload {
 
     fun add(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        items.update { l -> l.filter { it.step != Step.Done && it.step != Step.Have }.let { rest -> val on = rest.mapTo(HashSet()) { it.uri }; rest + uris.distinct().filter { it !in on }.map { Up(Cloud.newId(), it, nameOf(it)) } } }
+        // (One that couldn't go up before gets another try.)
+        items.update { l -> l.filter { it.step != Step.Done && it.step != Step.Have }.let { l1 -> val now = uris.toSet(); val rest = l1.filter { it.step != Step.Bad || it.uri !in now }; val on = rest.mapTo(HashSet()) { it.uri }; rest + uris.distinct().filter { it !in on }.map { Up(Cloud.newId(), it, nameOf(it)) } } }
         go()
     }
     /** All songs in a folder, and in the folders in it. */
@@ -97,15 +104,52 @@ object Upload {
     }
 
     private fun go() {
-        if (busy.value) return
+        val wait = items.value.filter { it.step == Step.Wait }.map { it.uri }
+        if (wait.isEmpty()) return
+        val plain = Intent(app, UploadService::class.java)
+        // What another app shared may be read only as long as this app's page stays open. Passed on like
+        // this, it lasts until the last song is up, however soon somebody leaves.
+        val kept = Intent(plain).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri("songs", wait[0]).also { c -> wait.drop(1).take(900).forEach { c.addItem(ClipData.Item(it)) } } }
         busy.value = true
-        ContextCompat.startForegroundService(app, Intent(app, UploadService::class.java))
+        runCatching { ContextCompat.startForegroundService(app, kept) }.recoverCatching { ContextCompat.startForegroundService(app, plain) }
+            // (Not from behind another app: it goes on the next time this one is open.)
+            .onFailure { android.util.Log.w("NortchMusic", it); busy.value = false }
+    }
+
+    /* ---------------- by themselves ---------------- */
+
+    /** Looked at already, while the app is open. */
+    private val tried = HashSet<String>()
+    /**
+     * New on this phone, and somebody waits for them: songs a playlist still misses, and the ones that
+     * were asked for. Or every new song, if that's what's wanted ([Prefs.auto]). Only for who brings the songs.
+     */
+    fun bySelf() { work.launch { look() } }
+    @Synchronized private fun look() {
+        val c = Cloud.now
+        val how = Prefs.auto.value
+        if (how == "off" || !c.loaded || !studio(c) || !Cloud.online.value || Prefs.wifi.value && !Cloud.free.value) return
+        val not = Prefs.get("auto not").orEmpty().split(' ')
+        val near = c.songs.filter { it.here.isNotEmpty() && it.id !in tried && it.id !in not }
+        if (near.isEmpty()) return
+        val out = if (how == "all") near.filter { it.at >= (Prefs.get("auto since")?.toLongOrNull() ?: Long.MAX_VALUE) }.toMutableSet() else HashSet()
+        val find = finder(near)
+        c.lists.filter { it.owner == c.me?.id }.forEach { l -> l.want.forEach { w -> find(Want.open(w).copy(ms = (l.secs[w] ?: 0) * 1000))?.let { out += it } } }
+        // (In a playlist already, from this phone: everyone should hear it there.)
+        val inside = c.lists.filter { it.owner == c.me?.id }.flatMapTo(HashSet()) { it.songs }
+        near.filterTo(out) { it.id in inside }
+        out += wanted(c).near.values.filter { it.id !in tried && it.id !in not }
+        if (out.isEmpty()) return
+        tried += out.map { it.id }
+        com.nortch.music.main.post { add(out.map { it.here.toUri() }) }
     }
 
     private fun set(id: String, f: (Up) -> Up) = items.update { l -> l.map { if (it.id == id) f(it) else it } }
 
     /** Two at a time: one is made smaller while the other is sent. */
     suspend fun run() {
+        if (items.value.none { it.step == Step.Wait }) { busy.value = false; return }
+        busy.value = true
         val got = java.util.Collections.synchronizedSet(HashSet<String>())
         synchronized(new) { new.clear() }
         List(2) {
@@ -150,7 +194,8 @@ object Upload {
             val hash = hex(sha.digest())
             // (What's already there isn't known in the first second after signing in.)
             while (!Cloud.now.loaded && Cloud.online.value) delay(200)
-            if (!got.add(hash) || Cloud.now.shared.any { it.hash == hash }) return set(x.id) { it.copy(step = Step.Have) }
+            val same = Cloud.now.shared.firstOrNull { it.hash == hash }
+            if (!got.add(hash) || same != null) return set(x.id) { it.copy(step = Step.Have, there = same?.id.orEmpty()) }.also { became(x.uri, same?.id) }
             try {
                 // (Not sent, as the song is there from another file: "Add anyway" may still send it.)
                 if (!send(x, copy, small, hash)) got -= hash
@@ -189,7 +234,7 @@ object Upload {
         // (Another file of a song that's there, from another site or with another name: once is enough.)
         val s = Song(x.id, title, artist, ms = ms, hash = hash)
         val twin = synchronized(new) { (if (x.sure) null else already(s, Cloud.now.shared + new)).also { if (it == null) new += s } }
-        if (twin != null) { set(x.id) { it.copy(step = Step.Have, twin = twin.title) }; return false }
+        if (twin != null) { set(x.id) { it.copy(step = Step.Have, twin = twin.title, there = twin.id) }; became(x.uri, twin.id); return false }
 
         val loud = runCatching { loudness(copy) }.getOrDefault(0f)
         var mime = KINDS[x.name.substringAfterLast('.').lowercase()] ?: tag(MediaMetadataRetriever.METADATA_KEY_MIMETYPE).ifEmpty { app.contentResolver.getType(x.uri) ?: "audio/mpeg" }
@@ -213,8 +258,17 @@ object Upload {
             "g" to tag(MediaMetadataRetriever.METADATA_KEY_GENRE).take(60), "m" to ms, "f" to "${x.id}.$ext", "u" to mime, "b" to file.length(),
             "c" to art?.first, "o" to art?.second, "h" to hash, "v" to loud.takeIf { it < 0 }?.toDouble(),
         ))
-        set(x.id) { it.copy(step = Step.Done, part = 1f) }
+        set(x.id) { it.copy(step = Step.Done, part = 1f, there = x.id) }
+        became(x.uri, x.id)
         return true
+    }
+
+    /** A song of this phone is one of the cloud's now: in playlists that one takes its place, so everyone hears it there. */
+    private fun became(from: Uri, to: String?) {
+        val s = Cloud.now.songs.firstOrNull { it.here == from.toString() } ?: return
+        if (to != null) com.nortch.music.main.post { Cloud.swap(s.id, to) }
+        // (There, but under another name: it isn't tried again every time.)
+        com.nortch.music.main.post { Prefs.put("auto not", (Prefs.get("auto not").orEmpty().split(' ').filter { it.isNotEmpty() && it != s.id } + s.id).takeLast(600).joinToString(" ")) }
     }
 
     /** Another picture for a song that's already there. */
@@ -288,26 +342,27 @@ object Upload {
 
 /** Keeps uploads going with the app closed. */
 class UploadService : Service() {
+    /** One round after the other: songs that come while it's at it are part of the first, or have the next. */
+    private val one = Mutex()
     override fun onBind(i: Intent?) = null
     private fun note(done: Int, all: Int) = NotificationCompat.Builder(this, "files").setSmallIcon(R.drawable.ic_note).setOngoing(true).setSilent(true)
         .setContentTitle("Uploading your songs").setContentText("$done of $all").setProgress(all, done, all == 0).build()
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         ServiceCompat.startForeground(this, 72, note(0, 0), if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0)
-        val tell = work.launch {
-            var last = -1
-            Upload.items.collect { l ->
-                val done = l.count { it.step >= Step.Done }
-                if (done != last) { last = done; getSystemService(android.app.NotificationManager::class.java).notify(72, note(done, l.size)) }
-                delay(500)
-            }
-        }
         work.launch {
-            try { Upload.run() } finally {
-                tell.cancel()
-                ServiceCompat.stopForeground(this@UploadService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                stopSelf()
+            one.withLock {
+                val tell = launch {
+                    var last = -1
+                    Upload.items.collect { l ->
+                        val done = l.count { it.step >= Step.Done }
+                        if (done != last) { last = done; getSystemService(android.app.NotificationManager::class.java).notify(72, note(done, l.size)) }
+                        delay(500)
+                    }
+                }
+                try { Upload.run() } finally { tell.cancel() }
             }
+            withContext(Dispatchers.Main) { if (stopSelfResult(id)) ServiceCompat.stopForeground(this@UploadService, ServiceCompat.STOP_FOREGROUND_REMOVE) }
         }
         return START_NOT_STICKY
     }
