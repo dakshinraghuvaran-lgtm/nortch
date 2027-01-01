@@ -5,7 +5,7 @@ use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
 const WAIT: Duration = Duration::from_secs(300);
-const DONE: &str = "<!doctype html><meta charset=utf-8><title>Toggle</title><style>body{margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;font:18px system-ui,sans-serif;background:#0e0d12;color:#f3f0ea}</style><h1>You're signed in</h1><p>Go back to Toggle. You can close this page.</p>";
+const DONE: &str = "<!doctype html><meta charset=utf-8><title>three4</title><style>body{margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;font:18px system-ui,sans-serif;background:#0e0d12;color:#f3f0ea}</style><h1>You're signed in</h1><p>Go back to three4. You can close this page.</p>";
 
 /// The locked sign-in from "GET /?t=... HTTP/1.1".
 fn sent(line: &str) -> Option<String> {

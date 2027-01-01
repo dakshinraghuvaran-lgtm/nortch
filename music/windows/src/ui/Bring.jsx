@@ -16,18 +16,18 @@ export function Bring() {
   const read = async (files) => {
     const got = [];
     for (const f of files) try { got.push(...(await readFile(f))); } catch (e) { console.warn(e); }
-    if (got.length) { setLists(got); setMade({}); } else toast("No playlists in that file. Choose the ZIP from Spotify, or a CSV list.");
+    if (got.length) { setLists(got); setMade({}); } else toast("No playlists in that file. Choose the ZIP from Spotify, a CSV list or an M3U file.");
   };
   const shown = lists.map((l) => { const seen = new Set(), here = [], want = []; for (const t of l.tracks) { const s = find(t); if (s) { if (!seen.has(s.id)) { seen.add(s.id); here.push(s); } } else want.push(t); } return { ...l, here, want }; });
   const make = (l, i) => { const id = bring(l.name, l, l.here.map((s) => s.id), l.want); setMade((m) => ({ ...m, [i]: id })); };
   return (
     <div className="page bring">
       <h1>Bring your playlists</h1>
-      <div className="well linkwell"><Link2 /><b>Paste a link from Spotify</b><span>In Spotify: open the playlist, press Share, then Copy link. The playlist has to be public.</span><div className="row"><button className="btn main" onClick={() => askLink("", (l) => { setLists(l); setMade({}); })}>Paste the link</button></div></div>
+      <div className="well linkwell"><Link2 /><b>Paste a link from Spotify or YouTube Music</b><span>In Spotify, YouTube Music or Echo: open the playlist, press Share, then Copy link. The playlist has to be public.</span><div className="row"><button className="btn main" onClick={() => askLink("", (l) => { setLists(l); setMade({}); })}>Paste the link</button></div></div>
       <div className="well" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); read([...e.dataTransfer.files]); }}>
-        <FileUp /><b>Or all of them at once, from a file</b><span>The ZIP, a Playlist1.json, or a CSV list. Only the names of songs are in it; the music comes from your cloud.</span>
+        <FileUp /><b>Or all of them at once, from a file</b><span>The ZIP, a Playlist1.json, a CSV list, or a playlist file of another player (M3U). Only the names of songs are in it; the music comes from your cloud.</span>
         <div className="row"><button className="btn" onClick={() => pick.current.click()}>Choose the file</button><button className="btn" onClick={() => ask(<PasteList done={(l) => { setLists(l); setMade({}); }} />)}>Paste a list of songs</button></div>
-        <input ref={pick} id="lists" type="file" multiple hidden accept=".zip,.json,.csv,.txt" onChange={(e) => { read([...e.target.files]); e.target.value = ""; }} />
+        <input ref={pick} id="lists" type="file" multiple hidden accept=".zip,.json,.csv,.txt,.m3u,.m3u8" onChange={(e) => { read([...e.target.files]); e.target.value = ""; }} />
       </div>
       {!lists.length && <details className="how"><summary>How do I get that file?<ChevronDown /></summary><ol><li>Open spotify.com/account/privacy in a browser and sign in.</li><li>Under "Download your data", choose <b>Account data</b> and press the button.</li><li>Spotify emails you a link in a few days. Download the ZIP and choose it here.</li></ol></details>}
       {shown.length > 0 && <>

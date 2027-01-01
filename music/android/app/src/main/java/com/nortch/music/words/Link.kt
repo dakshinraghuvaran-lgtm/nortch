@@ -89,7 +89,7 @@ internal fun readTubeSong(l: Link, said: String): Brought? = runCatching {
     Brought(w.title, listOf(w), "ytsong:${l.id}", 1)
 }.getOrNull()
 /** (To a phone it says less: not how long a song is.) */
-private fun tube(what: JSONObject): JSONObject? = httpAsk("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", what.put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", "1.20261201.01.00").put("hl", "en"))).toString(), mapOf("Origin" to "https://music.youtube.com", "User-Agent" to "Toggle"), 15_000)?.let { runCatching { JSONObject(it) }.getOrNull() }
+private fun tube(what: JSONObject): JSONObject? = httpAsk("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", what.put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", "1.20261201.01.00").put("hl", "en"))).toString(), mapOf("Origin" to "https://music.youtube.com", "User-Agent" to "three4"), 15_000)?.let { runCatching { JSONObject(it) }.getOrNull() }
 private fun tubeList(l: Link): Brought? {
     val first = tube(JSONObject().put("browseId", "VL" + l.id)) ?: throw java.io.IOException("no answer")
     val name = (first.deep("musicResponsiveHeaderRenderer") + first.deep("musicDetailHeaderRenderer")).firstNotNullOfOrNull { it.optJSONObject("title").said().ifEmpty { null } }.orEmpty()

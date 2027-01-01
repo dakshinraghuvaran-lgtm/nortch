@@ -17,6 +17,7 @@ import { Note, Person } from "./Friends.jsx";
 import { ForTwo } from "./Gift.jsx";
 import { NoSongs } from "./Lists.jsx";
 import { CameHere } from "./Link.jsx";
+import { Dances } from "./Dance.jsx";
 
 const HOME = { label: "Home", view: { at: "home" } };
 /** Tiles to jump back in: liked songs, what was played lately (as its album, if there is one), then playlists and new songs. */
@@ -113,7 +114,7 @@ export function Home() {
   return (
     <div className="page home">
       <div className="split"><Hello /><Tap label="Recents" onClick={() => go({ at: "recent" })}><History /></Tap></div>
-      <ForTwo /><WishCard /><CameHere />
+      <Dances /><ForTwo /><WishCard /><CameHere />
       {sent.map((n) => <Note key={n.id} n={n} big />)}
       {friends.length > 0 && <div className="lives">{friends.map((f) => <LiveCard key={f.id} m={f} />)}</div>}
       {!plays.length && songs.length > 7 && <Welcome songs={songs} from={giver} n={theirs.length} />}

@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Music2 } from "lucide-react";
-import mark from "../mark.webp";
+import line from "../line.webp";
 import { coverUrl } from "../lib/files.js";
 import { first, shade } from "../lib/letters.js";
-import { store, toasts } from "../lib/store.js";
+import { prefs, store, toasts } from "../lib/store.js";
 
 /* ---------- how things move ---------- */
 
@@ -18,7 +18,7 @@ export function spring(w, z, ms) {
 
 /* ---------- where you are ---------- */
 
-/** `now`: the big player is open; `panel`: what's beside the cover there (lyrics, queue or nothing). */
+/** `now`: the big player is open; `panel`: what's beside the cover there (lyrics, queue, dance or nothing). */
 export const nav = store({ stack: [{ at: "home" }], i: 0, now: false, panel: "lyrics" });
 export function go(view) {
   const { stack, i } = nav.get();
@@ -145,7 +145,21 @@ export function Slider({ value, max, label, text, onChange, onCommit, step = 5 }
   );
 }
 
-/** The mark: a switch, on, with music in it. */
-export const Mark = ({ size = 30 }) => <img className="mark" src={mark} width={size} height={size} alt="" draggable={false} />;
+/* The app's picture: one calm line on one color. It begins as a 3 and ends as a 4, as in the beat of a waltz,
+   the dance for two. (Drawn by music/logo/draw.py; the curves are the same, so the line can write itself.) */
+const LINE = "M31.2 23.8C35.2 15.5 43.2 12.8 51.1 12.8C70 12.8 71.7 31.5 46 35C63.7 34.5 74.5 43.5 67.1 53C59.7 62 36.9 61.5 27.8 70.5C22.1 76.2 28.9 79.2 36.9 78.8C52.3 78.1 63.7 77.2 75.7 74.3", STEM = "M59.7 61.8C58.9 70 57.5 79 56.8 88.5";
+export const ICONS = { pink: "#f2a1bc", blue: "#8fb7ea" };
+/** `write`: it writes itself, and then it sways a little, one two three. */
+export function Mark({ size = 30, write = false, color }) {
+  const mine = prefs.use((p) => p.icon), id = useId();
+  const ink = <image href={line} width="100" height="100" mask={write ? `url(#${id})` : undefined} />;
+  return (
+    <svg className={`mark ${write ? "writes" : ""}`} style={{ width: size, height: size }} viewBox="0 0 100 100" aria-hidden>
+      <rect width="100" height="100" rx="25" fill={ICONS[color || mine] || ICONS.pink} />
+      {write && <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><path d={LINE} pathLength="1" /><path d={STEM} pathLength="1" /></mask>}
+      <g>{ink}</g>
+    </svg>
+  );
+}
 
 export const Empty = ({ title, children, icon }) => <div className="empty">{icon}<h2>{title}</h2><p>{children}</p></div>;

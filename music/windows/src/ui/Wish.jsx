@@ -7,7 +7,7 @@ import { Empty, go, sure, Tap } from "./bits.jsx";
 import { Face, feel, hearts, rain } from "./Hello.jsx";
 
 /** The other one: who made something special for me, or who I made it for. */
-function useDear() {
+export function useDear() {
   const { gift, gifts, members, notes, me } = cloud.use();
   const m = members.find((x) => x.id === gift?.from) || members.find((x) => gifts[x.id]);
   if (!m) return null;

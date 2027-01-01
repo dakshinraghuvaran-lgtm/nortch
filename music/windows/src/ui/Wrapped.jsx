@@ -95,6 +95,6 @@ async function picture(y, song, me, year) {
   const blob = await new Promise((ok) => cv.toBlob(ok, "image/png"));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `Toggle ${year}.png`;
+  a.download = `three4 ${year}.png`;
   a.click();
 }

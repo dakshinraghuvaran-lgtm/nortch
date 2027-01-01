@@ -1,4 +1,4 @@
-/* A link from Spotify becomes a playlist, and songs that aren't here yet. (Android: ui/Link.kt, ui/Studio.kt.) */
+/* A link from Spotify or YouTube Music becomes a playlist, and songs that aren't here yet. (Android: ui/Link.kt, ui/Studio.kt.) */
 import { useEffect, useMemo, useState } from "react";
 import { Check, Copy, Link2, Music2, Play, Plus, RotateCcw, X } from "lucide-react";
 import { askSong, bring, cloud, dropNote, mayAdd, studio } from "../lib/cloud.js";
@@ -27,19 +27,20 @@ export function FromLink({ first = "", several }) {
     return () => { on = false; };
   }, [text, again]);
   if (got?.lists.length) return <Ready b={got.lists[0]} />;
-  const no = { private: "That playlist is private", offline: "Spotify can't be reached", changed: "Nothing found behind that link" }[got?.why];
+  const there = /youtu/.test(text) ? "YouTube Music" : "Spotify";
+  const no = { private: "That playlist is private", offline: `${there} can't be reached`, changed: "Nothing found behind that link" }[got?.why];
   if (no) return (
     <div className="fromlink"><h2>{no} <Face name={got.why === "offline" ? "offline" : "sad"} /></h2>
-      {got.why === "private" ? <ol><li>Open the playlist in Spotify.</li><li>Press the three dots, then <b>Make public</b>.</li><li>Come back and try again.</li></ol>
+      {got.why === "private" ? <ol><li>Open the playlist in {there}.</li><li>{there === "Spotify" ? <>Press the three dots, then <b>Make public</b>.</> : <>Press the pencil, then choose <b>Public</b> or <b>Unlisted</b>.</>}</li><li>Come back and try again.</li></ol>
         : <p>{got.why === "offline" ? "Check the internet, then try again." : "Copy the link of a playlist, an album or a song: Share, then Copy link."}</p>}
       <div className="row end"><button className="btn" onClick={() => setText("")}>Another link</button><button className="btn main" onClick={() => setAgain(again + 1)}><RotateCcw />Try again</button></div>
     </div>
   );
-  if (link) return <div className="fromlink"><h2>Getting your songs…</h2><div className="meter"><i className={part ? "" : "going"} style={part ? { width: `${part * 100}%` } : undefined} /></div><p>Their names come from Spotify.</p></div>;
+  if (link) return <div className="fromlink"><h2>Getting your songs…</h2><div className="meter"><i className={part ? "" : "going"} style={part ? { width: `${part * 100}%` } : undefined} /></div><p>Their names come from {there}.</p></div>;
   return (
-    <div className="fromlink"><h2>From Spotify</h2><p>In Spotify: open the playlist, press Share, then Copy link. Paste it here.</p>
-      <span className="linkbox"><Link2 /><input autoFocus value={text} placeholder="open.spotify.com/playlist/…" aria-label="Link from Spotify" spellCheck={false} onChange={(e) => setText(e.target.value)} /></span>
-      {text.trim().length > 8 && <p className="err">That's not a link from Spotify.</p>}
+    <div className="fromlink"><h2>From a link</h2><p>In Spotify, YouTube Music or Echo: open the playlist, press Share, then Copy link. Paste it here.</p>
+      <span className="linkbox"><Link2 /><input autoFocus value={text} placeholder="open.spotify.com/playlist/…" aria-label="Link of the playlist" spellCheck={false} onChange={(e) => setText(e.target.value)} /></span>
+      {text.trim().length > 8 && <p className="err">That's not a link from Spotify or YouTube Music.</p>}
       <div className="row end"><button className="link" onClick={() => { shut(); go({ at: "bring" }); }}>You have a file instead?</button><span className="grow" /><button className="btn" onClick={shut}>Cancel</button></div>
     </div>
   );
@@ -50,9 +51,9 @@ export const askLink = (first, several) => ask(<FromLink first={first} several={
 function Ready({ b }) {
   const { songs, lists, me } = cloud.use();
   const x = useMemo(() => { const find = finder(songs), here = new Map(), want = []; for (const t of b.tracks) { const s = find(t); if (s) here.set(s.id, s); else want.push(t); } return { here: [...here.values()], want }; }, [b, songs]);
-  const kind = b.from.split(":")[0], old = lists.find((l) => l.owner === me.id && b.from && l.from === b.from);
+  const kind = b.from.split(":")[0], tube = kind.startsWith("yt"), old = lists.find((l) => l.owner === me.id && b.from && l.from === b.from);
   const [name, setName] = useState(old?.name || b.name);
-  if (kind === "track") {
+  if (kind === "track" || kind === "ytsong") {
     const s = x.here[0], w = b.tracks[0];
     return (
       <div className="fromlink"><div className="lsong">{s ? <Cover s={s} size={72} /> : <Cover name={w.title} by={w.artist} size={72} />}<span className="who"><b>{s?.title || w.title}</b><small>{s?.artist || w.artist}</small></span></div>
@@ -65,7 +66,7 @@ function Ready({ b }) {
   const make = (e) => { e.preventDefault(); const id = bring(name, b, x.here.map((s) => s.id), x.want, old?.id); shut(); go({ at: "list", id }); toast(`${name.trim() || b.name} is in your playlists.`); };
   return (
     <form className="fromlink" onSubmit={make}>
-      <div className="lsong"><span className="pic">{x.here.length ? <Mosaic songs={x.here} name={b.name} /> : <Cover name={b.name} />}</span><span className="who"><b>{b.name}</b><small>{kind === "album" ? "Album" : "Playlist"} from Spotify · {many(b.tracks.length, "song")}</small></span></div>
+      <div className="lsong"><span className="pic">{x.here.length ? <Mosaic songs={x.here} name={b.name} /> : <Cover name={b.name} />}</span><span className="who"><b>{b.name}</b><small>{kind === "album" ? "Album" : "Playlist"} {b.from ? `from ${tube ? "YouTube Music" : "Spotify"}` : ""} · {many(b.tracks.length, "song")}</small></span></div>
       <label>Its name here<input autoFocus value={name} placeholder={b.name} maxLength={120} onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)} /></label>
       <div className="meter"><i style={{ width: `${(n / b.tracks.length) * 100}%` }} /></div>
       <p>{!x.want.length ? "All of them are here. They play right away." : !n ? "None of these songs are in your cloud yet. Their names wait in the playlist, and each one joins by itself once it's added." : `${n} ${n === 1 ? "is" : "are"} here and ${n === 1 ? "plays" : "play"} right away. The other ${x.want.length} wait in the playlist, and join by themselves once they're added.`}</p>

@@ -123,5 +123,5 @@ async function draw(cv, s, lines, look) {
   const high = rows.reduce((n, r) => n + size * 1.18 + (r[1] ? size * 0.22 : 0), 0);
   let y = 270 + (900 - high) / 2 + size * 0.9;
   for (const [t, end] of rows) { g.fillText(t, 80, y); y += size * 1.18 + (end ? size * 0.22 : 0); }
-  g.globalAlpha = 0.6; g.font = `600 30px ${body}`; g.fillText("Toggle", 80, H - 76); g.globalAlpha = 1;
+  g.globalAlpha = 0.6; g.font = `600 30px ${body}`; g.fillText("three4", 80, H - 76); g.globalAlpha = 1;
 }

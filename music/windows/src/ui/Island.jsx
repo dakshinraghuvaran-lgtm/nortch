@@ -14,6 +14,7 @@ import { singing } from "./Sing.jsx";
 import { mini } from "./Mini.jsx";
 import { Lyrics, NoWords, useBare } from "./Words.jsx";
 import { Queue } from "./Queue.jsx";
+import { Stage } from "./Dance.jsx";
 import { Art, Colors, lift, openLooks, useMoving } from "./art.jsx";
 
 export const useSong = () => { const id = queue.use((q) => q.now); return cloud.use((v) => v.song[id]); };
@@ -85,13 +86,14 @@ function Bar({ s }) {
 /* ---------- the whole window ---------- */
 
 export function Now() {
-  const s = useSong(), open = nav.use((v) => v.now);
+  const s = useSong(), open = nav.use((v) => v.now), dancer = prefs.use((p) => p.dancer);
   // (Still there while it closes.)
   const [here, setHere] = useState(false);
   if (open && s && !here) setHere(true);
   if (!s && here) setHere(false);
   useEffect(() => { if (!s && open) nav.set({ now: false }); }, [s, open]);
-  useEffect(() => { showLyrics(here ? s : null); if (!open) singing.set({ on: false }); }, [here, open, s?.id]);
+  // (The one that dances on the first page sings them too.)
+  useEffect(() => { showLyrics(here || dancer ? s : null); if (!open) singing.set({ on: false }); }, [here, open, dancer, s?.id]);
   return here && s ? <Full s={s} open={open} gone={() => setHere(false)} /> : null;
 }
 /** The app behind it isn't drawn while it's covered. */
@@ -157,7 +159,7 @@ function Full({ s, open, gone }) {
         <Tap label="Player look" onClick={() => openLooks(s)}><Disc3 /></Tap>
         <Tap label="Sound" on={mood} onClick={openSound}><AudioLines /></Tap>
         <Tap label="Sleep timer" on={!!sleep} onClick={sleepMenu}><Moon /></Tap>
-        <div className="tabs">{tab("lyrics", "Lyrics")}{tab("queue", "Queue")}</div>
+        <div className="tabs">{tab("lyrics", "Lyrics")}{tab("queue", "Queue")}{tab("dance", "Dance")}</div>
       </header>
       <div className="stage">
         <div className="side">
@@ -168,7 +170,7 @@ function Full({ s, open, gone }) {
           <Volume />
           {bare ? <NoWords s={s} why={bare} /> : <Reactions />}
         </div>
-        {panel === "queue" ? <Queue /> : panel ? <Lyrics s={s} /> : null}
+        {panel === "queue" ? <Queue /> : panel === "dance" ? <Stage s={s} /> : panel ? <Lyrics s={s} /> : null}
       </div>
     </section>
   );

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.size
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -219,7 +220,8 @@ class Being internal constructor(private val rest: () -> String) {
             if (time() >= act) { act = time() + 6500 + Random.nextLong(5000); if (!dancing) small() }
             do {
                 if (dancing && com.nortch.music.Prefs.small) withFrameNanos { }
-                val n = withFrameNanos { it }
+                // (A dance has no end: whoever waits for the screen to come to rest shouldn't wait for it.)
+                val n = if (dancing) withInfiniteAnimationFrameNanos { it } else withFrameNanos { it }
                 val dt = ((n - last) / 1e9f).coerceIn(0.001f, 0.034f)
                 last = n
                 val t = time()

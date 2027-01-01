@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Wishes } from "./Wish.jsx";
 import { wear } from "../lib/looks.js";
 import { ArrowDownToLine, ArrowLeft, ArrowRight, ChartNoAxesColumn, Heart, House, LibraryBig, Plus, Search as Glass, Users, Settings as Gear, Sparkles, Upload as Up, WifiOff } from "lucide-react";
@@ -34,7 +34,7 @@ import { Mini, small } from "./Mini.jsx";
 
 export default function App() {
   const phase = cloud.use((v) => v.phase);
-  return <>{phase === "loading" ? <div className="hello"><Mark size={44} /></div> : phase === "in" ? <Main /> : <Door phase={phase} />}<Toasts /></>;
+  return <>{phase === "loading" ? <div className="hello"><Mark size={92} write /></div> : phase === "in" ? <Main /> : <Door phase={phase} />}<Toasts /></>;
 }
 
 /* ---------- the door ---------- */
@@ -52,10 +52,10 @@ function Door({ phase }) {
     try { await f(); } catch (x) { console.warn(x); setErr(why(x)); }
     setBusy(false);
   };
-  if (phase === "setup") return <div className="door"><Mark size={44} /><h1>Toggle</h1><p>This copy isn't connected to a cloud yet.</p></div>;
+  if (phase === "setup") return <div className="door"><Mark size={84} write /><h1>three4</h1><p>This copy isn't connected to a cloud yet.</p></div>;
   return (
     <div className="door">
-      <Mark size={44} />
+      <Mark size={84} write />
       <h1>{code ? "One more thing" : mode === "in" ? "Your music, everywhere" : "Join the cloud"}</h1>
       <form onSubmit={(e) => run(e, () => (code ? useCode(v.code, v.name) : mode === "in" ? signIn(v.email, v.password) : join(v.email, v.password, v.name, v.code)))}>
         {(code || mode === "join") && <><label>Your name{field("name", { maxLength: 40, autoFocus: true })}</label><label>Invite code{field("code", { placeholder: "XXXX-XXXX-XXXX", spellCheck: false })}</label></>}
@@ -101,6 +101,13 @@ function Main() {
     import("@tauri-apps/api/core").then((t) => t.invoke("set_tray", { on: prefs.get().tray }));
     return () => { off.then((f) => f()); };
   }, []);
+  // The icon's color, on the taskbar too. (It starts with the pink one.)
+  const icon = prefs.use((p) => p.icon), blue = useRef(false);
+  useEffect(() => {
+    if (!window.__TAURI_INTERNALS__ || (icon === "blue") === blue.current) return;
+    blue.current = icon === "blue";
+    import("@tauri-apps/api/core").then((t) => t.invoke("color", { blue: blue.current })).catch((e) => console.warn(e));
+  }, [icon]);
   useEffect(() => { leftover(); const t = setTimeout(tidy, 20000); return () => clearTimeout(t); }, []);
   useEffect(() => { document.documentElement.style.setProperty("--song", s?.color || "#5a4a78"); }, [s?.color]);
   // The color: picked in Settings, else her own if someone gave her one. ("song": the cover's.)
@@ -113,7 +120,7 @@ function Main() {
   useEffect(() => { document.documentElement.classList.toggle("black", black); return () => document.documentElement.classList.remove("black"); }, [black]);
   useEffect(unchoose, [view]);
   useEffect(() => { document.documentElement.classList.toggle("noglass", !glassy); }, [glassy]);
-  useEffect(() => { document.title = s ? `${s.title} · ${s.artist}` : "Toggle"; }, [s]);
+  useEffect(() => { document.title = s ? `${s.title} · ${s.artist}` : "three4"; }, [s]);
   useEffect(() => { document.querySelector("main")?.scrollTo(0, 0); }, [view]);
   useEffect(() => {
     const k = (e) => {
@@ -132,7 +139,7 @@ function Main() {
     };
     const mouse = (e) => { if (e.button === 3) step(-1); if (e.button === 4) step(1); };
     addEventListener("keydown", k);
-    // A link from Spotify, pasted anywhere.
+    // A link from Spotify or YouTube, pasted anywhere.
     const paste = (e) => { const t = e.clipboardData?.getData("text"); if (!e.target.closest?.("input, textarea") && !document.querySelector(".veil") && isLink(t)) askLink(t); };
     addEventListener("paste", paste);
     addEventListener("mouseup", mouse);
@@ -143,7 +150,7 @@ function Main() {
   return (
     <div className="app" onDragEnter={(e) => may && e.dataTransfer.types.includes("Files") && setDrop(true)} onDragOver={(e) => e.preventDefault()} onDrop={async (e) => { e.preventDefault(); setDrop(false); const t = e.dataTransfer.getData("text"); if (isLink(t)) return askLink(t); if (!may) return; const f = await dropped(e.dataTransfer); if (f.length) { addFiles(f); go({ at: "upload" }); } }}>
       <nav className="rail" inert={open}>
-        <div className="brand"><Mark size={26} /><b>Toggle</b></div>
+        <div className="brand"><Mark size={26} /><b>three4</b></div>
         <Link to={{ at: "home" }} icon={<House />}>Home</Link>
         <Link to={{ at: "search" }} icon={<Glass />}>Search</Link>
         <Link to={{ at: "library" }} icon={<LibraryBig />}>Library</Link>

@@ -260,3 +260,41 @@ test("the letters on a cover without a picture", () => {
   assert.match(shade("Red Bicycle"), /^#[0-9a-f]{6}$/);
   assert.equal(shade(" red bicycle "), shade("Red Bicycle"));
 });
+test("links from YouTube Music", async () => {
+  const { isLink, linkOf, links, readTube, readTubeSong } = await import("../src/lib/link.js");
+  const id = "PLabcdefghij_-0123456789";
+  for (const t of [`https://music.youtube.com/playlist?list=${id}&si=secret`, `Look https://www.youtube.com/playlist?si=x&list=${id}`, `https://music.youtube.com/playlist?list=VL${id}`]) assert.deepEqual(links(t), [{ kind: "yt", id }], t);
+  for (const t of ["https://music.youtube.com/watch?v=aB3-_6789xY&si=secret", "https://youtu.be/aB3-_6789xY?t=3", `https://www.youtube.com/watch?list=${id}&v=aB3-_6789xY`]) assert.deepEqual(links(t), [{ kind: "ytsong", id: "aB3-_6789xY" }], t);
+  for (const t of ["https://music.youtube.com/", "https://music.youtube.com/channel/UCabcdefghij", `https://example.com/playlist?list=${id}`, "https://youtu.be/short"]) assert.equal(isLink(t), false, t);
+  assert.deepEqual([linkOf("yt:" + id), linkOf("playlist:abc"), linkOf("ytsong:x"), linkOf("")], [`https://music.youtube.com/playlist?list=${id}`, "https://open.spotify.com/playlist/abc", null, null]);
+  const text = (...t) => ({ text: { runs: t.map((x) => ({ text: x })) } });
+  const row = (t, a, d) => ({ musicResponsiveListItemRenderer: { flexColumns: [{ musicResponsiveListItemFlexColumnRenderer: text(t) }, { musicResponsiveListItemFlexColumnRenderer: text(a, " & ", "Ravi") }], fixedColumns: [{ musicResponsiveListItemFixedColumnRenderer: text(d) }] } });
+  const more = { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: "NEXT" } } } };
+  // (What YouTube would add to it isn't part of it.)
+  const a = readTube({ contents: { a: [{ musicPlaylistShelfRenderer: { contents: [row("Home", "Late Trams", "3:01"), row("மழை", "Kaviya", "1:00:05"), more] } }, { musicShelfRenderer: { contents: [row("Not in it", "Nobody", "2:00")] } }] } });
+  assert.deepEqual(a, { tracks: [{ title: "Home", artist: "Late Trams, Ravi", ms: 181000 }, { title: "மழை", artist: "Kaviya, Ravi", ms: 3605000 }], next: "NEXT" });
+  const b = readTube({ onResponseReceivedActions: [{ appendContinuationItemsAction: { continuationItems: [row("Slow River", "DJ Olive", "0:59")] } }] });
+  assert.deepEqual([b.tracks.map((t) => t.title + "|" + t.artist), b.next], [["Slow River|DJ Olive, Ravi"], null]);
+  assert.deepEqual(readTube({ contents: {} }), { tracks: [], next: null });
+  const one = readTubeSong({ kind: "ytsong", id: "aB3-_6789xY" }, '{"title":"Home (Official Video)","author_name":"Late Trams - Topic"}');
+  assert.deepEqual([one.name, one.tracks[0].artist, one.from], ["Home", "Late Trams", "ytsong:aB3-_6789xY"]);
+});
+test("how a song feels: the shared example", async () => {
+  const { vibeOf } = await import("../src/lib/vibe.js");
+  for (const [title, artist, album, genre, words, feel] of JSON.parse(readFileSync(new URL("../../cloud/vibe-check.json", import.meta.url)))) assert.equal(vibeOf({ title, artist, album, genre }, words) || "", feel, title);
+});
+test("the beats of a song", async () => {
+  const { beats, ear } = await import("../src/lib/beat.js");
+  // Twelve seconds: a drum twice a second, with a tune over it and some noise.
+  const rate = 8000, x = Float32Array.from({ length: rate * 12 }, (_, i) => { const t = i / rate, b = t % 0.5; return 0.6 * Math.exp(-b * 14) * Math.sin(2 * Math.PI * 60 * b) + 0.12 * Math.sin(2 * Math.PI * 440 * t) + 0.02 * Math.sin(i * 12.9898) * Math.cos(i * 78.233); });
+  const b = beats(x, rate), at = [...b.hit].flatMap((h, i) => (h ? [i * b.ms] : []));
+  assert.ok(at.length >= 21 && at.length <= 25, `${at.length} beats`);
+  assert.ok(at.slice(2).every((t) => { const d = t % 500; return d < 60 || d > 470; }), at.join(" "));
+  assert.equal([...beats(new Float32Array(rate * 3), rate).hit].some(Boolean), false);
+  // What's heard: no beat twice, none missed between two looks, none of what was jumped over.
+  const e = ear();
+  let n = 0;
+  for (let t = 0; t < 12000; t += 16) if (e(b, t).hit) n++;
+  assert.equal(n, at.length);
+  e(b, 1000); assert.ok(e(b, 9100).hit <= 1); assert.equal(e(null, 9200).there, false);
+});

@@ -54,7 +54,7 @@ export function GiftMaker({ id }) {
   );
   if (!to) return <Empty title="They aren't in your cloud">Send them the app and the invite code first.</Empty>;
   const who = g.nick || to.name.split(" ")[0];
-  const save = () => { const { id: _, opened, ...rest } = g; saveGift(id, { ...rest, hellos: line.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 60), days: g.days.filter((d) => d.d && d.t.trim()), opens: (g.opens || []).filter((x) => x.w.trim() && x.t.trim()), ...(opened && rest.letter === saved?.letter ? { opened } : {}) }); setDirty(false); toast(coming ? `Saved. It waits for @${coming}. Keep Toggle open while they join.` : `Saved. ${who} sees it the next time the app opens.`); };
+  const save = () => { const { id: _, opened, ...rest } = g; saveGift(id, { ...rest, hellos: line.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 60), days: g.days.filter((d) => d.d && d.t.trim()), opens: (g.opens || []).filter((x) => x.w.trim() && x.t.trim()), ...(opened && rest.letter === saved?.letter ? { opened } : {}) }); setDirty(false); toast(coming ? `Saved. It waits for @${coming}. Keep three4 open while they join.` : `Saved. ${who} sees it the next time the app opens.`); };
   const ours = (i, part) => put({ ours: g.ours.map((x, n) => (n === i ? { ...x, ...part } : x)) });
   const move = (i, d) => { const l = [...g.ours]; const [x] = l.splice(i, 1); l.splice(i + d, 0, x); put({ ours: l }); };
   return (

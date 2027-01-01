@@ -3,6 +3,7 @@
  * CSV lists, or lines of text, and finds their songs in our cloud. (Android: words/Bring.kt; both
  * are checked with music/cloud/bring-check.json.)
  */
+import { fromFileName } from "./names.js";
 import { plain } from "./words.js";
 
 /** -> [{ name, tracks: [{ title, artist }] }] */
@@ -15,7 +16,17 @@ export function readLists(file, text) {
     if (Array.isArray(j.tracks)) return tidy([{ name: "Liked on Spotify", tracks: j.tracks.map(track) }]);
     return [];
   }
-  const name = file.replace(/\.[a-z]+$/i, "").replace(/_/g, " ");
+  const name = file.replace(/\.[a-z][a-z0-9]{1,4}$/i, "").replace(/_/g, " ");
+  // What most players write a playlist to: "#EXTINF:215,Singer - Song", then where its file is.
+  if (t.startsWith("#EXTM3U") || /\.m3u8?$/i.test(file)) {
+    const tracks = [];
+    let known = null;
+    for (const l of t.split("\n").map((x) => x.trim()).filter(Boolean)) {
+      if (l.startsWith("#EXTINF:")) { const [a, ...b] = l.slice(l.indexOf(",") + 1).trim().split(/\s+[-–]\s+/); known = { title: b.length ? b.join(" - ") : a, artist: b.length ? a : "", ms: Math.max(0, parseFloat(l.slice(8)) || 0) * 1000 }; }
+      else if (!l.startsWith("#")) { tracks.push(known || fromFileName(l.replaceAll("\\", "/").split("/").pop())); known = null; }
+    }
+    return tidy([{ name, tracks }]);
+  }
   const rows = csv(t);
   const head = rows[0].map((h) => plain(h));
   const at = (...names) => head.findIndex((h) => names.includes(h));
@@ -79,7 +90,7 @@ export async function readFile(file) {
     const how = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true), len = v.getUint16(p + 28, true), at = v.getUint32(p + 42, true);
     const name = new TextDecoder().decode(data.subarray(p + 46, p + 46 + len)).split("/").pop();
     p += 46 + len + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
-    if (!/^(Playlist\d*|YourLibrary)\.json$/i.test(name) && !/\.csv$/i.test(name)) continue;
+    if (!/^(Playlist\d*|YourLibrary)\.json$/i.test(name) && !/\.(csv|m3u8?)$/i.test(name)) continue;
     const from = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true), part = data.subarray(from, from + size);
     const text = await new Response(how ? new Blob([part]).stream().pipeThrough(new DecompressionStream("deflate-raw")) : part).text();
     try { out.push(...readLists(name, text)); } catch (e) { console.warn(name, e); }

@@ -1,4 +1,4 @@
-name: Build Toggle for Windows
+name: Build three4 for Windows
 
 on:
   push:
@@ -45,17 +45,26 @@ jobs:
         shell: pwsh
         run: |
           $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
-          # Over the app's old name: that one has to go, and what it kept has to stay.
-          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/music-windows-v3.0.0/Nortch.Music_3.0.0_x64-setup.exe" -OutFile old.exe
-          Start-Process "$pwd\old.exe" -ArgumentList "/S" -Wait
-          if (-not (Test-Path "$env:LOCALAPPDATA\Nortch Music\uninstall.exe")) { throw "The old app isn't there to replace" }
+          # Over the app's old names: those have to go, and what they kept has to stay.
+          $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+          foreach ($o in @(@("Toggle", "toggle-windows-v1.2.0/Toggle_1.2.0_x64-setup.exe"), @("Nortch Music", "music-windows-v3.0.0/Nortch.Music_3.0.0_x64-setup.exe"))) {
+            Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$($o[1])" -OutFile old.exe
+            Start-Process "$pwd\old.exe" -ArgumentList "/S" -Wait
+            if (-not (Test-Path "$env:LOCALAPPDATA\$($o[0])\uninstall.exe")) { throw "$($o[0]) isn't there to replace" }
+          }
+          New-Item -Force $run | Out-Null
+          Set-ItemProperty $run "Toggle" "$env:LOCALAPPDATA\Toggle\nortch-music.exe --autostart"
           New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\com.nortch.music" | Out-Null
           Set-Content "$env:LOCALAPPDATA\com.nortch.music\kept.txt" "still here"
           Start-Process $setup.FullName -ArgumentList "/S" -Wait
-          if (Test-Path "$env:LOCALAPPDATA\Nortch Music") { throw "The old app is still there" }
+          foreach ($o in "Toggle", "Nortch Music") { if (Test-Path "$env:LOCALAPPDATA\$o") { throw "$o is still there" } }
           if (-not (Test-Path "$env:LOCALAPPDATA\com.nortch.music\kept.txt")) { throw "What the old app kept is gone" }
-          "The old name is gone, its data stayed."
-          $exe = Get-ChildItem "$env:LOCALAPPDATA\Toggle\*.exe" | Where-Object Name -notlike "unins*" | Select-Object -First 1
+          "The old names are gone, their data stayed."
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\three4\*.exe" | Where-Object Name -notlike "unins*" | Select-Object -First 1
+          # It started with Windows: it still does.
+          $now = Get-ItemProperty $run
+          "Starts with Windows: $($now.three4)"
+          if ($now.Toggle -or "$($now.three4)" -notlike "*$($exe.FullName)*--autostart") { throw "Starting with Windows didn't come along" }
           $app = Start-Process $exe.FullName -PassThru
           Start-Sleep 15
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -78,7 +87,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Toggle-windows
+          name: three4-windows
           path: |
             music/windows/screen.png
             music/windows/src-tauri/target/release/bundle/nsis/*.exe
@@ -95,9 +104,9 @@ jobs:
         if: steps.ver.outputs.ready == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: toggle-windows-v${{ steps.ver.outputs.v }}
+          tag_name: three4-windows-v${{ steps.ver.outputs.v }}
           target_commitish: ${{ github.sha }}
-          name: Toggle ${{ steps.ver.outputs.v }} for Windows
+          name: three4 ${{ steps.ver.outputs.v }} for Windows
           make_latest: false
           body: |
             Download the **setup.exe** below and double-click it. You need an invite code to join.

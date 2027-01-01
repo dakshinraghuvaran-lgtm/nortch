@@ -42,6 +42,9 @@ export const prefs = kept("prefs", {
   theme: "", // the app's look (looks.js), else the one somebody picked for them
   black: false, // pure black
   look: "full", // the big player: full | frame | record
+  dancer: true, // the figure that dances on the first page
+  vibes: {}, // what it was told to dance to a song: { song: love | fire | party | calm | sad }
+  icon: "pink", // the app's color on the outside: pink | blue
   drift: true, // the cover's colors move behind it
   searched: [], // what was found lately
   az: false, // the library: A to Z, else what was played last

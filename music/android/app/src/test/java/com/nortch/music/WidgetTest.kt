@@ -102,18 +102,20 @@ class WidgetTest {
     @Test fun picks() = sheet("widget-picks", 0, listOf(One(344, 152, state(), song, "art", kind = "picks"), One(344, 250, state(true), song, "#ff8fb1", kind = "picks"), One(344, 84, state(), long, "clear", cover = 1, on = false, kind = "picks"), One(170, 170, state(), long, "night", kind = "picks")))
     @Test fun two() = sheet("widget-two", 0, listOf(One(344, 158, state(true), song, "#ff8fb1", kind = "two"), One(344, 72, state(true), song, "#ff8fb1", kind = "two"), One(344, 230, state(true), song, "art", kind = "two"), One(170, 170, state(true), song, "clear", kind = "two"), One(344, 130, state(his = true), null, "#ff8fb1", on = false, cover = null, kind = "two")))
     @Test fun dance() = sheet("widget-dance", 0, listOf(One(344, 176, state(), song, "art", sung, kind = "dance:party:wave"), One(344, 200, state(), long, "song", "Nobody asked us where we'd been" to "", kind = "dance:fire:fold"), One(344, 120, state(), song, "clear", tamil, kind = "dance:calm:sway"), One(344, 72, state(), song, "night", sung, kind = "dance:fire:rock")))
-    @Test fun dance2() = sheet("widget-dance2", 0, listOf(One(344, 176, state(true), song, "#ff8fb1", sung, kind = "dance:love:one heart"), One(344, 176, state(true), song, "#ff8fb1", on = false, kind = "dance:love:sway"), One(344, 300, state(true), song, "art", "you and only you" to "", kind = "dance:love:heart"), One(170, 200, state(true), song, "#ff8fb1", sung, kind = "dance:love:cheeks")))
+    @Test fun dance2() = sheet("widget-dance2", 0, listOf(One(344, 176, state(true), song, "#ff8fb1", sung, kind = "dance:love:one heart"), One(344, 176, state(true), song, "#ff8fb1", on = false, kind = "dance:love:sway"), One(344, 300, state(true), song, "art", "you and only you" to "", kind = "dance:love:heart"), One(170, 200, state(true), song, "#ff8fb1", sung, kind = "dance:love:cheeks"), One(344, 84, state(his = true), song, "#ff8fb1", "and rode it past the river" to "", kind = "dance:love:hands")))
     @Test fun dance3() = sheet("widget-dance3", 1, listOf(One(170, 170, state(), song, "milk", "down the hill" to "", kind = "dance:party:raise"), One(344, 176, state(), song, "milk", kind = "dance:sad:held"), One(344, 72, state(), long, "art", on = false, kind = "dance:calm:sway"), One(300, 130, state(), song, "#ffc857", "Oh" to "", kind = "dance:party:disco")))
     /** Every size: the figure is on the glass, the words have room, and nothing is too much for a home screen. */
     @Test fun danceFits() {
         for (w in 100..420 step 20) for (h in 50..420 step 15) for (two in listOf(false, true)) {
-            val x = Floor(w, h, 3f, two && w >= 300 && h >= 100)
+            val x = Floor(w, h, 3f, two && w >= 150)
             assertTrue("$w x $h: its words have ${x.room.width() / 3} x ${x.room.height() / 3}", x.room.width() > 34 * 3 && x.room.height() > 20 * 3)
             assertTrue("$w x $h", x.stage.width() > 30 && x.stage.height() > 60 && x.glass.contains(x.stage) && x.glass.contains(x.room))
             assertTrue("$w x $h: words on the button", !x.foot || x.room.bottom <= x.play.top)
             assertTrue("$w x $h: the name", !x.foot || x.name.width() > 26 * 3)
         }
     }
+    /** Two of them for the two, one for everyone else. */
+    @Test fun danceWho() { for ((w, h) in listOf(344 to 176, 170 to 200, 344 to 72)) { assertTrue(Dancing.floor(state(true), w, h).two); assertTrue(Dancing.floor(state(his = true), w, h).two); assertFalse(Dancing.floor(state(), w, h).two) } }
     /** What the list of widgets shows of each: the pictures go into the app (res/drawable-nodpi/look_*). */
     @Test fun looks() {
         for ((n, o) in listOf("player" to One(320, 172, state(), song, "art", sung), "words" to One(320, 236, state(), song, "art", sung, kind = "words"), "picks" to One(320, 152, state(), song, "art", kind = "picks"), "dance" to One(320, 176, state(), song, "art", sung, kind = "dance:party:wave"), "two" to One(320, 158, state(true), song, "#ff8fb1", "You and only youuu \u2661" to "", thick = 0.8f, kind = "two"))) {

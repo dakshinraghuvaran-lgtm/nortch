@@ -1,4 +1,4 @@
-//! Toggle's window. The app itself is the page (../../src); this keeps it running next to
+//! three4's window. The app itself is the page (../../src); this keeps it running next to
 //! the clock when its window is closed, and looks up lyrics (a page may not ask those services).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -55,6 +55,19 @@ fn autostart(app: AppHandle, on: Option<bool>) -> Result<bool, String> {
         _ => {}
     }
     a.is_enabled().map_err(|e| e.to_string())
+}
+
+/// The icon on the taskbar and next to the clock: pink, or blue (Settings).
+#[tauri::command]
+fn color(app: AppHandle, blue: bool) -> Result<(), String> {
+    let icon = if blue { Some(tauri::include_image!("icons/blue.png")) } else { app.default_window_icon().cloned() }.ok_or("no icon")?;
+    if let Some(w) = app.get_webview_window("main") {
+        w.set_icon(icon.clone()).map_err(|e| e.to_string())?;
+    }
+    if let Some(t) = app.tray_by_id("tray") {
+        t.set_icon(Some(icon)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// The window as it was before it became the small one: size, place, filled the screen.
@@ -118,12 +131,12 @@ fn main() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![QUIET])))
         .manage(Stay(AtomicBool::new(true)))
         .manage(Before::default())
-        .invoke_handler(tauri::generate_handler![set_tray, autostart, mini, words::find_lyrics, google::sign_in, links::spotify])
+        .invoke_handler(tauri::generate_handler![set_tray, autostart, mini, words::find_lyrics, google::sign_in, links::spotify, links::tube, color])
         .setup(|app| {
             let h = app.handle();
             let item = |id: &str, name: &str| MenuItem::with_id(h, id, name, true, None::<&str>);
             let menu = Menu::with_items(h, &[&item("open", "Open")?, &PredefinedMenuItem::separator(h)?, &item("toggle", "Play / Pause")?, &item("next", "Next song")?, &item("previous", "Previous song")?, &PredefinedMenuItem::separator(h)?, &item("quit", "Quit")?])?;
-            let mut tray = TrayIconBuilder::with_id("tray").tooltip("Toggle").menu(&menu).show_menu_on_left_click(false);
+            let mut tray = TrayIconBuilder::with_id("tray").tooltip("three4").menu(&menu).show_menu_on_left_click(false);
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
@@ -154,5 +167,5 @@ fn main() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("Toggle couldn't start");
+        .expect("three4 couldn't start");
 }

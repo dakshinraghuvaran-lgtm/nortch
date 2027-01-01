@@ -192,7 +192,8 @@ internal object Dancing {
     }
     private fun step(v: RemoteViews, x: Floor, f: Face, vibe: String, her: Boolean, name: String, sung: Boolean) = move(x, f, Painted(x.two, her, both(Cloud.now)), vibe, name, sung).forEachIndexed { i, b -> v.setImageViewBitmap(FRAMES[i], b) }
 
-    fun floor(c: Known, w: Int, h: Int) = Floor(w, h, Widget.sharp(w, h), both(c) && w >= 300 && h >= 100)
+    /** (Two of them only for the two: everyone else has one.) */
+    fun floor(c: Known, w: Int, h: Int) = Floor(w, h, Widget.sharp(w, h), both(c) && w >= 150)
     /** Everything on it. */
     fun make(c: Known, x: Floor, f: Face, vibe: String, on: Boolean, text: Pair<String, String>?, side: Int = 0, name: String = movesOf(vibe, x.two).first()): RemoteViews {
         val v = RemoteViews(app.packageName, R.layout.widget_dance)
@@ -250,11 +251,12 @@ internal object Dancing {
             }.onFailure { android.util.Log.w("NortchMusic", it) }
         }
     }
+    /** Only what's new on one that's there. (The tests have a home screen of their own.) */
+    internal var part: (Int, RemoteViews) -> Unit = { id, v -> AppWidgetManager.getInstance(app)?.partiallyUpdateAppWidget(id, v) }
     /** The next line comes out, and it goes on to something else. null: nothing is sung. */
     fun sing(text: Pair<String, String>?) {
         work.launch(Widget.lane) {
             if (shown.isEmpty()) return@launch
-            val m = AppWidgetManager.getInstance(app) ?: return@launch
             val t = SystemClock.elapsedRealtime()
             for ((id, o) in shown) runCatching {
                 val new = o.text != text?.first
@@ -263,7 +265,7 @@ internal object Dancing {
                 val v = RemoteViews(app.packageName, R.layout.widget_dance)
                 if (new) { o.side = 1 - o.side; o.text = text?.first; say(v, o.x, o.face, said(Cloud.now, text, o.face, true), o.side) }
                 if (next) { o.since = t; o.move = movesOf(o.vibe, o.x.two).filter { it != o.move }.random(); step(v, o.x, o.face, o.vibe, o.her, o.move, text != null) }
-                m.partiallyUpdateAppWidget(id, v)
+                part(id, v)
             }
         }
     }

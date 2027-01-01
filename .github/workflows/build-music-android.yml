@@ -1,4 +1,4 @@
-name: Build Toggle for Android
+name: Build three4 for Android
 
 on:
   push:
@@ -78,19 +78,19 @@ jobs:
           v=$(grep -m1 'versionName = ' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
           echo "v=$v" >> "$GITHUB_OUTPUT"
           echo "ready=$(node -p "const c = require('../cloud/config.json'); !!(c.apiKey && c.files)")" >> "$GITHUB_OUTPUT"
-          cp app/build/outputs/apk/release/app-release.apk "Toggle-$v.apk"
+          cp app/build/outputs/apk/release/app-release.apk "three4-$v.apk"
           ls -la *.apk
 
       - name: Publish
         if: steps.ver.outputs.ready == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: toggle-android-v${{ steps.ver.outputs.v }}
+          tag_name: three4-android-v${{ steps.ver.outputs.v }}
           target_commitish: ${{ github.sha }}
-          name: Toggle ${{ steps.ver.outputs.v }} for Android
+          name: three4 ${{ steps.ver.outputs.v }} for Android
           make_latest: false
           body: |
             Download the **APK** below on your phone and open it. You need an invite code to join.
             If Android asks, allow installing apps from your browser / Files app, then tap Install.
             Works on Android 7.0 and newer.
-          files: music/android/Toggle-*.apk
+          files: music/android/three4-*.apk

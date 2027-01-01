@@ -75,7 +75,7 @@ function Thing({ x }) {
 const newThing = (e) => openMenu(e, [
   [<ListPlus />, "Playlist", makeList],
   [<WandSparkles />, "Playlist that fills itself", () => ask(<ListForm rule={{ ...RULE }} />)],
-  [<Link2 />, "Playlist from Spotify", () => askLink()],
+  [<Link2 />, "Playlist from a link", () => askLink()],
   ...(mayAdd() ? [null, [<Upload />, "Songs from this PC", () => go({ at: "upload" })]] : []),
 ]);
 
@@ -172,7 +172,7 @@ function MakeList() {
   const save = (e) => { e.preventDefault(); go({ at: "list", id: newList(name.trim() || made, ids, together) }); shut(); };
   return (
     <form className="makelist" onSubmit={save}>
-      <div className="row"><h2>New playlist</h2><span className="grow" /><button type="button" className="link" onClick={() => askLink()}><Link2 />From Spotify</button></div>
+      <div className="row"><h2>New playlist</h2><span className="grow" /><button type="button" className="link" onClick={() => askLink()}><Link2 />From a link</button></div>
       <input autoFocus value={name} placeholder={made} aria-label="Name" maxLength={120} onChange={(e) => setName(e.target.value)} />
       <Ticks has={new Set(ids)} tap={(s) => setIds((l) => (l.includes(s.id) ? l.filter((x) => x !== s.id) : [...l, s.id]))} />
       <label className="check"><input type="checkbox" checked={together} onChange={(e) => setTogether(e.target.checked)} /><span>Together<small>Friends see it, and can add songs.</small></span></label>

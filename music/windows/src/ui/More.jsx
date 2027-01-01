@@ -8,7 +8,7 @@ import { deck, pause } from "../lib/player.js";
 import { download, forget, saved, stopDownloads, waiting } from "../lib/files.js";
 import { many, size } from "../lib/words.js";
 import { prefs, toast } from "../lib/store.js";
-import { go, sure } from "./bits.jsx";
+import { go, Mark, sure } from "./bits.jsx";
 import { openSound } from "./Sound.jsx";
 import { COLORS, PINKS } from "./Gift.jsx";
 import { Asked, askLink, AskPage } from "./Link.jsx";
@@ -89,8 +89,10 @@ export function Settings() {
       <h2>How it looks</h2>
       <Item name="The app's look" about={gift?.look && !p.theme ? "Yours was picked for you." : "Dark, or bright with white."}><LookChips pink={two} on={(two || p.theme !== "pink") && p.theme || lookOf(gift?.look)} set={(theme) => prefs.set({ theme, accent: "" })} /></Item>
       <Item name="Color" about={gift?.color && !p.accent ? "Yours was picked for you." : "The buttons, bars and hearts."}><div className="row swatches">{[["", "The app's own"], ["song", "From the cover"], ...COLORS.slice(1).filter((c) => two || !PINKS.includes(c)).map((c) => [c, c])].map(([c, n]) => <button key={c} aria-label={n} title={n.startsWith("#") ? undefined : n} aria-pressed={p.accent === c} className={`${p.accent === c ? "on" : ""} ${c === "song" ? "fromsong" : ""}`} style={c === "song" ? undefined : { background: c || gift?.color || LOOKS.find((l) => l[0] === lookOf(p.theme || gift?.look))[3] }} onClick={() => prefs.set({ accent: c })} />)}</div></Item>
+      <Item name="The app's icon" about={inApp ? "In the app, on the taskbar and next to the clock." : "In the app."}><div className="iconpick">{[["pink", "Pink"], ["blue", "Blue"]].map(([c, n]) => <button key={c} className={(p.icon || "pink") === c ? "on" : ""} aria-label={n} title={n} aria-pressed={(p.icon || "pink") === c} onClick={() => prefs.set({ icon: c })}><Mark size={46} color={c} /></button>)}</div></Item>
       <Item name="Player look" about="How the cover shows in the big player." />
       <LookPicker s={playing || songs.find((s) => s.cover)} />
+      <Item name="The figure that dances" about="It dances to your songs on the first page, and sings the words."><input type="checkbox" checked={p.dancer} aria-label="The figure that dances" onChange={(e) => prefs.set({ dancer: e.target.checked })} /></Item>
       <Item name="Moving colors" about="The cover's colors drift behind the song."><input type="checkbox" checked={p.drift} aria-label="Moving colors" onChange={(e) => prefs.set({ drift: e.target.checked })} /></Item>
       <Item name="Pure black" about="No color in the background."><input type="checkbox" checked={p.black} aria-label="Pure black" onChange={(e) => prefs.set({ black: e.target.checked })} /></Item>
       <Item name="Liquid glass" about="Turn it off if this PC feels slow."><input type="checkbox" checked={p.glass} aria-label="Liquid glass" onChange={(e) => prefs.set({ glass: e.target.checked })} /></Item>
@@ -99,9 +101,9 @@ export function Settings() {
       <h2>On this PC</h2>
       <Item name="Downloaded" about={`${many(own.length, "song")}, ${size(sum(own))}. ${busy ? `${busy} on the way.` : ""}`}><div className="row">{busy ? <button className="btn" onClick={stopDownloads}>Stop</button> : <button className="btn" onClick={() => { download(songs); toast("Downloading everything. You can keep listening."); }}>Download everything</button>}{own.length > 0 && <button className="btn" onClick={() => sure("Remove all downloads?", "The songs stay in your cloud.", "Remove", async () => { for (const [id] of own) await forget(id); })}>Remove all</button>}</div></Item>
       <Item name="Tidy up" about="Songs that are there twice, or miss a cover or a singer."><button className="btn" onClick={() => go({ at: "tidy" })}>Look</button></Item>
-      <Item name="Playlists from Spotify" about="Paste a link, and the playlist is here with the same name."><div className="row"><button className="btn" onClick={() => askLink()}>Paste a link</button><button className="btn" onClick={() => go({ at: "bring" })}>From a file</button></div></Item>
+      <Item name="Playlists from Spotify or YouTube Music" about="Paste a link, and the playlist is here with the same name."><div className="row"><button className="btn" onClick={() => askLink()}>Paste a link</button><button className="btn" onClick={() => go({ at: "bring" })}>From a file</button></div></Item>
       <Item name="Kept because you played them" about={`${many(loose.length, "song")}, ${size(sum(loose))}. The oldest make room by themselves.`}>{loose.length > 0 && <button className="btn" onClick={async () => { for (const [id] of loose) await forget(id); }}>Clear</button>}</Item>
-      <p className="soft">Toggle {__VERSION__}. No ads, no tracking: only your cloud knows what you play.</p>
+      <p className="soft">three4 {__VERSION__}. No ads, no tracking: only your cloud knows what you play.</p>
     </div>
   );
 }

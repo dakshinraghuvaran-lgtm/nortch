@@ -40,26 +40,31 @@ class StageTest {
     private fun play(on: Boolean) { Deck.state.value = Deck.state.value.copy(song = "s", on = on) }
     private fun View.bits(id: Int) = (findViewById<android.widget.ImageView>(id).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
 
+    /** What's drawn beside it is there. (The app itself doesn't get a turn meanwhile: nothing really plays here.) */
+    private fun drawn() { kotlinx.coroutines.runBlocking(Widget.lane) { }; Thread.sleep(50) }
     @Test fun dances() {
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
-        // (It finds out first that nobody is signed in here.)
-        calm(); come(true)
+        calm()
         val id = shadowOf(m).createWidget(DanceWidget::class.java, R.layout.widget_dance)
-        Widget.update(true); calm()
+        calm(); Singing.stop()
+        // (A pretend home screen doesn't know small changes.)
+        Dancing.part = { i, r -> r.reapply(app, shadowOf(m).getViewFor(i)) }
+        come(true); Dancing.update(m, Cloud.now, true); drawn()
         val v = shadowOf(m).getViewFor(id)
         assertEquals(View.VISIBLE, v.findViewById<View>(R.id.dancer).visibility); assertEquals(View.GONE, v.findViewById<View>(R.id.stands).visibility)
-        assertEquals("\u266a Paper Boats", v.findViewById<View>(R.id.flip).contentDescription)
+        val flip = v.findViewById<ViewFlipper>(if (v.findViewById<View>(R.id.rise).visibility == View.VISIBLE) R.id.rise else R.id.flip)
+        assertEquals("\u266a Paper Boats", flip.contentDescription)
         // A line that's sung comes out on the other side of the flipper, and the move goes on.
-        val one = v.bits(R.id.d0); val side = v.findViewById<ViewFlipper>(R.id.flip).displayedChild
-        Dancing.sing("hello there" to "x"); calm()
-        assertEquals("hello there", v.findViewById<View>(R.id.flip).contentDescription); assertEquals(1 - side, v.findViewById<ViewFlipper>(R.id.flip).displayedChild)
+        val one = v.bits(R.id.d0); val side = flip.displayedChild
+        Dancing.sing("hello there" to "x"); drawn()
+        assertEquals("hello there", flip.contentDescription); assertEquals(1 - side, flip.displayedChild)
         assertEquals(one, v.bits(R.id.d0))
         // After a while it does something else.
-        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(6))
-        Dancing.sing("and another" to ""); calm()
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(6))
+        Dancing.sing("and another" to ""); drawn()
         assertNotSame(one, v.bits(R.id.d0))
         // Stopped: it stands there.
-        play(false); Widget.update(); calm()
+        play(false); Dancing.update(m, Cloud.now, false); drawn()
         val w = shadowOf(m).getViewFor(id)
         assertEquals(View.GONE, w.findViewById<View>(R.id.dancer).visibility); assertTrue(w.bits(R.id.stands) != null)
     }

@@ -38,7 +38,7 @@ export function Search() {
   const songs = cloud.use((v) => v.songs), song = cloud.use((v) => v.song), lists = useLists(), artists = useArtists(), albums = useAlbums();
   const [text, setText] = useState(text0), old = prefs.use((p) => p.searched), q = useDeferredValue(text).trim();
   text0 = text;
-  // (A link from Spotify isn't something to look for: it opens.)
+  // (A link from Spotify or YouTube isn't something to look for: it opens.)
   useEffect(() => { if (isLink(text)) { askLink(text); setText(""); } }, [text]);
   const may = useMayAdd();
   const found = useMemo(() => search(songs, q), [songs, q]);
