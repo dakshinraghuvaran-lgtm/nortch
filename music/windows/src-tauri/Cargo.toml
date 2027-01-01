@@ -1,6 +1,6 @@
 [package]
 name = "nortch-music"
-version = "1.1.0"
+version = "1.2.0"
 description = "Your music, on every device"
 edition = "2021"
 
