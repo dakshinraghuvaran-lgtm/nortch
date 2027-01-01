@@ -167,6 +167,7 @@ class MainActivity : ComponentActivity() {
         Saying(Modifier.align(Alignment.Center).padding(bottom = 90.dp))
         Nav.timing?.let { (s, text) -> BackHandler { Nav.timing = null }; TapAlong(s, text) }
         LoveComes()
+        HugComes()
         Hearts()
         val t by toasts.collectAsStateWithLifecycle()
         var shown by remember { mutableStateOf(false) }

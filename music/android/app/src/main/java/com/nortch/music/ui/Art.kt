@@ -68,7 +68,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import com.nortch.music.Prefs
 import com.nortch.music.cloud.Files
 import com.nortch.music.cloud.Song
 import com.nortch.music.play.Deck
@@ -175,9 +177,11 @@ internal data class Cut(val l: Float, val t: Float, val r: Float, val b: Float, 
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = Outline.Rounded(RoundRect(l, t, r, b, CornerRadius(round), CornerRadius(round), CornerRadius(low), CornerRadius(low)))
 }
 
-/* ---------------- the three looks ---------------- */
+/* ---------------- the looks ---------------- */
 
 internal val LOOKS = listOf("full" to "Full cover", "frame" to "Framed", "record" to "Record")
+/** The player's look: the one that's picked, or a heart for whoever somebody made something special for. */
+@Composable internal fun lookNow(): String { val p by Prefs.look.collectAsStateWithLifecycle(); return p.ifEmpty { if (Here.gift != null) "heart" else "full" } }
 
 /** From one strength of a color to another between two heights (0 to 1), eased: a straight ramp shows where it begins. */
 internal fun ramp(c: Color, from: Float, to: Float, a: Float, b: Float): Brush = Brush.verticalGradient(*Array(11) { i -> val x = i / 10f; mix(from, to, x) to c.copy(alpha = mix(a, b, x * x * (3 - 2 * x)).coerceIn(0f, 1f)) })
@@ -295,6 +299,9 @@ internal class Turn {
     val h = end.height
     val size = with(LocalDensity.current) { Modifier.size(w.toDp(), h.toDp()) }
     val full = look == "full"
+    val love = look == "heart"
+    // (A heart grows out of the small picture, and back into it.)
+    val cut = remember(love) { if (!love) RectangleShape else Heartly({ val k = (Lift.at * (1 - side())).coerceIn(0f, 1f); k * k * (3 - 2 * k) }, { (if (spots.thumb.isEmpty) 0f else side()).let { q -> mix(Lift.artRound / (Lift.art.width / 2).coerceAtLeast(1f), 0.36f, q) } }) }
     Cover(s.cover, size.graphicsLayer {
         val p = Lift.at
         val q = side()
@@ -310,9 +317,8 @@ internal class Turn {
         transformOrigin = TransformOrigin(0f, 0f)
         scaleX = z; scaleY = z
         translationX = r.left; translationY = r.top - top * z
-        shape = Cut(0f, top, w, top + high, round / z)
-        clip = true
+        if (!love) { shape = Cut(0f, top, w, top + high, round / z); clip = true }
         if (look == "frame") shadowElevation = 18.dp.toPx() * p * (1 - q)
         if (full) compositingStrategy = CompositingStrategy.Offscreen
-    }.then(if (full) Modifier.fadeDown { Lift.at * (1 - side()) } else if (look == "record") Modifier.graphicsLayer { val k = Lift.at * (1 - side()); rotationZ = (if (angle() > 180) angle() - 360 else angle()) * k * k * k } else Modifier), true, RectangleShape)
+    }.then(if (full) Modifier.fadeDown { Lift.at * (1 - side()) } else if (look == "record") Modifier.graphicsLayer { val k = Lift.at * (1 - side()); rotationZ = (if (angle() > 180) angle() - 360 else angle()) * k * k * k } else Modifier), true, cut)
 }

@@ -86,6 +86,7 @@ import org.json.JSONObject
     /** What the hidden playlist is called. */ val name: String = "", val opened: Long = 0,
     /** The day it all began ("2024-02-14"). */ val since: String = "", val opens: List<Later> = emptyList(),
     /** How the app looks for them. */ val look: String = "",
+    /** The notes in their jar, one for every day. null: the ones it starts with. */ val jar: List<String>? = null,
 )
 class Taste(val share: Share, val days: Map<String, Long>)
 enum class Phase { Setup, Loading, Out, Code, In }
@@ -362,7 +363,7 @@ object Cloud {
     private fun memberOf(d: DocumentSnapshot) = Member(d.id, d.s("name"), d.n("hue").toInt(), nowOf(d.get("now")), d.s("user"), d.get("quiet") == true, d.get("time") == true, d.s("with"), d.n("best"), (d.get("say") as? Map<*, *>)?.let { Said(text(it, "x"), num(it, "at")) }, (d.get("ask") as? Map<*, *>)?.let { Asks(text(it, "to"), text(it, "song"), num(it, "at")) })
     private fun giftOf(d: DocumentSnapshot): Gift {
         fun pairs(k: String, a: String, b: String) = (d.get(k) as? List<*>)?.mapNotNull { m -> (m as? Map<*, *>)?.let { (it[a] as? String).orEmpty() to (it[b] as? String).orEmpty() } }.orEmpty()
-        return Gift(d.s("from"), d.s("nick"), (d.get("hellos") as? List<*>)?.map { it.toString() }.orEmpty(), d.s("color"), d.s("letter"), pairs("days", "d", "t"), pairs("ours", "s", "n"), d.s("name"), d.n("opened"), d.s("since"), (d.get("opens") as? List<*>)?.mapNotNull { m -> (m as? Map<*, *>)?.let { Later(text(it, "id"), text(it, "w"), text(it, "t"), text(it, "d"), text(it, "s")) } }.orEmpty(), d.s("look"))
+        return Gift(d.s("from"), d.s("nick"), (d.get("hellos") as? List<*>)?.map { it.toString() }.orEmpty(), d.s("color"), d.s("letter"), pairs("days", "d", "t"), pairs("ours", "s", "n"), d.s("name"), d.n("opened"), d.s("since"), (d.get("opens") as? List<*>)?.mapNotNull { m -> (m as? Map<*, *>)?.let { Later(text(it, "id"), text(it, "w"), text(it, "t"), text(it, "d"), text(it, "s")) } }.orEmpty(), d.s("look"), (d.get("jar") as? List<*>)?.map { it.toString() })
     }
     private fun listOf(d: DocumentSnapshot): Playlist {
         fun all(k: String) = (d.get(k) as? List<*>)?.map { it.toString() }.orEmpty()
@@ -517,7 +518,7 @@ object Cloud {
             "days" to g.days.map { mapOf("d" to it.first, "t" to it.second) }, "ours" to g.ours.map { mapOf("s" to it.first, "n" to it.second) },
             "since" to g.since, "look" to g.look, "opens" to g.opens.map { mapOf("id" to it.id, "w" to it.on, "t" to it.text, "d" to it.day, "s" to it.song) },
         )
-        send(doc("gifts", to).set(if (g.opened > 0) m + ("opened" to g.opened) else m))
+        send(doc("gifts", to).set(m + listOfNotNull(("opened" to g.opened).takeIf { g.opened > 0 }, g.jar?.let { "jar" to it })))
     }
     /** Something made for an @name before they were here is theirs the moment they join. */
     private fun arrived() {

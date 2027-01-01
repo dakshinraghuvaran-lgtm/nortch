@@ -1,5 +1,11 @@
 package com.nortch.music
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import com.nortch.music.ui.rememberBeing
+import com.nortch.music.ui.WEAR
+import com.nortch.music.ui.POSES
+import com.nortch.music.ui.Alive
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -191,6 +197,52 @@ abstract class Shots {
     }
     private fun pink() { theme = themeOf("pink"); Hot = theme.hot }
     @Test fun pinkHome() = shot("pink-home", state = hers(true)) { pink() }
+    /** Every way her face can look, and everything it wears. */
+    private fun faces(name: String, t: com.nortch.music.ui.Theme) {
+        assumeTrue(out.isNotEmpty())
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        put(hers()); theme = t; Hot = t.hot; com.nortch.music.ui.Here.look()
+        rule.mainClock.autoAdvance = false
+        rule.setContent { Look { androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxSize().background(t.top ?: Ink)) {
+            (POSES + WEAR.drop(1).map { "+" + it.first } + "^").forEach { p ->
+                val b = rememberBeing { "calm" }
+                androidx.compose.runtime.LaunchedEffect(Unit) { if (p == "^") { b.hat = true; b.be("happy") } else if (p.startsWith("+")) { b.wears = p.drop(1); b.be(listOf("calm", "love", "shy", "wink", "cat", "happy")[WEAR.indexOfFirst { it.first == p.drop(1) } - 1]) } else b.be(p) }
+                androidx.compose.foundation.layout.Column(Modifier.padding(6.dp, 10.dp)) { Alive(b, wide = 108.dp); com.nortch.music.ui.Small(p) }
+            }
+        } } }
+        rule.mainClock.advanceTimeBy(200)
+        keep(name)
+    }
+    @Test fun faces() = faces("faces", NIGHT)
+    @Test fun facesPink() = faces("faces-pink", themeOf("pink"))
+
+    private fun taken(vararg t: String) = com.nortch.music.ui.Jar.set(t.mapIndexed { i, x -> com.nortch.music.words.Taken(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(System.currentTimeMillis() - (t.size - 1 - i) * 86_400_000L)), x) })
+    @Test fun herHome() = shot("her-home", state = hers(true), wait = 6000) { pink(); taken() }
+    @Test fun herHomeNight() = shot("her-home-night", state = hers(true), wait = 6000) { taken() }
+    @Test fun herJar() = shot("her-jar", state = hers(true), wait = 6000) { pink(); taken("One smile, please. Yesss, that one \u2661", "I saved you the best seat in my hearttt."); Prefs.wears("cat") }
+    @Test fun herTap() = shot("her-tap", state = hers(true), wait = 5000) { pink(); taken(); Prefs.wears("bunny"); after = { rule.onNodeWithContentDescription("Happy New Yearrr 2027 Star \uD83C\uDF89\uD83D\uDC95 You and only you", true).performClick(); repeat(12) { rule.mainClock.advanceTimeBy(120) } } }
+    @Test @Config(qualifiers = "w320dp-h620dp-xhdpi", fontScale = 1.3f) fun herSmall() = shot("her-small", state = hers(true), wait = 6000) { pink(); taken() }
+    @Test fun herPlayer() = shot("her-player", full = true, look = "") { put(hers()); pink() }
+    @Test fun herLooks() = shot("her-looks", full = true, look = "") { put(hers()); pink(); after = { rule.runOnUiThread { Nav.now = false; Nav.open { com.nortch.music.ui.Looks() } }; repeat(10) { rule.mainClock.advanceTimeBy(150); Thread.sleep(40) } } }
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun herOurs() = shot("her-ours", View.Ours) { put(hers().let { it.copy(gift = it.gift!!.copy(ours = listOf("s1" to "The one from the bus", "s4" to ""))) }); pink(); taken("One smile, please. Yesss, that one \u2661") }
+    @Test fun herNotes() = sheet("her-notes") { com.nortch.music.ui.Notes(com.nortch.music.ui.Here.gift!!) }
+    @Test fun herDress() = sheet("her-dress") { com.nortch.music.ui.Dress() }
+    @Test fun herLetter() = over("her-letter") { com.nortch.music.ui.Letter() }
+    @Test fun herHug() = over("her-hug") { com.nortch.music.ui.Love.hugged = com.nortch.music.ui.Here.people[1]; com.nortch.music.ui.HugComes() }
+    @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi") fun specialHers() = shot("special-hers", View.Special("@star"))
+    /** What lies over a page, or in a sheet, on its own. */
+    private fun over(name: String, back: @androidx.compose.runtime.Composable () -> androidx.compose.ui.graphics.Color = { Ink }, what: @androidx.compose.runtime.Composable () -> Unit) {
+        assumeTrue(out.isNotEmpty())
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        put(hers().let { it.copy(gift = it.gift!!.copy(opened = 0)) }); pink(); com.nortch.music.ui.Here.look()
+        taken("One smile, please. Yesss, that one \u2661", "I saved you the best seat in my hearttt.", "You make normal days feel like Sundayyy.")
+        rule.mainClock.autoAdvance = false
+        rule.setContent { Look { Box(Modifier.fillMaxSize().background(back()).padding(top = 26.dp)) { what() } } }
+        repeat(12) { rule.mainClock.advanceTimeBy(160); Thread.sleep(20) }
+        keep(name)
+    }
+    private fun sheet(name: String, what: @androidx.compose.runtime.Composable () -> Unit) = over(name, { theme.sheet }, what)
+
     private fun turns(name: String, state: CloudState, ms: Long, before: () -> Unit = {}) {
         assumeTrue(out.isNotEmpty())
         shadowOf(android.os.Looper.getMainLooper()).idle()

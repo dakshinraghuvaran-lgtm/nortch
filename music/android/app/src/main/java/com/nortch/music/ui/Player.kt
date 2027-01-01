@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
@@ -234,7 +235,8 @@ private fun Modifier.layout0(k: () -> Float) = layout { p, c -> val a = p.measur
     val d = Big
     val c = Here
     val drifts by Prefs.drift.collectAsStateWithLifecycle()
-    val pick by Prefs.look.collectAsStateWithLifecycle()
+    val pick = lookNow()
+    val burst = remember { Burst() }
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     LaunchedEffect(s.id) { Lyrics.show(s) }
@@ -316,8 +318,9 @@ private fun Modifier.layout0(k: () -> Float) = layout { p, c -> val a = p.measur
                     Column(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - 2.2f * side.value).coerceIn(0f, 1f); compositingStrategy = CompositingStrategy.ModulateAlpha }.nestedScroll(remember { down(scope) }).verticalScroll(scroll)) {
                         // The first screenful: the cover takes what the buttons leave; the words peek in below.
                         Column(Modifier.fillMaxWidth().height((high - 62.dp).coerceAtLeast(500.dp))) {
-                            Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { room = it.height }.then(swipe)) {
+                            Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { room = it.height }.then(swipe).lovedByTaps(s, burst)) {
                                 if (look != "full") Stage(s, sides, x, turn, Modifier.fillMaxSize()) { a, now -> Picture(a, now, look, d.on, { flying }, { angle.value }, spots) }
+                                BurstHeart(burst)
                             }
                             if (there > 0) Reactions()
                             if (there > 0) Column(Modifier.padding(horizontal = 24.dp)) {
@@ -377,7 +380,12 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
     val z by animateFloatAsState(if (on || look == "record") 1f else 0.85f, spring(0.6f, 240f), label = "step")
     val shown = Modifier.graphicsLayer { alpha = if (now && flying()) 0f else 1f }
     val spot = if (now) spots.at { spots.big = it } else Modifier
-    if (look == "frame") Box(Modifier.graphicsLayer { scaleX = z; scaleY = z }.then(spot).then(shown)) { Cover(s.cover, Modifier.size(edge).shadow(18.dp, RoundedCornerShape(16.dp)), true, RoundedCornerShape(16.dp)) }
+    if (look == "heart") Box(Modifier.size(edge).graphicsLayer { val k = 0.6f + 0.4f * z; scaleX = k; scaleY = k }, Alignment.Center) {
+        val t = beats(on && now)
+        if (now) { val at = position(1000, Big); Around(t, { (at.value / s.ms.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f) }, Modifier.fillMaxSize().graphicsLayer { alpha = if (flying()) 0f else 1f }) }
+        Cover(s.cover, Modifier.fillMaxSize(0.85f).then(spot).then(shown).graphicsLayer { val k = 1f + 0.028f * pulse(t.floatValue); scaleX = k; scaleY = k }, true, HEARTLY)
+    }
+    else if (look == "frame") Box(Modifier.graphicsLayer { scaleX = z; scaleY = z }.then(spot).then(shown)) { Cover(s.cover, Modifier.size(edge).shadow(18.dp, RoundedCornerShape(16.dp)), true, RoundedCornerShape(16.dp)) }
     else Box(Modifier.size(edge), Alignment.Center) {
         Disc(Modifier.fillMaxSize().shadow(20.dp, CircleShape))
         Cover(s.cover, Modifier.fillMaxSize(0.44f).then(spot).then(shown).graphicsLayer { if (now) rotationZ = angle() }, true, CircleShape)
@@ -465,6 +473,7 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
 /** A bar without a knob: it gets thick under the finger. */
 @Composable private fun Seek(s: Song) {
     val at = position(500, Big)
+    val dear = Here.gift != null
     var held by remember(s.id) { mutableFloatStateOf(-1f) }
     val length = remember(s.id, at.value / 2000) { Deck.player.duration.takeIf { it > 0 } ?: s.ms }.coerceAtLeast(1)
     val big = animateFloatAsState(if (held >= 0) 1f else 0f, spring(0.7f, 500f), label = "held")
@@ -490,6 +499,8 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
         drawRect(Color(0x40FFFFFF), Offset(-out, y), Size(size.width + 2 * out, h))
         drawRect(Color.White.copy(alpha = mix(0.88f, 1f, big.value)), Offset(-out, y), Size((size.width + 2 * out) * p, h))
         drawContext.canvas.restore()
+        // (Hers ends in a heart.)
+        if (dear) { val e = mix(19.dp.toPx(), 28.dp.toPx(), big.value); stamp(Icons.Rounded.Favorite, Color.White, Offset(((size.width + 2 * out) * p - out).coerceIn(0f, size.width) - e / 2, center.y - e / 2 + e * 0.03f), e) }
     }
     Row(Modifier.fillMaxWidth().graphicsLayer { translationY = big.value * 3.dp.toPx() }, Arrangement.SpaceBetween) { val soft = Color(0xB3FFFFFF); Small(clock(if (held >= 0) (held * length).toLong() else at.value), color = if (held >= 0) Color.White else soft, size = 12.sp); Small("-" + clock((length - if (held >= 0) (held * length).toLong() else at.value).coerceAtLeast(0)), color = if (held >= 0) Color.White else soft, size = 12.sp) }
 }
@@ -506,17 +517,19 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
 
 /** The big player in small, one for each look. */
 @Composable fun Looks() = Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(14.dp)) {
-    val look by Prefs.look.collectAsStateWithLifecycle()
+    val look = lookNow()
     val c = Here
     val s = nowSong() ?: c.songs.firstOrNull { it.cover != null }
     Title("Player look", size = 23.sp)
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-        LOOKS.forEach { (id, name) ->
+        // (The heart is only there for the two of them.)
+        (if (c.gift != null || c.gifts.isNotEmpty() || look == "heart") listOf("heart" to "Heart") + LOOKS else LOOKS).forEach { (id, name) ->
             Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = name) { Prefs.look(id) }.padding(3.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                 BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(0.56f).clip(RoundedCornerShape(17.dp)).background(Color(0xFF0A090D)).border(if (look == id) 2.5.dp else 1.dp, if (look == id) Hot else Color(0x26FFFFFF), RoundedCornerShape(17.dp))) {
                     val w = maxWidth
                     if (s != null) Melted(s)
                     if (id == "full") Cover(s?.cover, Modifier.fillMaxWidth().height(w * 1.12f).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.fadeDown { 1f }, shape = RectangleShape)
+                    else if (id == "heart") Cover(s?.cover, Modifier.align(Alignment.TopCenter).padding(top = w * 0.22f).size(w * 0.84f), shape = HEARTLY)
                     else if (id == "frame") Cover(s?.cover, Modifier.align(Alignment.TopCenter).padding(top = w * 0.24f).size(w * 0.78f), shape = RoundedCornerShape(7.dp))
                     else Box(Modifier.align(Alignment.TopCenter).padding(top = w * 0.22f).size(w * 0.82f), Alignment.Center) { Disc(Modifier.fillMaxSize()); Cover(s?.cover, Modifier.fillMaxSize(0.44f), shape = CircleShape); Arm(true, { 0.3f }, Modifier.fillMaxSize()) }
                     Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(w * 0.56f)) {

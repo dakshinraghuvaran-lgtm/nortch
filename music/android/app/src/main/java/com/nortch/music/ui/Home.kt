@@ -196,8 +196,10 @@ internal class First(c: CloudState, old: First?, private val part: Int, now: Lon
     val others = remember(c.people, c.me?.id) { c.people.filter { it.id != c.me?.id } }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), ahead(1f, 1f), contentPadding = PaddingValues(bottom = Below)) {
         item("top") {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) { Hello(Modifier.weight(1f)); Tap(Icons.Rounded.History, "Recents") { Nav.go(View.Recent) }; Tap(Icons.Rounded.Settings, "Settings") { Nav.go(View.Settings) } }
+            val g = c.gift
+            if (g != null) Hers(g) else Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) { Hello(Modifier.weight(1f)); Tap(Icons.Rounded.History, "Recents") { Nav.go(View.Recent) }; Tap(Icons.Rounded.Settings, "Settings") { Nav.go(View.Settings) } }
         }
+        item("jar") { c.gift?.let { JarCard(it) } }
         item("two") { ForTwo() }
         item("wishes") { WishCard() }
         item("came") { Came() }

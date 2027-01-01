@@ -62,8 +62,10 @@ object Prefs {
     val goal by lazy { MutableStateFlow(box.getInt("goal", 30)) }
     /** Liquid glass: blurs and bends what's behind. */
     val glass by lazy { MutableStateFlow(box.getBoolean("glass2", !small)) }
-    /** The big player: full (the cover melts into its colors) | frame | record. */
-    val look by lazy { MutableStateFlow(box.getString("look", "full")!!) }
+    /** The big player: full (the cover melts into its colors) | frame | record | heart; "": not picked yet. */
+    val look by lazy { MutableStateFlow(box.getString("look", "")!!) }
+    /** What the face on her first page wears. */
+    val wears by lazy { MutableStateFlow(box.getString("wears", "bow")!!) }
     /** The player's colors drift while a song plays. */
     val drift by lazy { MutableStateFlow(box.getBoolean("drift", !small)) }
     /** A phone with little memory: no blurring. */
@@ -90,6 +92,7 @@ object Prefs {
     fun goal(v: Int) { goal.value = v; box.edit().putInt("goal", v).apply() }
     fun glass(v: Boolean) { glass.value = v; box.edit().putBoolean("glass2", v).apply() }
     fun look(v: String) { look.value = v; put("look", v) }
+    fun wears(v: String) { wears.value = v; put("wears", v) }
     fun drift(v: Boolean) { drift.value = v; box.edit().putBoolean("drift", v).apply() }
     fun phone(v: Boolean) { phone.value = v; box.edit().putBoolean("phone", v).apply(); com.nortch.music.cloud.Phone.run { if (v) look(0, true) else off() } }
     fun device(v: String) { device.value = v; put("device", v) }
