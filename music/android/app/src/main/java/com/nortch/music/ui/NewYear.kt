@@ -82,7 +82,7 @@ private const val KEY = "new year"
                 }
             }
             Typed(text, seen, 27, Paper)
-            Typed(under, seen - text.length, 18, Hot)
+            Typed(under, seen - text.length, 18, if (theme.top == null) Hot else Paper)
             Pill("Let's go", Modifier.padding(top = 22.dp).graphicsLayer { alpha = ((seen - text.length) / 12f).coerceIn(0f, 1f) }, true) { go() }
         }
     }

@@ -83,7 +83,8 @@ private fun openOne(x: Later, at: Offset) {
     val name = c.people.firstOrNull { it.id == other }?.name?.substringBefore(' ') ?: return
     val who = if (mine == null) g.nick.ifEmpty { name } else name
     val n = daysSince(g.since)
-    val next = nextDay(g)?.takeIf { it.left <= 60 }
+    // (Today's words are in the greeting already.)
+    val next = nextDay(g)?.takeIf { it.left <= 60 && (it.left > 0 || it.began || mine == null) }
     val due = mine?.opens?.firstOrNull { it.day.isNotEmpty() && !locked(it) && it.id !in read }
     if (n <= 0 && next == null && due == null) return
     val hot = if (g.color.isNotEmpty()) colorOf(g.color) else Hot

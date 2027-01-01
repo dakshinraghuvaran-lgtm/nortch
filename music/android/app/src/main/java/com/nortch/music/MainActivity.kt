@@ -113,8 +113,8 @@ class MainActivity : ComponentActivity() {
         }
     }
     override fun dispatchTouchEvent(e: android.view.MotionEvent?): Boolean { Touch.moved(); return super.dispatchTouchEvent(e) }
-    override fun onStart() { super.onStart(); Deck.connect(this); Files.goOn() }
-    override fun onStop() { super.onStop(); Deck.disconnect(); Seen.left(); Widget.update() }
+    override fun onStart() { super.onStart(); Quick.here(); Deck.connect(this); Files.goOn() }
+    override fun onStop() { super.onStop(); Deck.disconnect(); Seen.left(); Widget.update(); Quick.left() }
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_UI_HIDDEN) Files.trim(level >= TRIM_MEMORY_MODERATE) }
 }
 

@@ -12,7 +12,9 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 class App : Application() {
     override fun onCreate() {
@@ -106,6 +108,26 @@ object Seen {
     }
     /** (Still here: called when the app is left.) */
     fun left() = Prefs.put("seen", "${System.currentTimeMillis()}|${n + 1}")
+}
+
+/**
+ * Android turns an app from outside the store into the phone's own code only bit by bit, at night, on
+ * the charger. Until then it runs slower than it could. So every new version asks for it once, when the
+ * app is left. (Newer Androids don't let an app ask, and do it on their own.)
+ */
+object Quick {
+    private const val KEY = "quick"
+    private var from = 0L
+    fun here() { from = android.os.SystemClock.uptimeMillis() }
+    fun left() {
+        val me = "${BuildConfig.VERSION_CODE}|${android.os.Build.VERSION.SDK_INT}"
+        if (android.os.Build.VERSION.SDK_INT > 33 || from == 0L || android.os.SystemClock.uptimeMillis() - from < 15_000 || Prefs.get(KEY) == me) return
+        Prefs.put(KEY, me)
+        work.launch(Dispatchers.IO) {
+            delay(3000)
+            runCatching { ProcessBuilder("cmd", "package", "compile", "-m", "speed", "-f", app.packageName).redirectErrorStream(true).start().let { p -> val said = p.inputStream.bufferedReader().readText(); p.waitFor(); android.util.Log.i("NortchMusic", "made quick: ${said.take(200).trim()}") } }
+        }
+    }
 }
 
 /** The short messages at the bottom. */

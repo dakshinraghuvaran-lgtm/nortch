@@ -148,7 +148,7 @@ internal fun quicks(c: Known, albums: List<Group>): List<Quick> {
     val y = Clock.year
     val fresh = Clock.month == 0
     val ms = remember(c.plays, y) { val from = java.util.GregorianCalendar(y, 0, 1).timeInMillis; c.plays.sumOf { if (it.at >= from) it.ms else 0L } }
-    Row(m.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(listOf(Hot, Color(0xFFFFC15E), Mint))).clickable { Nav.go(View.Wrapped(y)) }.padding(18.dp, 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+    Row(m.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(if (theme.top == null) listOf(Hot, Color(0xFFFFC15E), Mint) else listOf(Color.White, Hot))).clickable { Nav.go(View.Wrapped(y)) }.padding(18.dp, 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         Title("$y", size = 42.sp, color = OnHot)
         Column(Modifier.weight(1f)) {
             Name(if (fresh) "A fresh year" else "Your year in music", color = OnHot, size = 17.sp)
