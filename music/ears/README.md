@@ -20,9 +20,10 @@ had never heard it. The lines went in about 0.1 s off, like the ones on the inte
 | words, the one in the middle | 0.48 s off | 0.05 s off |
 | words within 0.3 s | 40 % | 84 % |
 | lines within 0.5 s | 100 % | 100 % |
-| lines within 0.5 s, file 3 to 12 s longer than theirs | 0 % | 98 % |
+| lines within 0.5 s, file 3 to 12 s longer than theirs (63 songs) | 0 % | 98 % |
 
 Words without any times land within a second in 3 of 4 lines; they only move when the listener is rather sure.
+Times that were already very good (0.04 s off) got worse by more than 0.05 s in 5 of 79 songs.
 Not measured: Tamil and other languages that aren't in those songs (the listener only knows kinds of sound, not languages).
 
 ## Teaching it again
