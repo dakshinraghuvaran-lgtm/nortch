@@ -6,7 +6,6 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,6 +16,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nortch.music.cloud.Known
 import com.nortch.music.cloud.*
 import com.nortch.music.play.Deck
 import com.nortch.music.say
@@ -49,7 +49,7 @@ val COLORS = listOf("", "#ff8fb1", "#ff6f8f", "#c79bff", "#8fb4ff", "#6fd3c1", "
 fun colorOf(hex: String?): Color = hex?.takeIf { it.isNotEmpty() }?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: OWN
 
 /** Your own pick, or the color somebody chose for you. */
-fun hotOf(c: com.nortch.music.cloud.CloudState, accent: String, cover: Int?) = if (cover != null) androidx.compose.ui.graphics.lerp(Color(cover), Color.White, 0.38f) else (accent.takeIf { it.isNotEmpty() && it != "song" } ?: c.gift?.color?.ifEmpty { null })?.let { colorOf(it) } ?: theme.hot
+fun hotOf(c: Known, accent: String, cover: Int?) = if (cover != null) androidx.compose.ui.graphics.lerp(Color(cover), Color.White, 0.38f) else (accent.takeIf { it.isNotEmpty() && it != "song" } ?: c.gift?.color?.ifEmpty { null })?.let { colorOf(it) } ?: theme.hot
 
 @Composable fun BackBar(title: String) = Row(Modifier.padding(8.dp, 8.dp, 20.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) { Tap(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Paper) { Nav.back() }; if (title.isNotEmpty()) Title(title, Modifier.padding(start = 6.dp), 26.sp, 2) }
 
@@ -68,13 +68,13 @@ fun addOurs(to: String, song: String) {
 ) { if (on) Icon(Icons.Rounded.Check, null, Modifier.size(17.dp), Color.White) else Box(Modifier.size(13.dp).clip(CircleShape).background(x.hot)); Name(x.title, color = Color.White, size = 14.5.sp) }
 
 @Composable fun Special(id: String?) {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     // "@name": somebody who isn't here yet.
-    val to = c.members.firstOrNull { it.id == id || id != null && id == "@" + it.user } ?: id?.takeIf { it.startsWith("@") }?.let { Member(it, it.drop(1).replaceFirstChar { x -> x.uppercase() }, 330, null, it.drop(1)) }
+    val to = c.people.firstOrNull { it.id == id || id != null && id == "@" + it.user } ?: id?.takeIf { it.startsWith("@") }?.let { Member(it, it.drop(1).replaceFirstChar { x -> x.uppercase() }, 330, null, it.drop(1)) }
     if (to == null) return LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = Below)) {
         item { BackBar("Something special") }
         item { Small("Their own greetings, letters, special days and a hidden playlist. Only the two of you can see it.", Modifier.padding(20.dp, 4.dp, 20.dp, 12.dp), size = 15.sp, lines = 4) }
-        items(c.members.filter { it.id != c.me?.id }, { it.id }) { m -> val g = c.gifts[m.id]; Line(onClick = { Nav.go(View.Special(m.id)) }) { Person(m, 46.dp); Column { Name(g?.nick?.ifEmpty { null } ?: m.name, size = 16.5.sp); Small(if (g == null) (if (m.user.isEmpty()) "" else "@${m.user}") else if (g.opened > 0) "Opened" else "Made, not opened yet") } } }
+        items(c.people.filter { it.id != c.me?.id }, { it.id }) { m -> val g = c.gifts[m.id]; Line(onClick = { Nav.go(View.Special(m.id)) }) { Person(m, 46.dp); Column { Name(g?.nick?.ifEmpty { null } ?: m.name, size = 16.5.sp); Small(if (g == null) (if (m.user.isEmpty()) "" else "@${m.user}") else if (g.opened > 0) "Opened" else "Made, not opened yet") } } }
         items(c.gifts.keys.filter { it.startsWith("@") }, { it }) { k -> Line(onClick = { Nav.go(View.Special(k)) }) { Person(Member(k, k.drop(1), 330, null), 46.dp); Column { Name(c.gifts[k]?.nick?.ifEmpty { null } ?: k, size = 16.5.sp); Small("Ready. Waits for $k to join.") } } }
         item {
             var user by remember { mutableStateOf("") }
@@ -89,7 +89,7 @@ fun addOurs(to: String, song: String) {
     }
     val saved = c.gifts[to.id]
     // (A new one starts with something sweet, to change.)
-    var g by remember(to.id) { mutableStateOf(saved ?: Gift(nick = if (to.id.startsWith("@")) to.name else "", hellos = SWEET, look = "pink", letter = LETTER, days = SWEET_DAYS)) }
+    var g by remember(to.id) { mutableStateOf(saved ?: Gift(nick = if (to.id.startsWith("@")) to.name else "", hellos = SWEET, look = "pink", letter = letter(Clock.newYear), days = sweetDays(Clock.newYear))) }
     var lines by remember(to.id) { mutableStateOf(g.hellos.joinToString("\n")) }
     var dirty by remember(to.id) { mutableStateOf(false) }
     // Songs added from a song's menu meanwhile.
@@ -149,17 +149,17 @@ fun addOurs(to: String, song: String) {
 
 /** The letter, the first time they open the app. */
 @Composable fun Letter() {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     val g = c.gift ?: return
     if (g.letter.isBlank() || g.opened > 0) return
     var open by remember { mutableStateOf(false) }
-    var spot by remember { mutableStateOf(Offset.Zero) }
+    val spot = remember { Spot() }
     val beat = remember { Animatable(1f) }
     LaunchedEffect(open) { while (!open && !still) { delay(900); beat.animateTo(1.12f, tween(160)); beat.animateTo(1f, tween(420)) } }
     Box(Modifier.fillMaxSize().background(Ink).background(Brush.radialGradient(listOf(Hot.copy(alpha = 0.55f), Color.Transparent), radius = 1500f)).clickable(null, null) {}, Alignment.Center) {
-        if (!open) Column(Modifier.clip(RoundedCornerShape(36.dp)).onGloballyPositioned { spot = it.boundsInRoot().center }.clickable { open = true; hearts(spot, 18); rain(12) }.padding(40.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+        if (!open) Column(Modifier.clip(RoundedCornerShape(36.dp)).spot(spot).clickable { open = true; hearts(spot.middle, 18); rain(12) }.padding(40.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
             Icon(Icons.Rounded.Favorite, null, Modifier.size(84.dp).graphicsLayer { scaleX = beat.value; scaleY = beat.value }, Hot)
-            Title("For ${g.nick.ifEmpty { "you" }}", size = 32.sp); Small("From ${c.members.firstOrNull { it.id == g.from }?.name ?: "a friend"}. Tap to open.", size = 16.sp)
+            Title("For ${g.nick.ifEmpty { "you" }}", size = 32.sp); Small("From ${c.people.firstOrNull { it.id == g.from }?.name ?: "a friend"}. Tap to open.", size = 16.sp)
         }
         else Column(Modifier.fillMaxSize().systemBarsPadding()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(28.dp, 40.dp), Arrangement.spacedBy(2.dp)) { Face("love", Modifier.padding(bottom = 18.dp), 30.sp); Words(g.letter.replace("{name}", g.nick.ifEmpty { c.me?.name?.substringBefore(' ').orEmpty() })) }
@@ -175,8 +175,8 @@ fun addOurs(to: String, song: String) {
 
 /** The hidden playlist. */
 @Composable fun Ours() {
-    val c by Cloud.state.collectAsStateWithLifecycle()
-    val d by Deck.state.collectAsStateWithLifecycle()
+    val c = Here
+    val d = Tune
     val g = c.gift
     if (g == null) { LaunchedEffect(Unit) { Nav.back() }; return }
     var read by remember { mutableStateOf(false) }
@@ -187,7 +187,7 @@ fun addOurs(to: String, song: String) {
         item { BackBar("") }
         item {
             Column(Modifier.fillMaxWidth().padding(20.dp, 0.dp, 20.dp, 18.dp), Arrangement.spacedBy(9.dp), Alignment.CenterHorizontally) {
-                Face("love", size = 32.sp); Title(name, size = 32.sp); Small("${many(list.size, "song")}, from ${c.members.firstOrNull { it.id == g.from }?.name ?: "a friend"}", size = 15.sp)
+                Face("love", size = 32.sp); Title(name, size = 32.sp); Small("${many(list.size, "song")}, from ${c.people.firstOrNull { it.id == g.from }?.name ?: "a friend"}", size = 15.sp)
                 Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(10.dp)) { Pill("Play", main = true, icon = Icons.Rounded.PlayArrow) { Deck.play(songs, null, name) }; if (g.letter.isNotBlank()) Pill(if (read) "Close the letter" else "Read the letter") { read = !read } }
             }
         }

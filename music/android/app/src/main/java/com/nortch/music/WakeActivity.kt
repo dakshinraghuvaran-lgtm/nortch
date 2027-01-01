@@ -17,7 +17,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -54,7 +53,7 @@ class WakeActivity : ComponentActivity() {
     }
     @Composable private fun Morning() {
         val r by WakeService.ringing.collectAsStateWithLifecycle()
-        val c by Cloud.state.collectAsStateWithLifecycle()
+        val c = Here
         LaunchedEffect(r == null) { if (r == null) finish() }
         var now by remember { mutableStateOf(System.currentTimeMillis()) }
         LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
@@ -87,7 +86,7 @@ private val LONG = listOf("", "Sunday", "Monday", "Tuesday", "Wednesday", "Thurs
 /** The alarm's page. */
 @Composable fun WakePage() {
     val a by Wake.alarm.collectAsStateWithLifecycle()
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     val ctx = androidx.compose.ui.platform.LocalContext.current
     fun set(x: Alarm) { Wake.set(x); if (x.on) { val m = (Wake.at() - System.currentTimeMillis()) / 60_000 + 1; say("Rings in " + (if (m >= 60) "${m / 60} h " else "") + "${m % 60} min.") } }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = Below)) {

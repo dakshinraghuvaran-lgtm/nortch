@@ -7,6 +7,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -118,7 +119,7 @@ object Files {
                 val w = androidx.media3.datasource.cache.CacheWriter(CacheDataSource.Factory().setCache(lately).setUpstreamDataSourceFactory(web()).createDataSource(), DataSpec.Builder().setUri(songUri(id)).setKey(id).build(), null, null)
                 writing = w
                 if (isActive) runCatching { w.cache() }
-                s.cover?.let { runCatching { cover(it, true) } }
+                s.cover?.let { runCatching { coverFile(it) } }
             }
         }
     }
@@ -235,22 +236,33 @@ object Files {
     }
 
     private val memory = object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 5).toInt()) {
-        override fun sizeOf(key: String, v: ImageBitmap) = v.width * v.height * if (key[0] == 's') 2 else 4
+        override fun sizeOf(key: String, v: ImageBitmap) = v.width * v.height * if (key[0] == 'S') 2 else 4
     }
-    private fun key(path: String, big: Boolean) = (if (big) "b" else "s") + path
-    fun coverNow(path: String?, big: Boolean): ImageBitmap? = path?.let { memory[key(it, big)] }
+    private fun key(path: String, f: Fine) = f.name.substring(0, 1) + path
+    fun coverNow(path: String?, f: Fine): ImageBitmap? = path?.let { memory[key(it, f)] }
+    /** How fine a cover has to be, to be [px] wide. */
+    fun fine(px: Int) = if (px <= 180) Fine.Small else if (px <= 340) Fine.Middle else Fine.Big
 
-    /** Small ones (lists) are 150 px and take little memory; [big] ones are as they are (600 px). */
-    suspend fun cover(path: String, big: Boolean): ImageBitmap? = coverNow(path, big) ?: withContext(Dispatchers.IO) {
-        runCatching { bitmap(coverFile(path), big) }.getOrNull()?.asImageBitmap()?.also { memory.put(key(path, big), it) }
+    /** (Never more than a few at once: while a list flies by, the phone needs the rest of itself for drawing.) */
+    private val reading = Dispatchers.IO.limitedParallelism((Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4))
+    suspend fun cover(path: String, f: Fine): ImageBitmap? = coverNow(path, f) ?: runCatching { coverFile(path) }.getOrNull()?.let { file ->
+        withContext(reading) { coverNow(path, f) ?: bitmap(file, f, f != Fine.Small)?.asImageBitmap()?.also { memory.put(key(path, f), it) } }
     }
-    private fun bitmap(f: File, big: Boolean): Bitmap? {
-        val o = BitmapFactory.Options().apply { if (!big) { inSampleSize = 3; inPreferredConfig = Bitmap.Config.RGB_565 } }
-        return BitmapFactory.decodeFile(f.path, o)?.also { it.prepareToDraw() } ?: null.also { f.delete() }
+    // The bigger ones go straight to where the screen is drawn from (Android 9 on), so showing one costs nothing.
+    private val straight = Build.VERSION.SDK_INT >= 28 && Build.FINGERPRINT != "robolectric"
+    private fun bitmap(f: File, k: Fine, show: Boolean): Bitmap? {
+        fun read(c: Bitmap.Config) = runCatching { BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = when (k) { Fine.Small -> 3; Fine.Middle -> 2; Fine.Big -> 1 }; inPreferredConfig = c }) }.getOrNull()
+        if (show && straight) read(Bitmap.Config.HARDWARE)?.let { return it }
+        return read(if (k == Fine.Small) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888)?.also { it.prepareToDraw() } ?: null.also { f.delete() }
     }
-    suspend fun coverBitmap(path: String): Bitmap? = bitmap(coverFile(path), true)
-    fun trim() = memory.evictAll()
+    /** One whose dots can be read, for pictures made from it. */
+    suspend fun coverBitmap(path: String): Bitmap? = coverFile(path).let { withContext(Dispatchers.IO) { bitmap(it, Fine.Big, false) } }
+    /** The app isn't seen anymore: half of them can go. (All, if the phone is short of memory.) */
+    fun trim(all: Boolean) = if (all) memory.evictAll() else memory.trimToSize(memory.maxSize() / 2)
 }
+
+/** How fine a cover is: 200 px for lists, 300 px for tiles, 600 px for the player. */
+enum class Fine { Small, Middle, Big }
 
 /** Keeps downloads going with the app closed. */
 class SaveService : DownloadService(71, 1000L, "files", R.string.files, 0) {

@@ -66,11 +66,18 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/** A third of the pictures each, so they can be made side by side. */
+class Third(c: Class<*>) : RobolectricTestRunner(c) {
+    override fun computeTestMethods() = super.computeTestMethods().sortedBy { it.name }.filterIndexed { i, _ -> i % 3 == testClass.javaClass.simpleName["Shots".length] - 'A' }
+}
+@RunWith(Third::class) class ShotsATest : Shots()
+@RunWith(Third::class) class ShotsBTest : Shots()
+@RunWith(Third::class) class ShotsCTest : Shots()
+
 /** The main screens, drawn to pictures (into the folder in SHOTS). Made-up songs, drawn covers. */
-@RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w360dp-h780dp-xhdpi")
-class ShotsTest {
+abstract class Shots {
     @get:Rule val rule = createComposeRule()
     private val out = System.getProperty("shots").orEmpty()
     private val now = System.currentTimeMillis()
@@ -128,6 +135,7 @@ class ShotsTest {
         theme = NIGHT; Hot = NIGHT.hot
         Nav.side = "song"; Nav.sheet = null; Nav.libraryTab = "all"; Nav.now = full; Chosen.stop(); Lift.hold(if (full) 1f else 0f)
         before()
+        com.nortch.music.ui.Here.look()
         rule.mainClock.autoAdvance = false
         rule.setContent { Look { Box(Modifier.fillMaxSize().background(Ink)) { Inside() } } }
         // Covers come from another thread; give them a few turns of the clock.
@@ -178,10 +186,24 @@ class ShotsTest {
     /** What it's like for whoever something special was made for: her side, and what the two of them share. */
     private fun hers(big: Boolean = false) = (if (big) big(true) else demo()).let { d ->
         fun wish(i: Int, from: String, text: String) = com.nortch.music.cloud.Note("w$i", from, if (from == "a") "b" else "a", "", text, now - i * 50_000_000L, true, "wish")
-        d.copy(gift = com.nortch.music.cloud.Gift("b", "Star", com.nortch.music.words.SWEET, letter = com.nortch.music.words.LETTER, look = "pink", days = com.nortch.music.words.SWEET_DAYS, opened = 1), notes = listOf(wish(0, "b", "Happy New Yearrr Star \uD83C\uDF89\uD83D\uDC95 You and only you"), wish(1, "a", "This year I wish for us a long road trip with all these songs"), wish(3, "b", "One day we will sing this on a beach \u2661")))
+        d.copy(gift = com.nortch.music.cloud.Gift("b", "Star", com.nortch.music.words.SWEET, letter = com.nortch.music.words.letter(2027), look = "pink", days = com.nortch.music.words.sweetDays(2027), opened = 1), notes = listOf(wish(0, "b", "Happy New Yearrr Star \uD83C\uDF89\uD83D\uDC95 You and only you"), wish(1, "a", "This year I wish for us a long road trip with all these songs"), wish(3, "b", "One day we will sing this on a beach \u2661")))
     }
     private fun pink() { theme = themeOf("pink"); Hot = theme.hot }
     @Test fun pinkHome() = shot("pink-home", state = hers(true)) { pink() }
+    private fun turns(name: String, state: CloudState, ms: Long, before: () -> Unit = {}) {
+        assumeTrue(out.isNotEmpty())
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        put(state); theme = NIGHT; Hot = NIGHT.hot; before(); com.nortch.music.ui.Here.look()
+        rule.mainClock.autoAdvance = false
+        rule.setContent { Look { Box(Modifier.fillMaxSize().background(Ink)) { com.nortch.music.ui.Turns(2027) {} } } }
+        rule.mainClock.advanceTimeBy(ms)
+        keep(name)
+    }
+    @Test fun yearTurns() = turns("year-turns", demo(), 1050)
+    @Test fun yearNew() = turns("year-new", demo(), 5000)
+    @Test fun yearPink() = turns("year-pink", hers(), 5500) { pink() }
+    @Test fun wrappedNew() = shot("wrapped-new", View.Wrapped(2027))
+
     @Test fun pinkHomeSong() = shot("pink-home-song") { put(hers()); pink() }
     @Test fun pinkLibrary() = shot("pink-library", View.Library) { put(hers()); pink() }
     @Test fun pinkPlayer() = shot("pink-player", full = true) { put(hers()); pink() }
@@ -271,7 +293,10 @@ class ShotsTest {
         rule.setContent { Look { Inside() } }
         rule.waitForIdle()
     }
-    private fun tap(text: String) { rule.onAllNodesWithText(text).onFirst().performClick(); rule.waitForIdle() }
+    /** (Pages that wait behind the open one have such words and buttons, too.) */
+    private val here = androidx.compose.ui.test.SemanticsMatcher("is on the page") { it.layoutInfo.isPlaced }
+    private fun seen(label: String) = rule.onNode(androidx.compose.ui.test.hasContentDescription(label) and here)
+    private fun tap(text: String) { rule.onAllNodes(androidx.compose.ui.test.hasText(text) and here).onFirst().performClick(); rule.waitForIdle() }
 
     @Test fun pullsThePlayerDown() {
         open(true)
@@ -354,7 +379,7 @@ class ShotsTest {
     @Test fun tilesAndTabsLead() {
         open(false)
         tap("Liked songs"); assertEquals(View.Liked, Nav.stack.last())
-        rule.onNodeWithContentDescription("Search").performClick(); rule.waitForIdle(); assertEquals(View.Search, Nav.stack.last())
+        seen("Search").performClick(); rule.waitForIdle(); assertEquals(View.Search, Nav.stack.last())
         tap("Pop"); assertEquals(View.Genre("Pop"), Nav.stack.last())
         tap("Library"); assertEquals(View.Library, Nav.stack.last())
         tap("Artists"); assertEquals("artists", Nav.libraryTab)

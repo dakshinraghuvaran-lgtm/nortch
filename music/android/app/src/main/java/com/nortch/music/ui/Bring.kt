@@ -6,7 +6,6 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,7 +41,7 @@ private val made = mutableStateMapOf<Int, String>()
 
 /** Playlists from Spotify: their song names, matched with the songs in our cloud. */
 @Composable fun Bring() {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     var open by remember { mutableStateOf<Int?>(null) }
     var how by remember { mutableStateOf(false) }
     val shown by produceState<List<Matched>>(emptyList(), brought, c.songs) {

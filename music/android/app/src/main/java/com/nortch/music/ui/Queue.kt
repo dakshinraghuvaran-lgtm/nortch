@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,8 +33,8 @@ private class Slot(val key: Int, val id: String)
 
 /** What's next: tap to jump there, drag the lines to move a song. [low]: how high the buttons are that lie over its end (px). */
 @Composable internal fun Queue(low: () -> Int) {
-    val d by Deck.state.collectAsStateWithLifecycle()
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val d = Tune
+    val c = Here
     val buzz = LocalHapticFeedback.current
     val density = LocalDensity.current
     val next = remember(d.ids, d.index) { d.ids.drop(d.index + 1) }

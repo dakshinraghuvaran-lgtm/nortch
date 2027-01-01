@@ -1,5 +1,6 @@
 package com.nortch.music.ui
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.QuestionMark
 import androidx.compose.foundation.clickable
@@ -9,7 +10,6 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nortch.music.cloud.Known
 import com.nortch.music.cloud.*
 import com.nortch.music.play.Deck
 import com.nortch.music.say
@@ -47,44 +48,49 @@ private fun least(ms: Long) = if (ms in 1..59_999) "1 min" else long(ms)
 fun together(m: Member) { Nav.now = false; Deck.follow(m.id); say("You're listening with ${m.name}. It ends when you press something in the player.") }
 
 @Composable fun Friends() {
-    val c by Cloud.state.collectAsStateWithLifecycle()
-    val d by Deck.state.collectAsStateWithLifecycle()
+    val c = Here
     val all by tastes()
-    val friends = c.members.filter { it.id != c.me?.id }.sortedWith(compareBy({ live(it, c.song) == null }, { it.name.lowercase() }))
-    val notes = c.notes.filter { it.song in c.song && !com.nortch.music.words.hearty(it.text) }
+    // (Who's there and in what order; what they play is each card's own thing.)
+    val order by remember { derivedStateOf { Clock.now; Here.members.filter { it.id != Here.me?.id }.sortedWith(compareBy({ live(it, Here.song) == null }, { it.name.lowercase() })).map { it.id } } }
+    val notes = remember(c.notes, c.song) { c.notes.filter { it.song in c.song && !com.nortch.music.words.hearty(it.text) } }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = Below)) {
         item { Title("Friends", Modifier.padding(20.dp, 14.dp, 20.dp, 8.dp)) }
-        if (friends.isEmpty()) item { Small("Nobody else is here yet. Send your friends the app and the invite code.", Modifier.padding(20.dp, 6.dp), size = 15.sp, lines = 3) }
-        items(friends, { it.id }) { m ->
-            val s = live(m, c.song)
-            Column(Modifier.padding(16.dp, 5.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(if (s != null) Card2 else Card).padding(14.dp), Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Person(m, 50.dp)
-                    Column(Modifier.weight(1f)) { Name(m.name + if (m.with.isNotEmpty() && s != null) c.members.firstOrNull { it.id == m.with }?.let { w -> "  with ${if (w.id == c.me?.id) "you" else w.name.substringBefore(' ')}" }.orEmpty() else "", size = 17.sp); Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { if (s != null) Bars(true); Small(if (s != null) "${s.title}, ${s.artist}" else if (m.user.isNotEmpty()) "@${m.user}" else "") } }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (d.along == m.id) Pill("Stop following", Modifier.weight(1.5f), icon = Icons.Rounded.Close) { Deck.alone() }
-                    else if (s != null) Pill("Listen together", Modifier.weight(1.5f), true, Icons.Rounded.Headphones) { together(m) }
-                    Pill("Blend", Modifier.weight(1f), icon = Icons.Rounded.Shuffle) { Nav.go(View.Blend(m.id)) }
-                }
-            }
-        }
-        if (friends.size > 1) item { Pill("Blend with everyone", Modifier.padding(16.dp, 6.dp).fillMaxWidth(), icon = Icons.Rounded.Shuffle) { Nav.go(View.Blend(friends.joinToString(",") { it.id })) } }
+        if (order.isEmpty()) item { Small("Nobody else is here yet. Send your friends the app and the invite code.", Modifier.padding(20.dp, 6.dp), size = 15.sp, lines = 3) }
+        items(order, { it }, { 1 }) { id -> FriendCard(id) }
+        if (order.size > 1) item { Pill("Blend with everyone", Modifier.padding(16.dp, 6.dp).fillMaxWidth(), icon = Icons.Rounded.Shuffle) { Nav.go(View.Blend(order.joinToString(","))) } }
         item { Row(Modifier.padding(16.dp, 6.dp), Arrangement.spacedBy(8.dp)) { Pill("Guess songs", Modifier.weight(1f), icon = Icons.Rounded.QuestionMark) { Nav.go(View.Guess) }; Pill("Your stats", Modifier.weight(1f), icon = Icons.Rounded.BarChart) { Nav.go(View.Stats) } } }
         item { Time(c, all) }
         if (notes.isNotEmpty()) { item { Title("Songs you sent each other", Modifier.padding(20.dp, 26.dp, 20.dp, 8.dp), 20.sp) }; items(notes, { it.id }) { NoteCard(it, c, false) } }
     }
 }
+/** One friend: what they play, and what you can do with them. */
+@Composable private fun FriendCard(id: String) {
+    val c = Here
+    val m = c.people.firstOrNull { it.id == id } ?: return
+    val s by remember(id) { derivedStateOf { Clock.now; Here.members.firstOrNull { it.id == id }?.let { live(it, Here.song) } } }
+    val song = s
+    Column(Modifier.padding(16.dp, 5.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(if (song != null) Card2 else Card).padding(14.dp), Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Person(m, 50.dp)
+            Column(Modifier.weight(1f)) { Name(m.name + if (m.with.isNotEmpty() && song != null) c.people.firstOrNull { it.id == m.with }?.let { w -> "  with ${if (w.id == c.me?.id) "you" else w.name.substringBefore(' ')}" }.orEmpty() else "", size = 17.sp); Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { if (song != null) Bars(true); Small(if (song != null) "${song.title}, ${song.artist}" else if (m.user.isNotEmpty()) "@${m.user}" else "") } }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (Tune.along == m.id) Pill("Stop following", Modifier.weight(1.5f), icon = Icons.Rounded.Close) { Deck.alone() }
+            else if (song != null) Pill("Listen together", Modifier.weight(1.5f), true, Icons.Rounded.Headphones) { together(m) }
+            Pill("Blend", Modifier.weight(1f), icon = Icons.Rounded.Shuffle) { Nav.go(View.Blend(m.id)) }
+        }
+    }
+}
 
 /* ---------------- listening time ---------------- */
 
-@Composable private fun Time(c: CloudState, all: Map<String, Taste>?) {
+@Composable private fun Time(c: Known, all: Map<String, Taste>?) {
     var span by remember { mutableStateOf("7") }
     val days = remember(c.plays) { daysOf(c.plays) }
     val list = remember(days, span) { lastDays(days, span.toInt()) }
     val now = remember(days) { dayName(System.currentTimeMillis()) }
     class Row2(val m: Member, val today: Long, val week: Long)
-    val rows = remember(days, c.members, all) { (listOfNotNull(c.me?.let { it to days }) + c.members.filter { it.id != c.me?.id && it.time }.mapNotNull { m -> all?.get(m.id)?.let { m to it.days } }).map { (m, x) -> Row2(m, x[now] ?: 0, lastDays(x, 7).sumOf { it.ms }) }.sortedByDescending { it.week } }
+    val rows = remember(days, c.people, all) { (listOfNotNull(c.me?.let { it to days }) + c.people.filter { it.id != c.me?.id && it.time }.mapNotNull { m -> all?.get(m.id)?.let { m to it.days } }).map { (m, x) -> Row2(m, x[now] ?: 0, lastDays(x, 7).sumOf { it.ms }) }.sortedByDescending { it.week } }
     Column(Modifier.padding(16.dp, 26.dp, 16.dp, 0.dp), Arrangement.spacedBy(12.dp)) {
         Title("Listening time", Modifier.padding(start = 4.dp), 20.sp)
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Card).padding(16.dp), Arrangement.spacedBy(16.dp)) {
@@ -126,12 +132,12 @@ fun together(m: Member) { Nav.now = false; Deck.follow(m.id); say("You're listen
 /* ---------------- Blend ---------------- */
 
 @Composable fun Blend(id: String) {
-    val c by Cloud.state.collectAsStateWithLifecycle()
-    val d by Deck.state.collectAsStateWithLifecycle()
-    val saved by Files.saved.collectAsStateWithLifecycle()
+    val c = Here
+    val d = Tune
+    val saved = Here.saved
     val all by tastes()
     val me = c.me ?: return
-    val who = remember(id, c.members) { id.split(",").mapNotNull { x -> c.members.firstOrNull { it.id == x } } }
+    val who = remember(id, c.people) { id.split(",").mapNotNull { x -> c.people.firstOrNull { it.id == x } } }
     val people = listOf(me) + who
     val mine = remember(c.plays, c.song) { tasteOf(c.plays, c.song) }
     val none = Share(0, emptyMap(), emptyMap())
@@ -152,7 +158,7 @@ fun together(m: Member) { Nav.now = false; Deck.follow(m.id); say("You're listen
             }
         }
         if (songs.isEmpty()) item { Empty("Nothing to mix yet", "Play some songs first. Then this fills with what you both like.") { Face("nolyrics", size = 34.sp) } }
-        itemsIndexed(list, { _, x -> x.first.id }) { _, (s, by) -> SongRow(s, d.song == s.id, d.on, saved[s.id], tag = { if (by < 0) Icon(Icons.Rounded.Favorite, "Both", Modifier.size(18.dp), Hot) else Person(people[by], 20.dp) }) { if (d.song == s.id) Nav.now = true else Deck.play(songs, s.id, name) } }
+        itemsIndexed(list, { _, x -> x.first.id }) { _, (s, by) -> SongRow(s, tag = { if (by < 0) Icon(Icons.Rounded.Favorite, "Both", Modifier.size(18.dp), Hot) else Person(people[by], 20.dp) }) { if (d.song == s.id) Nav.now = true else Deck.play(songs, s.id, name) } }
     }
 }
 @Composable fun Faces2(people: List<Member>, size: Int) = Row(horizontalArrangement = Arrangement.spacedBy((-size / 4).dp)) { people.take(5).forEach { Person(it, size.dp) } }
@@ -160,8 +166,8 @@ fun together(m: Member) { Nav.now = false; Deck.follow(m.id); say("You're listen
 /* ---------------- a song with a few words ---------------- */
 
 @Composable fun SendSong(s: Song) = Column(Modifier.padding(horizontal = 22.dp), Arrangement.spacedBy(12.dp)) {
-    val c by Cloud.state.collectAsStateWithLifecycle()
-    val friends = c.members.filter { it.id != c.me?.id }
+    val c = Here
+    val friends = c.people.filter { it.id != c.me?.id }
     var to by remember { mutableStateOf(friends.singleOrNull()?.id) }
     var text by remember { mutableStateOf("") }
     Title("Send ${s.title}", size = 23.sp, lines = 2)
@@ -171,9 +177,9 @@ fun together(m: Member) { Nav.now = false; Deck.follow(m.id); say("You're listen
     Pill("Send", Modifier.fillMaxWidth(), true, Icons.AutoMirrored.Rounded.Send, to != null) { Nav.shut(); Cloud.sendNote(to!!, s.id, text); say("Sent to ${friends.first { it.id == to }.name}.") }
 }
 
-@Composable fun NoteCard(n: Note, c: CloudState, big: Boolean) {
+@Composable fun NoteCard(n: Note, c: Known, big: Boolean) {
     val mine = n.from == c.me?.id
-    val other = c.members.firstOrNull { it.id == if (mine) n.to else n.from }
+    val other = c.people.firstOrNull { it.id == if (mine) n.to else n.from }
     val s = c.song[n.song] ?: return
     val dear = !mine && c.gift?.from == n.from
     Row(

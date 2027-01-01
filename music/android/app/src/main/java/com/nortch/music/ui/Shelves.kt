@@ -1,5 +1,7 @@
 package com.nortch.music.ui
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -32,7 +34,6 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.ViewList
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nortch.music.Prefs
 import com.nortch.music.cloud.Cloud
+import com.nortch.music.cloud.CloudState
 import com.nortch.music.cloud.Files
 import com.nortch.music.cloud.Song
 import com.nortch.music.play.Deck
@@ -87,51 +89,47 @@ private fun letter(t: String) = t.trim().firstOrNull { it.isLetterOrDigit() }?.u
     way(Icons.Rounded.CloudUpload, "Songs", "From this phone to your cloud") { Nav.shut(); Nav.go(View.Add) }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable fun Library() {
-    val c by Cloud.state.collectAsStateWithLifecycle()
-    val d by Deck.state.collectAsStateWithLifecycle()
-    val saved by Files.saved.collectAsStateWithLifecycle()
-    val sort by Prefs.sort.collectAsStateWithLifecycle()
-    val tab = Nav.libraryTab
-    val az = az(tab)
-    val top = pinned()
-    val grid = squares ?: (Prefs.get("libgrid") == "1")
+/** The library as it's shown: the entries, with the letters between them. [head]: a letter, or where the singles begin. */
+private class Row1(val head: String?, val e: Entry?) { val key get() = head?.let { "h$it" } ?: e!!.key }
+private class Rows(val all: List<Row1>, val top: List<String>, val few: Boolean)
+private fun rows(c: CloudState, kept: Set<String>, az: Boolean, tab: String, top: List<String>): Rows {
     val artists = artists(c)
     val albums = albums(c)
-    val entries = remember(c, artists, albums, saved.keys, az, tab, top) {
-        val played = HashMap<String, Long>()
-        for (p in c.plays) if (p.song !in played) played[p.song] = p.at
-        fun last(l: List<Song>, or: Long) = l.maxOfOrNull { played[it.id] ?: 0L }?.takeIf { it > 0 } ?: or
-        val out = ArrayList<Entry>()
-        if (tab == "all" || tab == "lists") {
-            if (tab == "all") out += Entry("songs", "songs", "All songs", "Everything in your cloud \u00b7 " + many(c.songs.size, "song"), c.songs, null, 0, true) { Nav.libraryTab = "songs" }
-            out += Entry("liked", "liked", "Liked songs", "Playlist \u00b7 " + many(c.songs.count { it.id in c.liked }, "song"), c.songs.filter { it.id in c.liked }, null, 0, true) { Nav.go(View.Liked) }
-            val kept = c.songs.filter { it.id in saved }
-            if (kept.isNotEmpty()) out += Entry("downloaded", "downloaded", "Downloaded", "On this phone \u00b7 " + many(kept.size, "song"), kept, null, 0, true) { Nav.go(View.Downloaded) }
-            c.lists.forEach { l -> val s = l.all(c); out += Entry("l" + l.id, "list", l.name, (if (l.together) "Together \u00b7 " else "Playlist \u00b7 ") + many(s.size, "song"), s, l.cover, last(s, l.at)) { Nav.go(View.Tape(l.id)) } }
-        }
-        // (A song that came alone would fill the page with an album and an artist of one song. They're under Albums and Artists.)
-        if (tab == "all" || tab == "albums") albums.filter { tab != "all" || it.songs.size > 1 }.forEach { a -> out += Entry("a" + a.name, "album", a.name, (if (a.songs.size > 1) "Album \u00b7 " else "Single \u00b7 ") + a.songs.first().artist, a.songs, a.songs.firstNotNullOfOrNull { it.cover }, last(a.songs, a.songs.maxOf { it.at })) { Nav.go(View.Album(a.name)) } }
-        if (tab == "all" || tab == "artists") artists.filter { tab != "all" || it.songs.size > 1 || artists.size < 13 }.forEach { a -> out += Entry("r" + who(a.name), "artist", a.name, "Artist \u00b7 " + many(a.songs.size, "song"), a.songs, a.songs.face(a.name), last(a.songs, a.songs.maxOf { it.at })) { Nav.go(View.Artist(a.name)) } }
-        // Mine at the top, in the order they were pinned; singles after the albums.
-        out.sortedWith(compareByDescending<Entry> { it.pinned }.thenBy { top.indexOf(it.key).let { i -> if (i < 0) 999 else i } }.thenBy { tab == "albums" && it.songs.size == 1 }.thenBy { if (az) it.title.lowercase() else "" }.thenByDescending { it.at })
+    val played = HashMap<String, Long>()
+    for (p in c.plays) if (p.song !in played) played[p.song] = p.at
+    fun last(l: List<Song>, or: Long) = l.maxOfOrNull { played[it.id] ?: 0L }?.takeIf { it > 0 } ?: or
+    val out = ArrayList<Entry>()
+    if (tab == "all" || tab == "lists") {
+        if (tab == "all") out += Entry("songs", "songs", "All songs", "Everything in your cloud \u00b7 " + many(c.songs.size, "song"), c.songs, null, 0, true) { Nav.libraryTab = "songs" }
+        val liked = c.songs.filter { it.id in c.liked }
+        out += Entry("liked", "liked", "Liked songs", "Playlist \u00b7 " + many(liked.size, "song"), liked, null, 0, true) { Nav.go(View.Liked) }
+        val here = c.songs.filter { it.id in kept }
+        if (here.isNotEmpty()) out += Entry("downloaded", "downloaded", "Downloaded", "On this phone \u00b7 " + many(here.size, "song"), here, null, 0, true) { Nav.go(View.Downloaded) }
+        c.lists.forEach { l -> val s = l.all(c); out += Entry("l" + l.id, "list", l.name, (if (l.together) "Together \u00b7 " else "Playlist \u00b7 ") + many(s.size, "song"), s, l.cover, last(s, l.at)) { Nav.go(View.Tape(l.id)) } }
     }
+    // (A song that came alone would fill the page with an album and an artist of one song. They're under Albums and Artists.)
+    if (tab == "all" || tab == "albums") albums.filter { tab != "all" || it.songs.size > 1 }.forEach { a -> out += Entry("a" + a.name, "album", a.name, (if (a.songs.size > 1) "Album \u00b7 " else "Single \u00b7 ") + a.songs.first().artist, a.songs, a.songs.firstNotNullOfOrNull { it.cover }, last(a.songs, a.songs.maxOf { it.at })) { Nav.go(View.Album(a.name)) } }
+    if (tab == "all" || tab == "artists") artists.filter { tab != "all" || it.songs.size > 1 || artists.size < 13 }.forEach { a -> out += Entry("r" + who(a.name), "artist", a.name, "Artist \u00b7 " + many(a.songs.size, "song"), a.songs, a.songs.face(a.name), last(a.songs, a.songs.maxOf { it.at })) { Nav.go(View.Artist(a.name)) } }
+    // Mine at the top, in the order they were pinned; singles after the albums.
+    val entries = out.map { it to it.title.lowercase() }.sortedWith(compareByDescending<Pair<Entry, String>> { it.first.pinned }.thenBy { top.indexOf(it.first.key).let { i -> if (i < 0) 999 else i } }.thenBy { tab == "albums" && it.first.songs.size == 1 }.thenBy { if (az) it.second else "" }.thenByDescending { it.first.at }).map { it.first }
     // Between the entries: letters, and where the singles begin.
-    val heads = remember(entries) {
-        val m = HashMap<String, String>()
-        var was = ""
-        val split = tab == "albums" && entries.any { it.songs.size == 1 } && entries.any { it.songs.size > 1 }
-        for (e in entries) {
-            if (e.pinned || e.key in top) continue
+    val all = ArrayList<Row1>()
+    val split = tab == "albums" && entries.any { it.songs.size == 1 } && entries.any { it.songs.size > 1 }
+    var was = ""
+    for (e in entries) {
+        if (!e.pinned && e.key !in top) {
             val h = if (split) (if (e.songs.size > 1) "Albums" else "Singles") else if (az && entries.size > 12) letter(e.title) else ""
-            if (h != was && h.isNotEmpty()) m[e.key] = h
+            if (h != was && h.isNotEmpty()) all += Row1(h, null)
             was = h
         }
-        m
+        all += Row1(null, e)
     }
-    val buzz = LocalHapticFeedback.current
-    fun hold(e: Entry) { buzz.performHapticFeedback(HapticFeedbackType.LongPress); Nav.open { EntryMenu(e) } }
+    return Rows(all, top, entries.size < 3)
+}
+
+@Composable fun Library() {
+    val c = Here
+    val tab = Nav.libraryTab
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Box(Modifier.clip(CircleShape).clickable { Nav.go(View.Settings) }) { Person(c.me, 34.dp) }
@@ -145,41 +143,59 @@ private fun letter(t: String) = t.trim().firstOrNull { it.isLetterOrDigit() }?.u
             listOf("lists" to "Playlists", "songs" to "Songs", "albums" to "Albums", "artists" to "Artists").sortedBy { it.first != tab }.forEach { (id, name) -> Chip(name, tab == id) { Nav.libraryTab = if (tab == id) "all" else id } }
             Chip("Downloaded", false) { Nav.go(View.Downloaded) }
         }
-        if (tab == "songs") {
-            val all = remember(c.songs, sort) { when (sort) { "name" -> c.songs.sortedBy { it.title.lowercase() }; "artist" -> c.songs.sortedWith(compareBy({ it.artist.lowercase() }, { it.title.lowercase() })); else -> c.songs } }
-            val abc = remember(all, sort) { if (sort == "new" || all.size < 13) emptyMap() else HashMap<String, String>().also { m -> var was = ""; for (x in all) { val h = letter(if (sort == "name") x.title else x.artist); if (h != was) m[x.id] = h; was = h } } }
-            LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = Below)) {
-                item { Buttons(all, "All songs") }
-                item { val next = mapOf("new" to "name", "name" to "artist", "artist" to "new"); By(mapOf("new" to "Newest first", "name" to "By name", "artist" to "By artist")[sort].orEmpty()) { Prefs.sort(next[sort]!!) } }
-                items(all, { it.id }) { s -> abc[s.id]?.let { Head(it, Modifier.padding(16.dp, 14.dp, 16.dp, 4.dp)) }; SongRow(s, d.song == s.id, d.on, saved[s.id]) { if (d.song == s.id) Nav.now = true else Deck.play(all, s.id, "All songs") } }
-            }
-            return@Column
+        key(tab) { if (tab == "songs") AllSongs() else Entries(tab) }
+    }
+}
+
+/** Every song there is. */
+@Composable private fun AllSongs() {
+    val c = Here
+    val sort by Prefs.sort.collectAsStateWithLifecycle()
+    // The songs in their order, and the letters that stand before some of them.
+    val (all, abc) = aside<Pair<List<Song>, Map<String, String>>>(c.songs, sort) {
+        val songs = Cloud.now.songs
+        val l = when (sort) { "name" -> songs.map { it to it.title.lowercase() }.sortedBy { it.second }.map { it.first }; "artist" -> songs.map { Triple(it, it.artist.lowercase(), it.title.lowercase()) }.sortedWith(compareBy({ it.second }, { it.third })).map { it.first }; else -> songs }
+        l to if (sort == "new" || l.size < 13) emptyMap() else HashMap<String, String>().also { m -> var was = ""; for (x in l) { val h = letter(if (sort == "name") x.title else x.artist); if (h != was) m[x.id] = h; was = h } }
+    }
+    LazyColumn(Modifier.rises().fillMaxSize(), ahead(), contentPadding = PaddingValues(top = 4.dp, bottom = Below)) {
+        item { Buttons(all, "All songs") }
+        item { val next = mapOf("new" to "name", "name" to "artist", "artist" to "new"); By(mapOf("new" to "Newest first", "name" to "By name", "artist" to "By artist")[sort].orEmpty()) { Prefs.sort(next[sort]!!) } }
+        items(all, { it.id }, { if (it.id in abc) 2 else 1 }) { s -> abc[s.id]?.let { Head(it, Modifier.padding(16.dp, 14.dp, 16.dp, 4.dp)) }; SongRow(s) { if (Tune.song == s.id) Nav.now = true else Deck.play(all, s.id, "All songs") } }
+    }
+}
+
+@Composable private fun Entries(tab: String) {
+    val c = Here
+    val az = az(tab)
+    val top = pinned()
+    val grid = squares ?: (Prefs.get("libgrid") == "1")
+    val kept by remember { derivedStateOf { Here.saved.keys } }
+    val r = aside<Rows>(c.songs, c.lists, c.liked, c.plays, kept, az, tab, top) { rows(Cloud.now, kept, az, tab, top) }
+    val buzz = LocalHapticFeedback.current
+    val hold = remember { { e: Entry -> buzz.performHapticFeedback(HapticFeedbackType.LongPress); Nav.open { EntryMenu(e) } } }
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        By(if (az) "A to Z" else "Recents", Modifier.weight(1f)) { orders[tab] = !az; Prefs.put("libaz.$tab", if (az) "0" else "1") }
+        Tap(if (grid) Icons.Rounded.ViewList else Icons.Rounded.GridView, if (grid) "As a list" else "As squares", size = 21.dp) { squares = !grid; Prefs.put("libgrid", if (grid) "0" else "1") }
+    }
+    if (grid) LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.rises().fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, Below), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        items(r.all.size, { r.all[it].key }, { i -> GridItemSpan(if (r.all[i].head != null) maxLineSpan else 1) }, { if (r.all[it].head != null) 1 else 2 }) { i -> val x = r.all[i]; if (x.e == null) Head(x.head.orEmpty(), Modifier.padding(top = 6.dp)) else Square(x.e, hold) }
+    } else LazyColumn(Modifier.rises().fillMaxSize(), ahead(), contentPadding = PaddingValues(bottom = Below)) {
+        items(r.all, { it.key }, { if (it.head != null) 1 else 2 }) { x -> if (x.e == null) Head(x.head.orEmpty(), Modifier.padding(16.dp, 14.dp, 16.dp, 4.dp)) else EntryRow(x.e, x.e.key in r.top, hold) }
+        if (r.few) item { Small("Playlists you make show here. Tap + to add one.", Modifier.padding(16.dp, 14.dp), lines = 2) }
+    }
+}
+@OptIn(ExperimentalFoundationApi::class)
+@Composable private fun Square(e: Entry, hold: (Entry) -> Unit) = Column(Modifier.combinedClickable(onLongClick = { hold(e) }, onClick = e.open), Arrangement.spacedBy(2.dp)) { Picture(e, Modifier.fillMaxWidth().aspectRatio(1f), true); Name(e.title, Modifier.padding(top = 6.dp), size = 13.sp); Small(e.sub, size = 11.5.sp) }
+@OptIn(ExperimentalFoundationApi::class)
+@Composable private fun EntryRow(e: Entry, pin: Boolean, hold: (Entry) -> Unit) {
+    val on = Tune.from == e.title
+    Row(Modifier.fillMaxWidth().combinedClickable(onLongClick = { hold(e) }, onClick = e.open).padding(16.dp, 7.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Picture(e, Modifier.size(62.dp), false)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Name(e.title, color = if (on) Hot else Paper, size = 16.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) { if (pin) Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(13.dp), Hot); Small(e.sub) }
         }
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            By(if (az) "A to Z" else "Recents", Modifier.weight(1f)) { orders[tab] = !az; Prefs.put("libaz.$tab", if (az) "0" else "1") }
-            Tap(if (grid) Icons.Rounded.ViewList else Icons.Rounded.GridView, if (grid) "As a list" else "As squares", size = 21.dp) { squares = !grid; Prefs.put("libgrid", if (grid) "0" else "1") }
-        }
-        if (grid) LazyVerticalGrid(GridCells.Adaptive(104.dp), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, Below), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            entries.forEach { e ->
-                heads[e.key]?.let { h -> item("h$h", { GridItemSpan(maxLineSpan) }) { Head(h, Modifier.padding(top = 6.dp)) } }
-                item(e.key) { Column(Modifier.combinedClickable(onLongClick = { hold(e) }, onClick = e.open), Arrangement.spacedBy(2.dp)) { Picture(e, Modifier.fillMaxWidth().aspectRatio(1f), true); Name(e.title, Modifier.padding(top = 6.dp), size = 13.sp); Small(e.sub, size = 11.5.sp) } }
-            }
-        } else LazyColumn(contentPadding = PaddingValues(bottom = Below)) {
-            entries.forEach { e ->
-                heads[e.key]?.let { h -> item("h$h", "head") { Head(h, Modifier.padding(16.dp, 14.dp, 16.dp, 4.dp)) } }
-                item(e.key, "entry") {
-                    Row(Modifier.fillMaxWidth().combinedClickable(onLongClick = { hold(e) }, onClick = e.open).padding(16.dp, 7.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                        Picture(e, Modifier.size(62.dp), false)
-                        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                            Name(e.title, color = if (d.from == e.title) Hot else Paper, size = 16.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) { if (e.key in top) Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(13.dp), Hot); Small(e.sub) }
-                        }
-                        if (d.from == e.title && d.song != null) Bars(d.on)
-                    }
-                }
-            }
-            if (entries.size < 3) item { Small("Playlists you make show here. Tap + to add one.", Modifier.padding(16.dp, 14.dp), lines = 2) }
-        }
+        if (on && Tune.song != null) Bars(Tune.on)
     }
 }
 @Composable private fun By(text: String, m: Modifier = Modifier, onClick: () -> Unit) = Box(m) {

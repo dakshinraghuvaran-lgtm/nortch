@@ -5,7 +5,9 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,6 +39,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -46,39 +49,53 @@ import com.nortch.music.Prefs
 import kotlin.math.ceil
 import kotlin.math.max
 
-/** What's behind the glass: the page as drawing orders, and once more small and soft. All glass on it looks through that one. */
+/**
+ * What's behind the glass: the page as drawing orders, and the strip of it with glass over it once more, small
+ * and soft. All glass on the page looks through that one.
+ */
 class Behind(val layer: GraphicsLayer, private val small: List<GraphicsLayer>) {
     /** Where the page is; what's on it is measured from here (the page may be pushed back a little as a whole). */
     var place: LayoutCoordinates? = null
     val soft get() = small.last()
-    /** The page is drawn this many times smaller. */
+    /** The soft picture is this many times smaller. */
     var step = 8f
         private set
+    /** The strip begins here (px from the top of the page). Above it there's no glass, so nothing has to be made soft. */
+    var from by mutableFloatStateOf(Float.MAX_VALUE)
+        private set
+    private val pieces = HashMap<Any, Float>()
+    fun piece(who: Any, top: Float?, grain: Float) {
+        if (top == null) pieces.remove(who) else pieces[who] = top
+        // (In steps, so a piece that moves doesn't ask for a new strip each time.)
+        val t = pieces.values.minOrNull()
+        from = if (t == null) Float.MAX_VALUE else (kotlin.math.floor(t / grain - 0.5f) * grain).coerceAtLeast(0f)
+    }
     fun rect(c: LayoutCoordinates): Rect? = place?.takeIf { it.isAttached && c.isAttached }?.localBoundingBoxOf(c, false)
 
     fun soften(on: DrawScope) = with(on) {
-        step = 3.dp.toPx()
-        val tiny = IntSize(ceil(size.width / step).toInt() + 1, ceil(size.height / step).toInt() + 1)
+        if (from >= size.height) return@with
+        val one = 3.dp.toPx()
+        fun IntSize.half() = IntSize((width + 1) / 2, (height + 1) / 2)
+        val tiny = IntSize(ceil(size.width / one).toInt() + 1, ceil((size.height - from) / one).toInt() + 1)
         small.forEach { it.compositingStrategy = CompositingStrategy.Offscreen }
-        small[0].record(size = tiny) { drawRect(Ink); scale(1 / step, Offset.Zero) { drawLayer(layer) } }
+        small[0].record(size = tiny) { drawRect(Ink); scale(1 / one, Offset.Zero) { translate(0f, -from) { drawLayer(layer) } } }
         // Livelier colors, as light through glass has.
         small[0].colorFilter = VIVID
-        if (Build.VERSION.SDK_INT >= 31) small[0].renderEffect = RenderEffect.createBlurEffect(2.6f, 2.6f, Shader.TileMode.CLAMP).asComposeRenderEffect()
-        // Before Android 12 there's no blur: the small picture over itself, a little beside it, a few times.
-        else for (i in 1 until small.size) small[i].record(size = tiny) {
-            drawLayer(small[i - 1])
-            val all = Rect(0f, 0f, size.width, size.height)
-            CORNERS.forEachIndexed { k, o -> drawIntoCanvas { c -> c.saveLayer(all, Paint().apply { alpha = 1f / (k + 2) }) }; translate(o.x * REACH[i - 1], o.y * REACH[i - 1]) { drawLayer(small[i - 1]) }; drawIntoCanvas { it.restore() } }
+        if (Build.VERSION.SDK_INT >= 31) { small[0].renderEffect = RenderEffect.createBlurEffect(2.6f, 2.6f, Shader.TileMode.CLAMP).asComposeRenderEffect(); step = one }
+        else {
+            // Before Android 12 there's no blur. Made half as large twice and larger again, the picture gets as soft, and each time it's only drawn once.
+            small[1].record(size = tiny.half()) { scale(0.5f, Offset.Zero) { drawLayer(small[0]) } }
+            small[2].record(size = tiny.half().half()) { scale(0.5f, Offset.Zero) { drawLayer(small[1]) } }
+            small[3].record(size = tiny.half()) { scale(2f, Offset.Zero) { drawLayer(small[2]) } }
+            step = one * 2
         }
     }
 }
 private val VIVID = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.45f) })
-private val CORNERS = listOf(Offset(1f, 0.4f), Offset(-0.4f, 1f), Offset(-1f, -0.4f), Offset(0.4f, -1f))
-private val REACH = listOf(0.8f, 1.7f, 2.9f)
 val LocalBehind = staticCompositionLocalOf<Behind?> { null }
 @Composable fun rememberBehind(): Behind {
     val layer = rememberGraphicsLayer()
-    val small = List(if (Build.VERSION.SDK_INT >= 31) 1 else 1 + REACH.size) { rememberGraphicsLayer() }
+    val small = List(if (Build.VERSION.SDK_INT >= 31) 1 else 4) { rememberGraphicsLayer() }
     return remember { Behind(layer, small) }
 }
 
@@ -133,17 +150,19 @@ private fun plate(w: Float, h: Float, r: Float, by: Float = 0f) = Path().apply {
  * the edges. It works on every Android: the page is drawn again very small and blown up. With the
  * glass turned off it's a plain dark plate.
  */
-@Composable fun Modifier.glass(radius: Dp = 28.dp, tint: Color = Color.Transparent): Modifier {
+@Composable fun Modifier.glass(radius: Dp = 28.dp, tint: () -> Color = CLEAR): Modifier {
     val on by Prefs.glass.collectAsStateWithLifecycle()
     val b = LocalBehind.current
     if (!on) return drawWithCache {
         val r = CornerRadius(radius.toPx().coerceAtMost(size.minDimension / 2))
-        onDrawBehind { drawRoundRect(if (theme.top == null) Color(0xFF17151C) else theme.sheet, cornerRadius = r); drawRoundRect(tint.copy(alpha = tint.alpha * 0.6f), cornerRadius = r); drawRoundRect(Color(0x1FFFFFFF), cornerRadius = r, style = Stroke(1.dp.toPx())) }
+        onDrawBehind { val t = tint(); drawRoundRect(if (theme.top == null) Color(0xFF17151C) else theme.sheet, cornerRadius = r); drawRoundRect(t.copy(alpha = t.alpha * 0.6f), cornerRadius = r); drawRoundRect(Color(0x1FFFFFFF), cornerRadius = r, style = Stroke(1.dp.toPx())) }
     }
     if (b == null) return rim(radius, tint, true)
     val whole = rememberGraphicsLayer()
     var at by remember { mutableStateOf(Offset.Zero) }
-    return onGloballyPositioned { c -> b.rect(c)?.let { at = it.topLeft } }.drawWithCache {
+    val grain = with(LocalDensity.current) { 48.dp.toPx() }
+    DisposableEffect(b, whole) { onDispose { b.piece(whole, null, grain) } }
+    return onGloballyPositioned { c -> b.rect(c)?.let { at = it.topLeft; b.piece(whole, it.top, grain) } }.drawWithCache {
         val r = radius.toPx().coerceAtMost(size.minDimension / 2)
         val shape = plate(size.width, size.height, r)
         val bend = lens(size.width, size.height, r, 15.dp.toPx().coerceAtMost(size.minDimension / 2), 19.dp.toPx())
@@ -155,7 +174,7 @@ private fun plate(w: Float, h: Float, r: Float, by: Float = 0f) = Path().apply {
         val frost = Paint()
         onDrawBehind {
             if (b.layer.size.width < 2) return@onDrawBehind
-            fun DrawScope.soft() = translate(-at.x, -at.y) { scale(b.step, Offset.Zero) { drawLayer(b.soft) } }
+            fun DrawScope.soft() = translate(-at.x, b.from - at.y) { scale(b.step, Offset.Zero) { drawLayer(b.soft) } }
             whole.record(size = size.toIntSize()) {
                 if (bend == null) soft()
                 else {
@@ -177,10 +196,11 @@ private fun plate(w: Float, h: Float, r: Float, by: Float = 0f) = Path().apply {
 }
 
 /** Over the melted cover there's nothing sharp to bend: light on a clear plate is enough. */
-fun Modifier.glassPlain(radius: Dp) = rim(radius, Color.Transparent, true)
+fun Modifier.glassPlain(radius: Dp) = rim(radius, CLEAR, true)
+private val CLEAR = { Color.Transparent }
 
 /** The body, the sheen and the light on the edges. */
-private fun Modifier.rim(radius: Dp, tint: Color, plain: Boolean) = drawWithCache {
+private fun Modifier.rim(radius: Dp, tint: () -> Color, plain: Boolean) = drawWithCache {
     val r = radius.toPx().coerceAtMost(size.minDimension / 2)
     val shape = plate(size.width, size.height, r)
     val dim = if (plain) Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x17FFFFFF))) else if (theme.top == null) Brush.verticalGradient(listOf(Color(0x66100E14), Color(0x8C0D0B11))) else Brush.verticalGradient(listOf(theme.sheet.copy(alpha = 0.42f), theme.sheet.copy(alpha = 0.62f)))
@@ -191,7 +211,8 @@ private fun Modifier.rim(radius: Dp, tint: Color, plain: Boolean) = drawWithCach
     val line = plate(size.width, size.height, r, w / 2)
     val inner = Brush.verticalGradient(listOf(Color(0x24FFFFFF), Color(0x05FFFFFF), Color(0x14FFFFFF)))
     onDrawBehind {
-        clipPath(shape) { drawRect(dim); if (tint != Color.Transparent) drawRect(tint); drawRect(sheen); drawPath(shape, inner, style = Stroke(5.dp.toPx())) }
+        val t = tint()
+        clipPath(shape) { drawRect(dim); if (t != Color.Transparent) drawRect(t); drawRect(sheen); drawPath(shape, inner, style = Stroke(5.dp.toPx())) }
         drawPath(line, edge, style = Stroke(w))
     }
 }

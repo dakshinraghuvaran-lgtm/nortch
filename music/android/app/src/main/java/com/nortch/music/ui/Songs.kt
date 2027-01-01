@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
@@ -66,6 +65,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nortch.music.cloud.Cloud
 import kotlin.math.sin
@@ -78,9 +78,14 @@ import com.nortch.music.say
 import com.nortch.music.words.many
 import com.nortch.music.words.singers
 
+/** A song in a list. (When another song starts, only the rows of these two are built again.) */
+@Composable fun SongRow(s: Song, list: Playlist? = null, number: Int = 0, tag: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    val playing = Tune.song == s.id
+    SongLine(s, playing, playing && Tune.on, Here.saved[s.id], list, number, tag, onClick)
+}
 /** [playing]: it's the song that's on. [part]: downloaded (1) or on its way. */
 @OptIn(ExperimentalFoundationApi::class)
-@Composable fun SongRow(s: Song, playing: Boolean, on: Boolean, part: Float?, list: Playlist? = null, number: Int = 0, tag: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+@Composable private fun SongLine(s: Song, playing: Boolean, on: Boolean, part: Float?, list: Playlist?, number: Int, tag: (@Composable () -> Unit)?, onClick: () -> Unit) {
     val buzz = LocalHapticFeedback.current
     val menu = { Nav.open { SongMenu(s, list) } }
     val pick = Chosen.on
@@ -93,8 +98,9 @@ import com.nortch.music.words.singers
         else Cover(s.cover, Modifier.size(48.dp), shape = RoundedCornerShape(4.dp))
         Column(Modifier.weight(1f)) {
             Name(s.title, color = if (playing) Hot else Paper, size = 16.sp)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (part != null) if (part >= 1f) Icon(Icons.Rounded.CheckCircle, "Downloaded", Modifier.size(14.dp), Mint) else Ring(part)
+            if (part == null) Small(s.artist.ifEmpty { "Unknown" })
+            else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (part >= 1f) Icon(Icons.Rounded.CheckCircle, "Downloaded", Modifier.size(14.dp), Mint) else Ring(part)
                 Small(s.artist.ifEmpty { "Unknown" })
             }
         }
@@ -115,18 +121,19 @@ import com.nortch.music.words.singers
     if (!on) return Canvas(Modifier.size(17.dp, 15.dp)) { for (i in 0..2) drawRoundRect(Hot, Offset(i * 6.dp.toPx(), size.height * 0.7f), Size(4.dp.toPx(), size.height * 0.3f), CornerRadius(2.dp.toPx())) }
     // (Twenty steps a second. With every frame of the screen, the page and the glass over it would be drawn again each time.)
     val t = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) { while (!still) { delay(50); t.floatValue += 0.05f } }
+    val life = LocalLifecycleOwner.current
+    LaunchedEffect(life) { if (!still) life.whileSeen { while (true) { delay(50); t.floatValue += 0.05f } } }
     Canvas(Modifier.size(17.dp, 15.dp)) {
         for (i in 0..2) { val h = size.height * (0.62f + 0.36f * sin(t.floatValue * (6.4f + i * 1.7f) + i * 2.2f)); drawRoundRect(Hot, Offset(i * 6.dp.toPx(), size.height - h), Size(4.dp.toPx(), h), CornerRadius(2.dp.toPx())) }
     }
 }
 
 @Composable fun Heart(id: String, size: androidx.compose.ui.unit.Dp = 24.dp) {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     val on = id in c.liked
     val buzz = LocalHapticFeedback.current
-    var spot by remember { mutableStateOf(Offset.Zero) }
-    Tap(if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (on) "Unlike" else "Like", m = Modifier.onGloballyPositioned { spot = it.boundsInRoot().center }, tint = if (on) Hot else Soft, size = size) { buzz.performHapticFeedback(HapticFeedbackType.TextHandleMove); Cloud.like(id, !on); if (!on) { Mood.feel("liked"); hearts(spot, 6) } }
+    val spot = remember { Spot() }
+    Tap(if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (on) "Unlike" else "Like", m = Modifier.spot(spot), tint = if (on) Hot else Soft, size = size) { buzz.performHapticFeedback(HapticFeedbackType.TextHandleMove); Cloud.like(id, !on); if (!on) { Mood.feel("liked"); hearts(spot.middle, 6) } }
 }
 
 /* ---------------- sheets ---------------- */
@@ -135,11 +142,11 @@ import com.nortch.music.words.singers
 
 /** [player]: opened from the big player. */
 @Composable fun SongMenu(s: Song, list: Playlist? = null, player: Boolean = false) = Column(Modifier.verticalScroll(rememberScrollState())) {
-    val c by Cloud.state.collectAsStateWithLifecycle()
-    val saved by Files.saved.collectAsStateWithLifecycle()
+    val c = Here
+    val saved = Here.saved
     Line { Cover(s.cover, Modifier.size(56.dp)); Column(Modifier.weight(1f)) { Name(s.title, lines = 2); Small(s.artist) }; Heart(s.id) }
-    val along by Deck.state.collectAsStateWithLifecycle()
-    c.members.firstOrNull { it.id == along.along }?.let { f -> Choice(Icons.Rounded.Headphones, "Put in ${f.name.substringBefore(' ')}'s queue") { Cloud.askFor(f.id, s.id); say("Sent to ${f.name.substringBefore(' ')}'s queue.") } }
+    val along = Tune
+    c.people.firstOrNull { it.id == along.along }?.let { f -> Choice(Icons.Rounded.Headphones, "Put in ${f.name.substringBefore(' ')}'s queue") { Cloud.askFor(f.id, s.id); say("Sent to ${f.name.substringBefore(' ')}'s queue.") } }
     if (player) Line(onClick = { Nav.open { Looks() } }) { Icon(Icons.Rounded.Palette, null, Modifier.size(23.dp), Soft); Name("Player look") }
     Choice(Icons.Rounded.Radio, "Start radio") { Deck.radioOf(s) }
     Choice(Icons.Rounded.PlaylistPlay, "Play next") { Deck.playNext(listOf(s)) }
@@ -147,8 +154,8 @@ import com.nortch.music.words.singers
     Line(onClick = { Nav.open { PickList(listOf(s)) } }) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, Modifier.size(23.dp), Soft); Name("Add to playlist") }
     Choice(Icons.Rounded.Checklist, "Choose several") { Nav.now = false; Chosen.start(listOf(s.id), list?.id) }
     if (list != null) Choice(Icons.Rounded.RemoveCircleOutline, "Remove from this playlist") { Cloud.takeFromList(list.id, s.id) }
-    if (c.members.size > 1) Line(onClick = { Nav.open { SendSong(s) } }) { Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(23.dp), Soft); Name("Send to a friend") }
-    c.gifts.forEach { (to, g) -> Choice(Icons.Rounded.Favorite, "Hide for ${g.nick.ifEmpty { c.members.firstOrNull { it.id == to }?.name.orEmpty() }}") { addOurs(to, s.id) } }
+    if (c.people.size > 1) Line(onClick = { Nav.open { SendSong(s) } }) { Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(23.dp), Soft); Name("Send to a friend") }
+    c.gifts.forEach { (to, g) -> Choice(Icons.Rounded.Favorite, "Hide for ${g.nick.ifEmpty { c.people.firstOrNull { it.id == to }?.name.orEmpty() }}") { addOurs(to, s.id) } }
     if (s.id in saved) Choice(Icons.Rounded.CheckCircle, "Remove the download") { Files.forget(listOf(s.id)) } else Choice(Icons.Rounded.Download, "Download") { Files.download(listOf(s)) }
     Choice(Icons.Rounded.Alarm, "Wake me with this song") { Wake.set(Wake.alarm.value.copy(from = "song:${s.id}")); Nav.go(View.Wake) }
     singers(s.artist).take(4).forEach { a -> Choice(Icons.Rounded.Person, "Go to $a") { Nav.go(View.Artist(a)) } }

@@ -32,7 +32,8 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nortch.music.R
 import com.nortch.music.Seen
@@ -106,10 +108,11 @@ fun rain(n: Int) {
 @Composable fun Face(name: String, m: Modifier = Modifier, size: TextUnit = 28.sp, color: Color = Hot) {
     val (a, b) = FACES[name] ?: FACES.getValue("hi")
     var shut by remember(name) { mutableStateOf(false) }
-    LaunchedEffect(name) {
+    val life = LocalLifecycleOwner.current
+    LaunchedEffect(name, life) {
         if (still) return@LaunchedEffect
         val each = when (name) { "dance" -> 430L; "night" -> 900L; else -> 0L }
-        while (true) { delay(if (each > 0) each else if (shut) 170 else 1900 + Random.nextLong(1800)); shut = !shut }
+        life.whileSeen { while (true) { delay(if (each > 0) each else if (shut) 170 else 1900 + Random.nextLong(1800)); shut = !shut } }
     }
     Text(if (shut) b else a, m.clearAndSetSemantics { }, color, fontSize = size, fontFamily = Symbols, maxLines = 1, softWrap = false)
 }
@@ -119,10 +122,10 @@ fun today(): String = Calendar.getInstance().run { "%02d-%02d".format(java.util.
 /** The greeting: letters type in, the name bounces, and the face likes being tapped. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun Hello(m: Modifier = Modifier) {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     val online by Cloud.online.collectAsStateWithLifecycle()
-    val d by Deck.state.collectAsStateWithLifecycle()
-    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    val d = Tune
+    val hour = Clock.hour
     val gift = c.gift
     val name = c.me?.name?.substringBefore(' ').orEmpty()
     val g = remember(name, hour, online, gift) { greeting(name, hour, online, Seen.away, gift?.nick.orEmpty(), gift?.hellos.orEmpty(), gift?.days.orEmpty(), today(), Seen.n) }
@@ -133,7 +136,7 @@ fun today(): String = Calendar.getInstance().run { "%02d-%02d".format(java.util.
     var taps by remember { mutableIntStateOf(0) }
     var quick by remember { mutableIntStateOf(0) }
     var last by remember { mutableLongStateOf(0L) }
-    var spot by remember { mutableStateOf(Offset.Zero) }
+    val spot = remember { Spot() }
     val jump = remember { Animatable(1f) }
     LaunchedEffect(g) {
         // (An emoji is two letters long: never half of one.)
@@ -141,7 +144,7 @@ fun today(): String = Calendar.getInstance().run { "%02d-%02d".format(java.util.
         delay(60)
         pop.animateTo(1f, spring(0.42f, Spring.StiffnessMediumLow))
         peek.animateTo(1f, spring(0.5f, Spring.StiffnessMediumLow))
-        if (g.special) { hearts(spot, 16); rain(14) }
+        if (g.special) { hearts(spot.middle, 16); rain(14) }
     }
     LaunchedEffect(Unit) { delay(6000); settled = true }
     LaunchedEffect(taps) { if (taps > 0) { jump.snapTo(1.35f); jump.animateTo(1f, spring(0.35f, Spring.StiffnessMedium)); delay(2200); taps = 0 } }
@@ -154,15 +157,15 @@ fun today(): String = Calendar.getInstance().run { "%02d-%02d".format(java.util.
         Text(buildAnnotatedString { append(g.text.take(seen)); pushStyle(SpanStyle(Color.Transparent)); append(g.text.drop(seen)); pop() }, color = Paper, fontSize = size, fontFamily = Head, fontWeight = FontWeight.Bold, lineHeight = size * 1.2)
         if (g.name.isNotEmpty()) Text(g.name, Modifier.graphicsLayer { scaleX = 0.4f + 0.6f * pop.value; scaleY = scaleX; alpha = pop.value.coerceIn(0f, 1f); translationY = (1 - pop.value) * 24 }, Hot, fontSize = size, fontFamily = Head, fontWeight = FontWeight.Bold, lineHeight = size * 1.2, maxLines = 1)
         Box(
-            Modifier.align(Alignment.CenterVertically).onGloballyPositioned { spot = it.boundsInRoot().center }.graphicsLayer { alpha = peek.value.coerceIn(0f, 1f); scaleX = jump.value * (0.5f + 0.5f * peek.value); scaleY = scaleX; rotationZ = (jump.value - 1) * 30 }
+            Modifier.align(Alignment.CenterVertically).spot(spot).graphicsLayer { alpha = peek.value.coerceIn(0f, 1f); scaleX = jump.value * (0.5f + 0.5f * peek.value); scaleY = scaleX; rotationZ = (jump.value - 1) * 30 }
                 .clickable(null, null) {
                     val t = android.os.SystemClock.uptimeMillis()
                     quick = if (t - last < 900) quick + 1 else 1
                     last = t
                     taps++
-                    if (quick % 3 == 0) hearts(spot, 4)
+                    if (quick % 3 == 0) hearts(spot.middle, 4)
                     // Five quick taps open the hidden playlist, for whoever has one.
-                    if (quick >= 5 && (!gift?.ours.isNullOrEmpty() || !gift?.opens.isNullOrEmpty())) { quick = 0; hearts(spot, 14); Nav.go(View.Ours) }
+                    if (quick >= 5 && (!gift?.ours.isNullOrEmpty() || !gift?.opens.isNullOrEmpty())) { quick = 0; hearts(spot.middle, 14); Nav.go(View.Ours) }
                 }.padding(vertical = 4.dp),
         ) {
             val felt = Mood.face
@@ -172,5 +175,6 @@ fun today(): String = Calendar.getInstance().run { "%02d-%02d".format(java.util.
     }
 }
 
-/** Tells where its middle is on the screen (for [hearts]). */
-fun Modifier.positioned(f: (Offset) -> Unit) = onGloballyPositioned { f(it.boundsInRoot().center) }
+/** Where something is on the screen, asked for only when it's needed (for [hearts]). */
+class Spot { internal var at: LayoutCoordinates? = null; val middle get() = at?.takeIf { it.isAttached }?.boundsInRoot()?.center ?: Offset.Zero }
+fun Modifier.spot(s: Spot) = onPlaced { s.at = it }

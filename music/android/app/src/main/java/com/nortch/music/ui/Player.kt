@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -91,6 +90,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.nortch.music.Prefs
@@ -109,17 +109,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable fun nowSong(): Song? {
-    val d by Deck.state.collectAsStateWithLifecycle()
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val d = Tune
+    val c = Here
     return d.song?.let { c.song[it] }
 }
 /** Where the song is, looked at [every] ms while it plays. Read it where it's drawn. */
-@Composable fun position(every: Long): State<Long> {
-    val d by Deck.state.collectAsStateWithLifecycle()
-    return produceState(Deck.player.currentPosition, d.on, d.song, every) {
-        while (true) {
-            value = Deck.player.currentPosition
-            delay(if (d.on) every else 400)
+@Composable fun position(every: Long, d: Tunes = Tune): State<Long> {
+    val on = d.on
+    val life = LocalLifecycleOwner.current
+    return produceState(Deck.player.currentPosition, on, d.song, every, life) {
+        life.whileSeen {
+            while (true) {
+                value = Deck.player.currentPosition
+                delay(if (on) every else 400)
+            }
         }
     }
 }
@@ -164,8 +167,8 @@ object Lift {
 /** [slim]: how small the bar is (0 to 1); the heart makes room. */
 @Composable fun Island(m: Modifier = Modifier, slim: () -> Float = { 0f }) {
     val s = nowSong() ?: return
-    val d by Deck.state.collectAsStateWithLifecycle()
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val d = Tune
+    val c = Here
     val glass by Prefs.glass.collectAsStateWithLifecycle()
     val page = LocalBehind.current
     val at = position(500)
@@ -176,11 +179,12 @@ object Lift {
     val sides = beside(d, c.song)
     val density = LocalDensity.current
     val far = with(density) { 110.dp.toPx() }
-    val tint by animateColorAsState(toned(deep(s.color, if (glass) 0.16f else 0.07f)), tween(700), label = "tint")
+    // (Read where it's drawn: a changing color doesn't build anything again.)
+    val tint = animateColorAsState(toned(deep(s.color, if (glass) 0.16f else 0.07f)), tween(700), label = "tint")
     val shape = if (glass) CircleShape else RoundedCornerShape(10.dp)
     Box(
         m.fillMaxWidth().onGloballyPositioned { c0 -> page?.rect(c0)?.let { if (it.width > 1) { Lift.from = it; Lift.round = if (glass) it.height / 2 else with(density) { 10.dp.toPx() } } } }
-            .then(if (glass) Modifier.glass(29.dp, tint.copy(alpha = 0.3f)) else Modifier.clip(shape).drawBehind { drawRect(tint) }).clip(shape).clickable(onClickLabel = "Open the player") { Nav.now = true }.lifts()
+            .then(if (glass) Modifier.glass(29.dp) { tint.value.copy(alpha = 0.3f) } else Modifier.clip(shape).drawBehind { drawRect(tint.value) }).clip(shape).clickable(onClickLabel = "Open the player") { Nav.now = true }.lifts()
             .draggable(rememberDraggableState { by -> scope.launch { x.snapTo(x.value + by * if ((if (x.value + by > 0) sides.first else sides.second) == null) 0.25f else 0.8f) } }, Orientation.Horizontal, onDragStopped = { v ->
                 val go = if (x.value < -far * 0.5f || v < -900 && x.value < 0) 1 else if (x.value > far * 0.5f || v > 900 && x.value > 0) -1 else 0
                 if (go == 0 || (if (go > 0) sides.second else sides.first) == null) x.animateTo(0f, spring(0.65f, 500f))
@@ -216,7 +220,7 @@ object Lift {
 }
 /** As wide as this part of itself, and as visible. */
 private fun Modifier.layout0(k: () -> Float) = layout { p, c -> val a = p.measure(c); val f = k().coerceIn(0f, 1f); layout((a.width * f).toInt(), a.height) { if (f > 0.02f) a.placeWithLayer(((a.width * f - a.width) / 2).toInt(), 0) { alpha = (2 * f - 1).coerceIn(0f, 1f) } } }
-@Composable private fun along(id: String?): String { val c by Cloud.state.collectAsStateWithLifecycle(); return c.members.firstOrNull { it.id == id }?.name?.substringBefore(' ') ?: "a friend" }
+@Composable private fun along(id: String?): String { val c = Here; return c.people.firstOrNull { it.id == id }?.name?.substringBefore(' ') ?: "a friend" }
 
 /* ---------------- the big player ---------------- */
 
@@ -225,19 +229,24 @@ private fun Modifier.layout0(k: () -> Float) = layout { p, c -> val a = p.measur
  * the small player ([Lift]); the cover flies along ([Flying]).
  */
 @Composable fun NowPlaying() {
-    val s = nowSong()
-    if (s == null) { LaunchedEffect(Unit) { Nav.now = false }; return }
-    val d by Deck.state.collectAsStateWithLifecycle()
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val s = Big.song?.let { Here.song[it] }
+    if (s == null) { if (Nav.now) LaunchedEffect(Unit) { delay(600); Nav.now = false }; return }
+    val d = Big
+    val c = Here
     val drifts by Prefs.drift.collectAsStateWithLifecycle()
     val pick by Prefs.look.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     LaunchedEffect(s.id) { Lyrics.show(s) }
-    DisposableEffect(Nav.side, d.on) { view.keepScreenOn = Nav.side == "lyrics" && d.on; onDispose { view.keepScreenOn = false } }
+    DisposableEffect(Nav.side, d.on, Nav.now) { view.keepScreenOn = Nav.side == "lyrics" && d.on && Nav.now; onDispose { view.keepScreenOn = false } }
     // Back: it gives way a little while the finger still pulls (Android 14), then goes down.
     PredictiveBackHandler(Nav.now) { steps -> try { steps.collect { Lift.hold(1f - 0.14f * it.progress) }; Nav.now = false } catch (e: CancellationException) { Lift.go(scope, true); throw e } }
 
+    // (Got ready ahead, it's built piece by piece. Opened before that, or pulled up by a finger, all at once.)
+    val wanted by remember { derivedStateOf { Nav.now || Lift.at > 0f } }
+    var there by remember { mutableIntStateOf(if (wanted) 3 else 0) }
+    if (wanted) there = 3
+    LaunchedEffect(Unit) { while (there < 3) { Touch.step(40); there++ } }
     val spots = remember { Spots() }
     // The song (0), or the words and the list (1).
     val side = remember { Animatable(if (Nav.side == "song") 0f else 1f) }
@@ -310,11 +319,11 @@ private fun Modifier.layout0(k: () -> Float) = layout { p, c -> val a = p.measur
                             Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { room = it.height }.then(swipe)) {
                                 if (look != "full") Stage(s, sides, x, turn, Modifier.fillMaxSize()) { a, now -> Picture(a, now, look, d.on, { flying }, { angle.value }, spots) }
                             }
-                            Reactions()
-                            Column(Modifier.padding(horizontal = 24.dp)) {
+                            if (there > 0) Reactions()
+                            if (there > 0) Column(Modifier.padding(horizontal = 24.dp)) {
                                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
-                                        Title(s.title, Modifier.basicMarquee(), 24.sp, 1)
+                                        Title(s.title, if (Nav.now) Modifier.basicMarquee() else Modifier, 24.sp, 1)
                                         Small(s.artist, Modifier.clickable(null, null) { if (artist.isNotEmpty()) Nav.go(View.Artist(artist)) }, Color(0xC7FFFFFF), 16.5.sp)
                                     }
                                     Heart(s.id, 28.dp)
@@ -322,8 +331,8 @@ private fun Modifier.layout0(k: () -> Float) = layout { p, c -> val a = p.measur
                                 Keys(s, Modifier.then(spots.at { spots.keys = it.top }).graphicsLayer { alpha = if (other) 0f else 1f })
                             }
                         }
-                        LyricsPeek(s)
-                        if (more.isNotEmpty()) MoreFrom(artist, more)
+                        if (there > 1) LyricsPeek(s)
+                        if (there > 2 && more.isNotEmpty()) MoreFrom(artist, more)
                         Spacer(Modifier.height(24.dp))
                     }
                 }
@@ -373,13 +382,13 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
         Disc(Modifier.fillMaxSize().shadow(20.dp, CircleShape))
         Cover(s.cover, Modifier.fillMaxSize(0.44f).then(spot).then(shown).graphicsLayer { if (now) rotationZ = angle() }, true, CircleShape)
         Canvas(Modifier.size(9.dp)) { drawCircle(Color(0xFF0B0A0D)); drawCircle(Color(0x59FFFFFF), style = Stroke(1f)) }
-        if (now) { val at = position(1000); Arm(on, { (at.value / s.ms.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f) }, Modifier.fillMaxSize()) }
+        if (now) { val at = position(1000, Big); Arm(on, { (at.value / s.ms.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f) }, Modifier.fillMaxSize()) }
     }
 }
 
 /** The words or the list, with a small cover and the title above. Singing along, the buttons leave after a while; a touch brings them back. */
 @Composable private fun Beside(s: Song, kind: String, side: () -> Float, flying: () -> Boolean, spots: Spots, pull: Modifier) {
-    val d by Deck.state.collectAsStateWithLifecycle()
+    val d = Big
     val w by Lyrics.state.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     // (Not when the phone reads the screen aloud.)
@@ -410,7 +419,7 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
 @Composable private fun Keys(s: Song, m: Modifier = Modifier) = Column(m) { Seek(s); Controls(); Ways() }
 
 @Composable private fun Controls() {
-    val d by Deck.state.collectAsStateWithLifecycle()
+    val d = Big
     val glass by Prefs.glass.collectAsStateWithLifecycle()
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Tap(Icons.Rounded.Shuffle, "Shuffle", tint = if (d.shuffle) Hot else Color(0xB3FFFFFF), size = 26.dp) { Deck.shuffle(!d.shuffle) }
@@ -430,7 +439,7 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
 }
 /** The other things under the buttons: words, sleep, sound, what's next. */
 @Composable private fun Ways() {
-    val d by Deck.state.collectAsStateWithLifecycle()
+    val d = Big
     val eq by Prefs.eq.collectAsStateWithLifecycle()
     val mood by Prefs.mood.collectAsStateWithLifecycle()
     val speed by Prefs.speed.collectAsStateWithLifecycle()
@@ -455,7 +464,7 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
 
 /** A bar without a knob: it gets thick under the finger. */
 @Composable private fun Seek(s: Song) {
-    val at = position(500)
+    val at = position(500, Big)
     var held by remember(s.id) { mutableFloatStateOf(-1f) }
     val length = remember(s.id, at.value / 2000) { Deck.player.duration.takeIf { it > 0 } ?: s.ms }.coerceAtLeast(1)
     val big = animateFloatAsState(if (held >= 0) 1f else 0f, spring(0.7f, 500f), label = "held")
@@ -486,7 +495,7 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
 }
 
 @Composable private fun Sleep() = Column {
-    val d by Deck.state.collectAsStateWithLifecycle()
+    val d = Big
     Title("Sleep timer", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), 23.sp)
     if (d.sleep != 0L) Line(onClick = { Nav.shut(); Deck.sleepIn(0) }) { Name(if (d.sleep < 0) "Turn off (stops after this song)" else "Turn off (${((d.sleep - System.currentTimeMillis()) / 60000 + 1).coerceAtLeast(1)} min left)", color = Hot) }
     listOf(10, 20, 30, 45, 60, 90).forEach { n -> Line(onClick = { Nav.shut(); Deck.sleepIn(n); say("Stops in $n minutes.") }) { Name("$n minutes") } }
@@ -498,7 +507,7 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
 /** The big player in small, one for each look. */
 @Composable fun Looks() = Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(14.dp)) {
     val look by Prefs.look.collectAsStateWithLifecycle()
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     val s = nowSong() ?: c.songs.firstOrNull { it.cover != null }
     Title("Player look", size = 23.sp)
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {

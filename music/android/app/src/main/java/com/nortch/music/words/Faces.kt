@@ -21,20 +21,24 @@ val SWEET = listOf(
     "Hiiii {name} 💕", "Youuu and only youuu ♡", "You and onlyyy you, {name} 💗", "Heyyy cutieee 🌸", "Did you eat, {name}? 🥺", "Miss youuu {name} 💞",
     "Smileee for me, {name} ♡", "My favourite person is hereee 💖", "Always youuu. Only youuu ♡", "This whole app is for youuu 💝", "You, you and onlyyy you 🌷", "Good songs for my {name} 🎀",
 )
-val SWEET_DAYS = listOf("01-01" to "Happy New Yearrr {name} 🎉💕 You and only you", "" to "Happy birthdayyy my {name} 🎂💗 You and only you")
-const val LETTER = "Happy New Year, {name} 💕\n\nI made this for you.\nEvery song in here, I put in for youuu.\n\nWhen you're happy, play one.\nWhen you miss me, play two.\n\nThis year and every year:\nyou and only you ♡"
+/** [year]: the newest one, or the one that's about to begin. */
+fun sweetDays(year: Int) = listOf("01-01" to "Happy New Yearrr $year {name} 🎉💕 You and only you", "" to "Happy birthdayyy my {name} 🎂💗 You and only you")
+fun letter(year: Int) = "Happy New Year $year, {name} 💕\n\nI made this for you.\nEvery song in here, I put in for youuu.\n\nWhen you're happy, play one.\nWhen you miss me, play two.\n\nThis year and every year:\nyou and only you ♡"
+
+/** A special day's words. New Year's always say the year it is. */
+fun dayWords(day: String, text: String, who: String, year: Int): String = text.replace("{name}", who).let { if (day == "01-01") it.replace(Regex("\\b20\\d\\d\\b"), "$year") else it }
 
 data class Greeting(val text: String, val name: String, val face: String, val special: Boolean = false)
 
 /** [days]: "02-14" and her words for that day; [hellos]: her own greetings; [n]: changes every time the app opens. */
-fun greeting(name: String, hour: Int, online: Boolean = true, away: Double = 0.0, nick: String = "", hellos: List<String> = emptyList(), days: List<Pair<String, String>> = emptyList(), today: String = "", n: Int = 0): Greeting {
+fun greeting(name: String, hour: Int, online: Boolean = true, away: Double = 0.0, nick: String = "", hellos: List<String> = emptyList(), days: List<Pair<String, String>> = emptyList(), today: String = "", n: Int = 0, year: Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)): Greeting {
     val who = nick.ifEmpty { name }
     val day = days.firstOrNull { it.first == today && it.second.isNotEmpty() }
     val own = hellos.filter { it.isNotBlank() }
     return when {
         !online -> Greeting("No internet,", who, "offline")
         // (Her own words carry the name where she's meant to be named, or not at all.)
-        day != null -> Greeting(day.second.replace("{name}", who), "", "hearts", true)
+        day != null -> Greeting(dayWords(day.first, day.second, who, year), "", "hearts", true)
         away >= 3 -> Greeting("I missed you", who, "missed")
         own.isNotEmpty() && n % 4 != 3 -> Greeting(own[(n - n / 4) % own.size].replace("{name}", who), "", DEAR[n % DEAR.size])
         hour < 5 -> Greeting("Still awake,", who, "late")

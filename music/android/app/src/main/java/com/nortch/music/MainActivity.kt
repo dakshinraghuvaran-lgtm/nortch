@@ -27,8 +27,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -47,7 +46,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -57,7 +55,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,20 +112,23 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    override fun dispatchTouchEvent(e: android.view.MotionEvent?): Boolean { Touch.moved(); return super.dispatchTouchEvent(e) }
     override fun onStart() { super.onStart(); Deck.connect(this); Files.goOn() }
     override fun onStop() { super.onStop(); Deck.disconnect(); Seen.left(); Widget.update() }
-    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_UI_HIDDEN) Files.trim() }
+    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_UI_HIDDEN) Files.trim(level >= TRIM_MEMORY_MODERATE) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun Root(signedIn: () -> Unit) {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     // The color somebody chose for you.
     val accent by Prefs.accent.collectAsStateWithLifecycle()
     val cover = if (accent == "song") nowSong()?.color else null
     val look by Prefs.theme.collectAsStateWithLifecycle()
     LaunchedEffect(look, c.gift?.look, c.phase, c.loaded) { if (c.phase != Phase.Loading && (c.loaded || c.phase != Phase.In)) themeOf(look.ifEmpty { c.gift?.look }).let { if (it != theme) { theme = it; Prefs.put("theme now", it.id) } } }
     LaunchedEffect(c.gift?.color, accent, cover, Hot, theme) { Hot = hotOf(c, accent, cover) }
+    val life = LocalLifecycleOwner.current
+    LaunchedEffect(life) { life.whileSeen { Clock.run() } }
     Box(Modifier.fillMaxSize().background(Ink)) {
         when (c.phase) {
             Phase.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { Mark(76.dp) }
@@ -141,7 +141,7 @@ class MainActivity : ComponentActivity() {
         }
         Nav.sheet?.let { s -> ModalBottomSheet({ Nav.shut() }, sheetState = rememberModalBottomSheetState(true), containerColor = Sheet, contentColor = Paper) { DarkBar(); Box(Modifier.navigationBarsPadding().imePadding().padding(bottom = 14.dp)) { s() } } }
         if (Nav.sing && c.phase == Phase.In) Sing()
-        if (c.phase == Phase.In && c.loaded) Letter()
+        if (c.phase == Phase.In && c.loaded) { Letter(); NewYear() }
         Saying(Modifier.align(Alignment.Center).padding(bottom = 90.dp))
         Nav.timing?.let { (s, text) -> BackHandler { Nav.timing = null }; TapAlong(s, text) }
         LoveComes()
@@ -170,9 +170,9 @@ class MainActivity : ComponentActivity() {
     val v = Nav.stack.last()
     BackHandler(Nav.stack.size > 1 && !Nav.now) { Nav.back() }
     BackHandler(Chosen.on && !Nav.now) { Chosen.stop() }
-    val keep = rememberSaveableStateHolder()
     // The big player comes up from the small one; once it's there, nothing under it needs drawing.
     var had by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(false) }
     LaunchedEffect(Nav.now, s != null) {
         // (Opened from the notification, the songs may still be on their way. But when the music is over, so is its player.)
         if (s != null) had = true else if (had) { had = false; Nav.now = false }
@@ -185,30 +185,28 @@ class MainActivity : ComponentActivity() {
     val behind = rememberBehind()
     Box(Modifier.fillMaxSize().graphicsLayer { val z = 1f - 0.05f * Lift.at; scaleX = z; scaleY = z }.drawWithContent { if (!covered) drawContent() }) {
         Glow(Color(s?.color ?: 0xFF5A4A78.toInt()), Modifier.behindGlass(behind).nestedScroll(Slim.follow)) {
-            Crossfade(v, animationSpec = tween(180), label = "view") { x ->
-                keep.SaveableStateProvider(x.toString()) {
-                    when (x) {
-                        View.Home -> Home()
-                        View.Search -> Search()
-                        View.Library -> Library()
-                        View.Add -> AddSongs()
-                        View.Settings -> Settings()
-                        is View.Wrapped -> Wrapped(x.year)
-                        View.Friends -> Friends()
-                        is View.Blend -> Blend(x.id)
-                        View.Bring -> Bring()
-                        is View.Special -> Special(x.id)
-                        View.Ours -> Ours()
-                        View.Wishes -> Wishes()
-                        View.Stats -> Stats()
-                        View.Guess -> Guess()
-                        View.Tidy -> Tidy()
-                        View.Recent -> Recent()
-                        is View.Artist -> ArtistPage(x.name)
-                        View.Wake -> WakePage()
-                        is View.Order -> Order(x.id)
-                        else -> Collection(x)
-                    }
+            Pages({ ready = true }) { x ->
+                when (x) {
+                    View.Home -> Home()
+                    View.Search -> Search()
+                    View.Library -> Library()
+                    View.Add -> AddSongs()
+                    View.Settings -> Settings()
+                    is View.Wrapped -> Wrapped(x.year)
+                    View.Friends -> Friends()
+                    is View.Blend -> Blend(x.id)
+                    View.Bring -> Bring()
+                    is View.Special -> Special(x.id)
+                    View.Ours -> Ours()
+                    View.Wishes -> Wishes()
+                    View.Stats -> Stats()
+                    View.Guess -> Guess()
+                    View.Tidy -> Tidy()
+                    View.Recent -> Recent()
+                    is View.Artist -> ArtistPage(x.name)
+                    View.Wake -> WakePage()
+                    is View.Order -> Order(x.id)
+                    else -> Collection(x)
                 }
             }
             // What scrolls under the bar gets darker; under glass only a little, so there's something to see through it.
@@ -217,5 +215,8 @@ class MainActivity : ComponentActivity() {
         CompositionLocalProvider(LocalBehind provides behind) { BottomBar(Modifier.align(Alignment.BottomCenter)) }
     }
     if (up && !covered) Canvas(Modifier.fillMaxSize()) { drawRect(Color.Black, alpha = 0.5f * Lift.at) }
-    if (s != null && (up || Nav.now)) NowPlaying()
+    // The big player stays, too, once it was there (or got ready while nothing else was going on).
+    val open = up || Nav.now
+    SideEffect { Big.open(open); if (open && s != null) ready = true }
+    if (s != null && (open || ready)) Stay(open) { NowPlaying() }
 }

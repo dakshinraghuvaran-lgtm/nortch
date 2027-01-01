@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,7 +45,7 @@ import kotlinx.coroutines.*
     val eq by Prefs.eq.collectAsStateWithLifecycle()
     val level by Prefs.level.collectAsStateWithLifecycle()
     val fade by Prefs.fade.collectAsStateWithLifecycle()
-    val d by Deck.state.collectAsStateWithLifecycle()
+    val d = Tune
     val own = (MOODS[mood]?.rate ?: 1f) == 1f
     Title("Sound", size = 23.sp)
     if (d.along != null) Small("You hear what your friend hears. Pick something here and you're on your own again.", lines = 3)
@@ -92,11 +91,11 @@ private fun send(x: String) { if (x.isBlank()) return; Cloud.sayNow(x.trim()); p
 
 /** Always there: what friends who listen with me say right now. */
 @Composable fun Saying(m: Modifier) {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     val seen = remember { HashMap<String, Long>() }
     val open = remember { System.currentTimeMillis() }
     LaunchedEffect(c.members) {
-        val near = Deck.company(c, Deck.state.value.along).map { it.id }
+        val near = Deck.company(c, Deck.state.value.along, Deck.state.value.song).map { it.id }
         for (x in c.members) {
             val s = x.said ?: continue
             if (seen.put(x.id, s.at) == s.at || s.at < open - 5000 || x.id !in near) continue
@@ -113,9 +112,9 @@ private fun send(x: String) { if (x.isBlank()) return; Cloud.sayNow(x.trim()); p
 }
 /** The buttons in the player, while someone is listening with me. */
 @Composable fun Reactions() {
-    val c by Cloud.state.collectAsStateWithLifecycle()
-    val d by Deck.state.collectAsStateWithLifecycle()
-    val who = Deck.company(c, d.along)
+    val c = Here
+    val d = Tune
+    val who = Deck.company(c, d.along, d.song)
     if (who.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
         if (d.along == null) Small("Listening with ${who.joinToString(", ") { it.name.substringBefore(' ') }}", color = Color(0xCCFFFFFF), size = 13.sp)

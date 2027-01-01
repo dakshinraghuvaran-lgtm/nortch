@@ -18,7 +18,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -52,15 +51,15 @@ private class Page(val kind: String, val title: String, val sub: String, val son
 
 /** An album, artist, playlist, genre… with its picture and color at the top. */
 @Composable fun Collection(v: View) {
-    val c by Cloud.state.collectAsStateWithLifecycle()
-    val d by Deck.state.collectAsStateWithLifecycle()
-    val saved by Files.saved.collectAsStateWithLifecycle()
+    val c = Here
+    val d = Tune
+    val saved = Here.saved
     val made = made(c)
     val key = if (v is View.Made) (made ?: 0) else if (v == View.Downloaded) saved.keys else 0
     val p = remember(v, c.songs, c.lists, c.liked, c.plays, key) {
         when (v) {
             is View.Album -> byTrack(c.songs.filter { it.album == v.name }).let { l -> Page("Album", v.name, l.flatMap { singers(it.artist) }.distinct().take(4).joinToString(", ") + (l.firstOrNull { it.year > 0 }?.let { " \u00b7 ${it.year}" } ?: ""), l) }
-            is View.Tape -> c.lists.firstOrNull { it.id == v.id }?.let { l -> Page((if (l.rule != null) "Fills itself" else "Playlist") + if (l.together) ", together" else "", l.name, if (l.owner == c.me?.id) "" else "By " + (c.members.firstOrNull { it.id == l.owner }?.name ?: "a friend"), l.all(c), none = if (l.rule != null) "Nothing fits right now. Songs join by themselves once they do." else "Hold a song, then Add to playlist.", list = l) }
+            is View.Tape -> c.lists.firstOrNull { it.id == v.id }?.let { l -> Page((if (l.rule != null) "Fills itself" else "Playlist") + if (l.together) ", together" else "", l.name, if (l.owner == c.me?.id) "" else "By " + (c.people.firstOrNull { it.id == l.owner }?.name ?: "a friend"), l.all(c), none = if (l.rule != null) "Nothing fits right now. Songs join by themselves once they do." else "Hold a song, then Add to playlist.", list = l) }
             View.Liked -> Page("Playlist", "Liked songs", "", c.songs.filter { it.id in c.liked }.sortedByDescending { c.liked[it.id] }, none = "Tap the heart on a song to keep it here.")
             is View.Made -> made?.firstOrNull { it.id == v.id }?.let { Page("Made for you", it.name, "${it.sub}. New every day.", it.songs) } ?: Page("Made for you", "Your mix", "", emptyList(), none = "Play some music first.")
             View.Often -> Page("Made for you", "On repeat", "What you play most this month", often(c), none = "Play some music first.")
@@ -102,7 +101,7 @@ private class Page(val kind: String, val title: String, val sub: String, val son
                 Buttons(p.songs, p.title) { if (p.list != null && p.list.owner == c.me?.id) Tap(Icons.Rounded.MoreVert, "More", size = 26.dp) { Nav.open { ListMenu(p.list) } } }
                 if (p.songs.isEmpty()) Empty("Nothing here yet", p.none) { if (p.list != null && p.list.owner == c.me?.id) Pill("Playlist options") { Nav.open { ListMenu(p.list) } } }
             }
-            songs(p.songs, p.title, d, saved, p.list?.takeIf { it.rule == null }, v is View.Album)
+            songs(p.songs, p.title, p.list?.takeIf { it.rule == null }, v is View.Album)
             if (p.list != null && p.list.want.isNotEmpty()) {
                 item { Column(Modifier.padding(16.dp, 20.dp, 16.dp, 6.dp)) { Name("${many(p.list.want.size, "song")} not in your cloud yet"); Small("They join by themselves when someone adds them.", lines = 2) } }
                 items(p.list.want.take(200)) { w -> val x = Want.open(w); Small("${x.title}  \u00b7  ${x.artist}", Modifier.padding(16.dp, 5.dp), Color(0x80F3F0EA), 14.sp) }

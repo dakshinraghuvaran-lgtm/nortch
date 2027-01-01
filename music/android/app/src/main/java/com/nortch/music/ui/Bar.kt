@@ -16,7 +16,6 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -71,7 +70,7 @@ fun mix(a: Int, b: Int, t: Float) = (a + (b - a) * t).roundToInt()
 /** The small player and the four places, at the bottom. With liquid glass on, they float. */
 @Composable fun BottomBar(m: Modifier = Modifier) {
     val glass by Prefs.glass.collectAsStateWithLifecycle()
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     val news = c.notes.any { it.to == c.me?.id && !it.seen && it.kind.isEmpty() }
     val root = (Nav.stack.getOrNull(1) ?: View.Home).let { if (it == View.Search || it == View.Library || it == View.Friends) it else View.Home }
     if (glass) return Floating(m, root, news)

@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -48,7 +47,7 @@ private fun openOne(x: Later, at: Offset) {
     if (locked(x)) return say("This one opens on ${dayOf(x.day)}.")
     if (x.id !in read) { read += x.id; Prefs.put("letters read", read.joinToString(" ")); hearts(at, 14) }
     Nav.open {
-        val c by Cloud.state.collectAsStateWithLifecycle()
+        val c = Here
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), Arrangement.spacedBy(10.dp)) {
             Face("love", size = 28.sp); Title("Open when ${x.on}", size = 25.sp)
             Column(Modifier.padding(vertical = 8.dp)) { Words(x.text) }
@@ -62,10 +61,10 @@ private fun openOne(x: Later, at: Offset) {
     all.chunked(2).forEach { two ->
         Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) {
             two.forEach { x ->
-                var spot by remember { mutableStateOf(Offset.Zero) }
+                val spot = remember { Spot() }
                 val shut = locked(x)
                 val seen = x.id in read
-                Column(Modifier.weight(1f).fillMaxHeight().positioned { spot = it }.clip(RoundedCornerShape(20.dp)).background(if (shut || seen) Card else Hot.copy(alpha = 0.22f)).clickable { openOne(x, spot) }.padding(14.dp), Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight().spot(spot).clip(RoundedCornerShape(20.dp)).background(if (shut || seen) Card else Hot.copy(alpha = 0.22f)).clickable { openOne(x, spot.middle) }.padding(14.dp), Arrangement.spacedBy(3.dp)) {
                     Icon(if (shut) Icons.Rounded.Lock else if (seen) Icons.Rounded.Drafts else Icons.Rounded.Mail, null, Modifier.padding(bottom = 5.dp).size(24.dp), if (shut || seen) Soft else Hot)
                     Small(if (shut) "Opens ${dayOf(x.day)}" else "Open when", size = 12.5.sp, lines = 2); Name(x.on, lines = 3)
                 }
@@ -78,10 +77,10 @@ private fun openOne(x: Later, at: Offset) {
 /** On the first page. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun ForTwo() {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     val mine = c.gift?.takeIf { it.since.isNotEmpty() || it.days.isNotEmpty() || it.opens.isNotEmpty() }
     val (other, g) = mine?.let { it.from to it } ?: c.gifts.entries.firstOrNull { it.value.since.isNotEmpty() || it.value.days.isNotEmpty() }?.toPair() ?: return
-    val name = c.members.firstOrNull { it.id == other }?.name?.substringBefore(' ') ?: return
+    val name = c.people.firstOrNull { it.id == other }?.name?.substringBefore(' ') ?: return
     val who = if (mine == null) g.nick.ifEmpty { name } else name
     val n = daysSince(g.since)
     val next = nextDay(g)?.takeIf { it.left <= 60 }
@@ -92,11 +91,11 @@ private fun openOne(x: Later, at: Offset) {
         @Composable fun Chip(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, m: Modifier = Modifier) = Row(m.clip(CircleShape).background(hot.copy(alpha = 0.2f)).padding(13.dp, 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Icon(icon, null, Modifier.size(16.dp), hot); Name(text, size = 13.5.sp) }
         if (n > 0) Chip(Icons.Rounded.Favorite, "${num(n.toLong())} days with $who")
         if (next != null) {
-            val years = dayName(System.currentTimeMillis() + next.left * 86_400_000L).take(4).toInt() - (g.since.take(4).toIntOrNull() ?: 0)
-            val words = if (next.began) many(years, "year") else next.text.replace("{name}", g.nick.ifEmpty { if (mine != null) c.me?.name?.substringBefore(' ').orEmpty() else name })
+            val then = dayName(System.currentTimeMillis() + next.left * 86_400_000L).take(4).toInt()
+            val words = if (next.began) many(then - (g.since.take(4).toIntOrNull() ?: 0), "year") else dayWords(next.day, next.text, g.nick.ifEmpty { if (mine != null) c.me?.name?.substringBefore(' ').orEmpty() else name }, then)
             Chip(Icons.Rounded.Event, if (next.left == 0) "Today: $words" else "${many(next.left, "day")} to ${if (next.began || mine == null) words else "a surprise"}")
         }
-        if (due != null) { var spot by remember { mutableStateOf(Offset.Zero) }; Chip(Icons.Rounded.Mail, "A letter from $who to open", Modifier.positioned { spot = it }.clip(CircleShape).clickable { openOne(due, spot) }) }
+        if (due != null) { val spot = remember { Spot() }; Chip(Icons.Rounded.Mail, "A letter from $who to open", Modifier.spot(spot).clip(CircleShape).clickable { openOne(due, spot.middle) }) }
     }
 }
 
@@ -107,7 +106,7 @@ private fun openOne(x: Later, at: Offset) {
         val n = java.util.Calendar.getInstance()
         android.app.DatePickerDialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert, { _, y, m, d -> set("%04d-%02d-%02d".format(java.util.Locale.US, y, m + 1, d)) }, now.take(4).toIntOrNull() ?: n.get(java.util.Calendar.YEAR), now.drop(5).take(2).toIntOrNull()?.minus(1) ?: n.get(java.util.Calendar.MONTH), now.drop(8).toIntOrNull() ?: n.get(java.util.Calendar.DAY_OF_MONTH)).apply { if (max) datePicker.maxDate = System.currentTimeMillis() }.show()
     }
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     Labeled("Since when") {
         Small("The day it all began. Both of you see how many days it is, and what's next.", lines = 3)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { Pill(if (g.since.isEmpty()) "Pick the day" else dayOf(g.since)) { ask(g.since, true) { put(g.copy(since = it)) } }; if (g.since.isNotEmpty()) { Small("${num(daysSince(g.since).toLong())} days", Modifier.weight(1f)); Tap(Icons.Rounded.Close, "Remove", size = 20.dp) { put(g.copy(since = "")) } } }
@@ -132,7 +131,7 @@ private fun openOne(x: Later, at: Offset) {
 
 /** One song, from all of them. */
 @Composable fun PickSong(done: (Song) -> Unit) = Column {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     var q by remember { mutableStateOf("") }
     val some = remember(q, c.songs) { plain(q).let { t -> c.songs.filter { t.isEmpty() || t in it.find.first || t in it.find.second }.take(60) } }
     Field(q, { q = it }, Modifier.padding(20.dp, 4.dp, 20.dp, 8.dp), "Which song?", before = { Icon(Icons.Rounded.Search, null, Modifier.size(22.dp), Soft) }, shape = CircleShape)

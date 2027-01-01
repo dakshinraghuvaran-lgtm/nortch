@@ -64,7 +64,7 @@ android {
             it.maxHeapSize = "2g"
             // Screen pictures are drawn only when SHOTS names a folder for them.
             val shots = System.getenv("SHOTS").orEmpty()
-            if (shots.isEmpty()) it.exclude("**/ShotsTest*")
+            if (shots.isEmpty()) it.exclude("**/Shots*") else it.maxParallelForks = 3
             it.systemProperty("shots", shots)
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
         }

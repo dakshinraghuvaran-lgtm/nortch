@@ -52,9 +52,9 @@ private class Sorted(
 )
 
 @Composable fun ArtistPage(name: String) {
-    val c by Cloud.state.collectAsStateWithLifecycle()
-    val d by Deck.state.collectAsStateWithLifecycle()
-    val saved by Files.saved.collectAsStateWithLifecycle()
+    val c = Here
+    val d = Tune
+    val saved = Here.saved
     val artists = artists(c)
     val key = who(name)
     val title = remember(artists, key) { artists.firstOrNull { who(it.name) == key }?.name ?: name }
@@ -102,7 +102,7 @@ private class Sorted(
             itemsIndexed(if (more) x.top else x.top.take(5), { _, s -> s.id }) { i, s ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.padding(start = 12.dp).width(24.dp), Alignment.Center) { Small("${i + 1}", color = Paper, size = 14.sp) }
-                    Box(Modifier.weight(1f)) { SongRow(s, d.song == s.id, d.on, saved[s.id]) { if (d.song == s.id) Nav.now = true else Deck.play(x.top, s.id, title) } }
+                    Box(Modifier.weight(1f)) { SongRow(s) { if (d.song == s.id) Nav.now = true else Deck.play(x.top, s.id, title) } }
                 }
             }
             if (x.top.size > 5) item { Small(if (more) "Show less" else "Show all ${x.top.size}", Modifier.padding(6.dp, 2.dp).clip(CircleShape).clickable { more = !more }.padding(14.dp, 10.dp), Paper, 14.sp) }

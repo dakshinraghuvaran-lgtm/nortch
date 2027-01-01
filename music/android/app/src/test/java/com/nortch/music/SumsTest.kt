@@ -156,6 +156,9 @@ class SumsTest {
         assertEquals(Greeting("Today is ours, Star", "", "hearts", true), own(0, "02-14"))
         for (f in DEAR) assert(f in FACES) { f }
         assertEquals(Greeting("Hi", "Star", "hi"), own(3, ""))
+        // New Year's words always say the year it is, whenever they were written.
+        assertEquals("Happy New Yearrr 2028 Star", com.nortch.music.words.dayWords("01-01", "Happy New Yearrr 2027 {name}", "Star", 2028))
+        assertEquals("Since 2024, Star", com.nortch.music.words.dayWords("02-14", "Since 2024, {name}", "Star", 2028))
     }
     /** Locked by a browser, the way the sign-in page does it. */
     @Test fun google() {

@@ -38,13 +38,29 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** What the player says: at one moment ([DeckState]), or as the screen sees it, part by part ([com.nortch.music.ui.Tune]). */
+interface Heard {
+    val song: String?
+    val on: Boolean
+    val wait: Boolean
+    val ids: List<String>
+    val index: Int
+    /** "Playing from…" */
+    val from: String
+    val shuffle: Boolean
+    val repeat: Int
+    /** When the sleep timer ends, or -1: after this song. */
+    val sleep: Long
+    /** The friend this phone plays along with. */
+    val along: String?
+    /** The first song the app added by itself, after the list was over. */
+    val like: String?
+}
 @Immutable data class DeckState(
-    val song: String? = null, val on: Boolean = false, val wait: Boolean = false, val ids: List<String> = emptyList(), val index: Int = 0,
-    /** "Playing from…" */ val from: String = "", val shuffle: Boolean = false, val repeat: Int = Player.REPEAT_MODE_OFF,
-    /** When the sleep timer ends, or -1: after this song. */ val sleep: Long = 0,
-    /** The friend this phone plays along with. */ val along: String? = null,
-    /** The first song the app added by itself, after the list was over. */ val like: String? = null,
-)
+    override val song: String? = null, override val on: Boolean = false, override val wait: Boolean = false, override val ids: List<String> = emptyList(), override val index: Int = 0,
+    override val from: String = "", override val shuffle: Boolean = false, override val repeat: Int = Player.REPEAT_MODE_OFF,
+    override val sleep: Long = 0, override val along: String? = null, override val like: String? = null,
+) : Heard
 
 /** The player. Its list is always the real order to come (shuffled or not). For the screen's thread. */
 object Deck {
@@ -229,10 +245,10 @@ object Deck {
     }
 
     /** Who's listening with me: the friend I follow, or whoever follows me. */
-    fun company(c: com.nortch.music.cloud.CloudState, along: String?): List<com.nortch.music.cloud.Member> {
+    fun company(c: com.nortch.music.cloud.Known, along: String?, song: String?): List<com.nortch.music.cloud.Member> {
         fun fresh(m: com.nortch.music.cloud.Member) = m.now?.on == true && System.currentTimeMillis() - m.now.at < 100_000
         if (along != null) return c.members.filter { it.id == along || it.id != c.me?.id && it.with == along && fresh(it) }
-        return c.members.filter { it.id != c.me?.id && it.with == c.me?.id && fresh(it) && c.me.now?.song == it.now?.song }
+        return c.members.filter { it.id != c.me?.id && it.with == c.me?.id && fresh(it) && song != null && song == it.now?.song }
     }
     private var askedAt = System.currentTimeMillis()
     /** A friend who's listening with me puts a song in my queue. */

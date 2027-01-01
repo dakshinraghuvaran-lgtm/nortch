@@ -1,5 +1,6 @@
 package com.nortch.music.ui
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,7 +19,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,8 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nortch.music.Prefs
+import com.nortch.music.cloud.Known
 import com.nortch.music.cloud.Cloud
-import com.nortch.music.cloud.CloudState
 import com.nortch.music.cloud.Files
 import com.nortch.music.cloud.Playlist
 import com.nortch.music.cloud.Song
@@ -62,7 +62,7 @@ private class Door2(val name: String, val cover: String?, val go: () -> Unit)
 private val SHADES = listOf(0xFFB5432F, 0xFF2F6B52, 0xFF5B3E99, 0xFF1F5C8B, 0xFF9A3466, 0xFF8A6417, 0xFF2E5F66, 0xFF6B4334, 0xFF44509E, 0xFF7A2F45).map { Color(it) }
 
 /** The places there are to look around in: your own lists, then what the songs are tagged with. */
-private fun doors(c: CloudState, saved: Set<String>): List<Door2> {
+private fun doors(c: Known, saved: Set<String>): List<Door2> {
     fun first(l: List<Song>) = l.firstNotNullOfOrNull { it.cover }
     val out = ArrayList<Door2>()
     out += Door2("Liked songs", first(c.songs.filter { it.id in c.liked })) { Nav.go(View.Liked) }
@@ -92,9 +92,7 @@ private fun doors(c: CloudState, saved: Set<String>): List<Door2> {
 }
 
 @Composable fun Search() {
-    val c by Cloud.state.collectAsStateWithLifecycle()
-    val d by Deck.state.collectAsStateWithLifecycle()
-    val saved by Files.saved.collectAsStateWithLifecycle()
+    val c = Here
     val artists = artists(c)
     val albums = albums(c)
     val focus = LocalFocusManager.current
@@ -123,7 +121,8 @@ private fun doors(c: CloudState, saved: Set<String>): List<Door2> {
         )
         val f = found
         if (f == null) {
-            val doors = remember(c.songs, c.liked, c.plays, saved.keys) { doors(c, saved.keys) }
+            val kept by remember { derivedStateOf { Here.saved.keys } }
+            val doors = aside<List<Door2>>(c.songs, c.liked.isEmpty(), c.plays.size / 5, kept) { doors(Cloud.now, kept) }
             val old = searched()
             LazyVerticalGrid(GridCells.Fixed(2), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, Below), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (old.isNotEmpty()) item(span = { GridItemSpan(2) }) {
@@ -137,7 +136,7 @@ private fun doors(c: CloudState, saved: Set<String>): List<Door2> {
                     }
                 }
                 item(span = { GridItemSpan(2) }) { Title("Browse all", Modifier.padding(top = 6.dp), 18.sp) }
-                cells(doors.withIndex().toList(), { it.value.name }) { (i, x) -> DoorTile(x, SHADES[i % SHADES.size]) }
+                items(doors.size, { doors[it].name }, contentType = { 1 }) { i -> DoorTile(doors[i], SHADES[i % SHADES.size]) }
             }
         } else LazyColumn(contentPadding = PaddingValues(top = 6.dp, bottom = Below)) {
             if (f.songs.isEmpty() && f.artists.isEmpty() && f.albums.isEmpty() && f.lists.isEmpty() && lines.isEmpty()) item { Empty("Nothing called \"${lastSearch.trim()}\"", "Check the spelling, or add the song to your cloud.") { Pill("Add songs") { Nav.go(View.Add) } } }
@@ -147,7 +146,7 @@ private fun doors(c: CloudState, saved: Set<String>): List<Door2> {
             if (singer != null) item("top") { Top2(singer.songs.face(singer.name), true, singer.name, "Artist \u00b7 " + many(singer.songs.size, "song")) { used(); focus.clearFocus(); Nav.go(View.Artist(singer.name)) } }
             else if (first != null) item("top") { Top2(first.cover, false, first.title, "Song \u00b7 " + first.artist) { used(); focus.clearFocus(); Deck.play(f.songs, first.id, "Search") } }
             if (f.songs.isNotEmpty()) item("songs") { Title("Songs", Modifier.padding(16.dp, 18.dp, 16.dp, 4.dp), 21.sp) }
-            items(f.songs, { it.id }) { s -> SongRow(s, d.song == s.id, d.on, saved[s.id]) { used(); focus.clearFocus(); if (d.song == s.id) Nav.now = true else Deck.play(f.songs, s.id, "Search") } }
+            items(f.songs, { it.id }, { 1 }) { s -> SongRow(s) { used(); focus.clearFocus(); if (Tune.song == s.id) Nav.now = true else Deck.play(f.songs, s.id, "Search") } }
             if (lines.isNotEmpty()) item("lyrics") {
                 Column(Modifier.padding(top = 20.dp)) {
                     Title("In the lyrics", Modifier.padding(16.dp, 0.dp, 16.dp, 6.dp), 21.sp)

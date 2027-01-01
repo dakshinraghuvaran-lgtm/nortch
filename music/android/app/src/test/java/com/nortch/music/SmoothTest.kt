@@ -69,22 +69,26 @@ class SmoothTest {
 
     private val out = StringBuilder()
     private fun view() = (rule.onRoot().fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view
-    /** One picture: what has to be built, measured and written down for the screen (ms). */
+    /** One picture: what has to be built, measured and written down for the screen (ms). What's done between two pictures (rows got ready ahead) is counted by itself: a phone does as much of it as fits. */
     private fun frame(): Double {
         val t = System.nanoTime()
         rule.mainClock.advanceTimeByFrame()
+        val u = System.nanoTime()
         shadowOf(android.os.Looper.getMainLooper()).idle()
-        return (System.nanoTime() - t) / 1e6
+        between += (System.nanoTime() - u) / 1e6
+        return (u - t) / 1e6
     }
+    private var between = 0.0
     private fun step(name: String, frames: Int = 30, act: () -> Unit = {}) {
         built.clear()
+        between = 0.0
         val t = System.nanoTime()
         rule.runOnUiThread { act() }
         val first = (System.nanoTime() - t) / 1e6
         val l = List(frames) { frame() }.let { listOf(it[0] + first) + it.drop(1) }
         val s = l.sorted()
         val all = built.values.sum()
-        out.append("%-26s built %6d  worst %6.1f  second %6.1f  middle %5.2f  sum %7.1f   %s\n".format(name, all, s.last(), s[s.size - 2], s[s.size / 2], l.sum(), built.entries.sortedByDescending { it.value }.take(7).joinToString { "${it.key.substringAfterLast("ui.").substringAfterLast('.')} ${it.value}" }))
+        out.append("%-26s built %6d  worst %6.1f  second %6.1f  middle %5.2f  sum %7.1f  between %6.1f   %s\n".format(name, all, s.last(), s[s.size - 2], s[s.size / 2], l.sum(), between, built.entries.sortedByDescending { it.value }.take(7).joinToString { "${it.key.substringAfterLast("ui.").substringAfterLast('.')} ${it.value}" }))
     }
     /** How long the phone's drawing part takes for the picture as it is (on this computer's processor). */
     private fun paint(name: String) {
@@ -104,14 +108,18 @@ class SmoothTest {
         Deck.state.value = DeckState("s4", true, false, lib.songs.take(40).map { it.id }, 4, "Road trip")
         Nav.stack.clear(); Nav.stack.add(View.Home); Nav.side = "song"; Nav.sheet = null; Nav.now = false; Lift.hold(0f)
         rule.mainClock.autoAdvance = false
+        Here.look()
         Composer.setTracer(count)
         val t = System.nanoTime()
         rule.setContent { Look { Box(Modifier.fillMaxSize().background(Ink)) { Inside() } } }
         out.append("first picture %.0f ms, built %d\n".format((System.nanoTime() - t) / 1e6, built.values.sum()))
         repeat(80) { frame(); if (it % 8 == 0) Thread.sleep(20) }
+        // The other places and the big player are built ahead, while nothing else goes on.
+        step("getting the rest ready", 620)
+        val ready = out.length
         // (Twice: the first round is mostly the computer warming up.)
         for (round in 1..3) {
-            if (round < 3) { out.setLength(out.indexOf("\n") + 1) }
+            if (round < 3) out.setLength(ready)
             step("nothing, song playing 3 s", 180)
             step("a friend's song goes on", 20) { put(Cloud.now.copy(members = Cloud.now.members.map { if (it.id == "f1") friend(1, round) else it })) }
             step("my own beat", 20) { put(Cloud.now.copy(mine = Now("s4", 30_000L * round, true, "Phone", now + round))) }
@@ -129,7 +137,14 @@ class SmoothTest {
             step("player up", 50) { Nav.now = true }
             step("player, 2 s", 120)
             step("player down", 50) { Nav.now = false }
+            step("resting", 80)
+            step("player up again", 50) { Nav.now = true }
+            step("player down again", 50) { Nav.now = false }
             step("to Home", 24) { Nav.go(View.Home) }
+            step("an album", 24) { Nav.go(View.Album("Album 5")) }
+            step("its artist", 24) { Nav.go(View.Artist("Singer 5")) }
+            step("back", 24) { Nav.back() }
+            step("back home", 24) { Nav.back() }
         }
         println("==== glass $glass\n$out")
         System.getProperty("shots").let { File(it).mkdirs(); File(it, "smooth-${if (glass) "glass" else "flat"}.txt").writeText(out.toString()) }
@@ -138,13 +153,14 @@ class SmoothTest {
     private fun scroll(name: String) {
         val root = rule.onRoot()
         built.clear()
+        between = 0.0
         val l = ArrayList<Double>()
         root.performTouchInput { down(Offset(centerX, height * 0.7f)) }
         repeat(14) { i -> val t = System.nanoTime(); root.performTouchInput { moveTo(Offset(centerX, height * (0.7f - 0.035f * (i + 1))), 0) }; l += (System.nanoTime() - t) / 1e6 + frame() }
         root.performTouchInput { up() }
         repeat(70) { l += frame() }
         val s = l.sorted()
-        out.append("%-26s built %6d  worst %6.1f  tenth %6.1f  middle %5.2f  sum %7.1f   %s\n".format(name, built.values.sum(), s.last(), s[s.size - 10], s[s.size / 2], l.sum(), built.entries.sortedByDescending { it.value }.take(7).joinToString { "${it.key.substringAfterLast("ui.").substringAfterLast('.')} ${it.value}" }))
+        out.append("%-26s built %6d  worst %6.1f  tenth %6.1f  middle %5.2f  sum %7.1f  between %6.1f   %s\n".format(name, built.values.sum(), s.last(), s[s.size - 10], s[s.size / 2], l.sum(), between, built.entries.sortedByDescending { it.value }.take(7).joinToString { "${it.key.substringAfterLast("ui.").substringAfterLast('.')} ${it.value}" }))
     }
     @Test fun glass() = run(true)
     @Test fun flat() = run(false)

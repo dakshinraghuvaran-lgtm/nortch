@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,14 +23,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,7 +37,6 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -59,9 +56,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -116,12 +113,19 @@ val Body = FontFamily(Font(R.font.figtree_400, FontWeight.Normal), Font(R.font.f
 
 /* ---------------- words ---------------- */
 
-@Composable fun Title(text: String, m: Modifier = Modifier, size: TextUnit = 30.sp, lines: Int = 3, color: Color = Color.Unspecified) =
-    Text(text, m, color, fontSize = size, fontFamily = Head, fontWeight = FontWeight.Bold, lineHeight = size * 1.14, letterSpacing = (-0.3).sp, maxLines = lines, overflow = TextOverflow.Ellipsis)
-@Composable fun Name(text: String, m: Modifier = Modifier, color: Color = Color.Unspecified, size: TextUnit = 15.5.sp, lines: Int = 1) =
-    Text(text, m, color, fontSize = size, fontFamily = Body, fontWeight = FontWeight.SemiBold, maxLines = lines, overflow = TextOverflow.Ellipsis, lineHeight = size * 1.3)
-@Composable fun Small(text: String, m: Modifier = Modifier, color: Color = Soft, size: TextUnit = 13.5.sp, lines: Int = 1, middle: Boolean = false) =
-    Text(text, m, color, fontSize = size, fontFamily = Body, textAlign = if (middle) androidx.compose.ui.text.style.TextAlign.Center else null, maxLines = lines, overflow = TextOverflow.Ellipsis, lineHeight = size * 1.35)
+// (Made once for each size. A color only colors: another one doesn't lay the words out again.)
+private val base by lazy { Typography().bodyLarge.copy(fontFamily = Body, letterSpacing = 0.sp) }
+private val styles = HashMap<Triple<Int, Float, Boolean>, TextStyle>()
+private fun style(kind: Int, size: TextUnit, middle: Boolean = false) = styles.getOrPut(Triple(kind, size.value, middle)) {
+    base.merge(when (kind) {
+        0 -> TextStyle(fontSize = size, fontFamily = Head, fontWeight = FontWeight.Bold, lineHeight = size * 1.14, letterSpacing = (-0.3).sp)
+        1 -> TextStyle(fontSize = size, fontFamily = Body, fontWeight = FontWeight.SemiBold, lineHeight = size * 1.3)
+        else -> TextStyle(fontSize = size, fontFamily = Body, textAlign = if (middle) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Unspecified, lineHeight = size * 1.35)
+    })
+}
+@Composable fun Title(text: String, m: Modifier = Modifier, size: TextUnit = 30.sp, lines: Int = 3, color: Color = Color.Unspecified) { val c = color.takeOrElse { LocalContentColor.current }; BasicText(text, m, style(0, size), overflow = TextOverflow.Ellipsis, maxLines = lines, color = { c }) }
+@Composable fun Name(text: String, m: Modifier = Modifier, color: Color = Color.Unspecified, size: TextUnit = 15.5.sp, lines: Int = 1) { val c = color.takeOrElse { LocalContentColor.current }; BasicText(text, m, style(1, size), overflow = TextOverflow.Ellipsis, maxLines = lines, color = { c }) }
+@Composable fun Small(text: String, m: Modifier = Modifier, color: Color = Soft, size: TextUnit = 13.5.sp, lines: Int = 1, middle: Boolean = false) = BasicText(text, m, style(2, size, middle), overflow = TextOverflow.Ellipsis, maxLines = lines, color = { color })
 
 /* ---------------- things to tap ---------------- */
 
@@ -195,26 +199,6 @@ fun deep(color: Int, most: Float = 0.11f): Color {
     Box(m.clip(CircleShape).background(if (on) Paper else Card2).clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 15.dp, vertical = 8.dp)) { Name(text, color = if (on) Ink else Paper, size = 13.5.sp) }
 
 /* ---------------- pictures ---------------- */
-
-private val dark = Brush.linearGradient(listOf(Color(0xFF2B2833), Color(0xFF1A181F)))
-private val light = Brush.linearGradient(listOf(Color(0x40FFFFFF), Color(0x1FFFFFFF)))
-private val blank get() = if (theme.top == null) dark else light
-
-@Composable fun Cover(path: String?, m: Modifier = Modifier, big: Boolean = false, shape: Shape = RoundedCornerShape(6.dp)) {
-    var pic by remember(path, big) { mutableStateOf(Files.coverNow(path, big) ?: Files.coverNow(path, false)) }
-    LaunchedEffect(path, big) { if (path != null) Files.cover(path, big)?.let { pic = it } }
-    Box(m.clip(shape).background(blank), Alignment.Center) {
-        pic?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } ?: Icon(Icons.Rounded.MusicNote, null, Modifier.fillMaxSize(0.38f), Color(0x3DFFFFFF))
-    }
-}
-
-/** Four covers in one (playlists), or one. */
-@Composable fun Mosaic(songs: List<Song>, m: Modifier = Modifier, shape: Shape = RoundedCornerShape(6.dp), big: Boolean = false) {
-    val c = remember(songs) { songs.asSequence().mapNotNull { it.cover }.distinct().take(4).toList() }
-    if (c.size < 4) return Cover(c.firstOrNull(), m, big, shape)
-    val none = RoundedCornerShape(0.dp)
-    Column(m.clip(shape)) { for (r in 0..1) Row(Modifier.weight(1f)) { for (i in 0..1) Cover(c[r * 2 + i], Modifier.weight(1f).aspectRatio(1f), big, none) } }
-}
 
 /** The switch, on, with music in it. */
 @Composable fun Mark(width: Dp, back: Color = Color.Black) = Canvas(Modifier.size(width, width * 0.6f)) {

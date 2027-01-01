@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -56,7 +55,7 @@ private var spanNow by mutableStateOf("week")
 private class Sums(val span: Span, val bars: List<Bar>, val before: Long, val days: Map<String, Long>, val row: Pair<Int, Int>, val badges: List<Badge>)
 
 @Composable fun Stats() {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     val goal by Prefs.goal.collectAsStateWithLifecycle()
     val all by produceState<List<Play>?>(null, c.plays.size) { value = runCatching { Cloud.playsEver() }.getOrNull() ?: c.plays }
     val v by produceState<Sums?>(null, all, c.song, spanNow) {

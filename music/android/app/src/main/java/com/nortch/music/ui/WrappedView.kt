@@ -96,14 +96,16 @@ private fun hour(h: Int) = "${if (h % 12 == 0) 12 else h % 12} ${if (h < 12) "am
 private class PageOf(val color: Color, val body: @Composable () -> Unit)
 
 @Composable fun Wrapped(year: Int) {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     val plays by produceState<List<Play>?>(null, year) { value = runCatching { Cloud.playsOf(year) }.getOrDefault(emptyList()) }
     val friends by produceState<List<Pair<Member, Share>>>(emptyList(), year) { value = runCatching { Cloud.friendYears(year) }.getOrDefault(emptyList()) }
     val y by produceState<Year?>(null, plays, c.song) { val p = plays; if (p != null) value = withContext(Dispatchers.Default) { yearOf(p, year) { id -> c.song[id]?.let { About(it.artist, it.album, it.ms, it.genre, it.year) } } } }
     LaunchedEffect(y?.ms) { y?.let { if (it.ms > 0) Cloud.shareYear(year, it.share) } }
     val now = y
     if (now == null) return Box(Modifier.fillMaxSize(), Alignment.Center) { Title("Adding up your year…", size = 21.sp) }
-    if (now.plays == 0) return Box(Modifier.fillMaxSize(), Alignment.Center) { Empty("Your $year starts now", "Play some music and this fills up: your top songs, your singers, the hours you listen.") { Pill("Open the library") { Nav.go(View.Library) } } }
+    // (The year before, when there was music in it.)
+    val before = plays.orEmpty().any { it.at < java.util.GregorianCalendar(year, 0, 1).timeInMillis }
+    if (now.plays == 0) return Box(Modifier.fillMaxSize(), Alignment.Center) { Empty("Your $year starts now", "Play some music and this fills up: your top songs, your singers, the hours you listen.") { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Pill("Open the library", main = true) { Nav.go(View.Library) }; if (before) Pill("${year - 1}") { Nav.go(View.Wrapped(year - 1)) } } } }
     val name = c.me?.name.orEmpty()
     val pages = remember(now, friends, c.song, c.gift, c.gifts) { pages(now, c.song, name, friends, year, c.gift, c.gifts) }
     val at = rememberPagerState { pages.size }
@@ -116,7 +118,7 @@ private class PageOf(val color: Color, val body: @Composable () -> Unit)
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(30.dp)).background(Brush.linearGradient(listOf(p.color, p.color.copy(alpha = 0.45f).compositeOver(Ink), Ink))).padding(26.dp), Alignment.Center) { if (at.settledPage == i || at.currentPage == i) Rise { p.body() } }
         }
         Row(Modifier.fillMaxWidth().padding(20.dp, 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Small(if (System.currentTimeMillis() < java.util.GregorianCalendar(year + 1, 0, 1).timeInMillis) "$year so far" else "$year")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { Small(if (year == Clock.year) "$year so far" else "$year"); if (before && year == Clock.year) Pill("${year - 1}") { Nav.go(View.Wrapped(year - 1)) } }
             if (at.currentPage < pages.lastIndex) Pill("Next", main = true) { scope.launch { at.animateScrollToPage(at.currentPage + 1) } }
             else Pill("Share", main = true, icon = Icons.Rounded.Share) { scope.launch { share(ctx, now, c.song, name, year) } }
         }

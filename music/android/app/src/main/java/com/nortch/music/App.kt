@@ -21,6 +21,7 @@ class App : Application() {
         Cloud.start(this)
         Files.start(this)
         Deck.start(this)
+        com.nortch.music.ui.Here.follow(work)
     }
 }
 

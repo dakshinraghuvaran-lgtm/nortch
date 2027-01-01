@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,7 +50,7 @@ object Chosen {
 }
 /** Over the bar at the bottom while songs are being picked. */
 @Composable fun Several(m: Modifier) {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     val songs = Chosen.ids.mapNotNull { c.song[it] }
     val l = c.lists.firstOrNull { it.id == Chosen.list && it.rule == null }
     val own = songs.filter { it.by == c.me?.id }
@@ -106,9 +105,9 @@ val Numbers = KeyboardOptions(keyboardType = KeyboardType.Number)
 
 private var tidyTab by mutableStateOf("twice")
 @Composable fun Tidy() {
-    val c by Cloud.state.collectAsStateWithLifecycle()
-    val d by Deck.state.collectAsStateWithLifecycle()
-    val saved by Files.saved.collectAsStateWithLifecycle()
+    val c = Here
+    val d = Tune
+    val saved = Here.saved
     val twice by produceState<List<List<Song>>?>(null, c.songs) { value = withContext(Dispatchers.Default) { doubles(c.songs) } }
     val miss = remember(c.songs) { linkedMapOf("cover" to c.songs.filter { it.cover == null }, "artist" to c.songs.filter { it.artist.isEmpty() }, "album" to c.songs.filter { it.album.isEmpty() }, "year" to c.songs.filter { it.year == 0 }, "genre" to c.songs.filter { it.genre.isEmpty() }) }
     fun n(k: String, name: String, x: Int) = k to if (x > 0) "$name  $x" else name
@@ -140,14 +139,14 @@ private var tidyTab by mutableStateOf("twice")
         val list = miss.getValue(tidyTab)
         if (list.isEmpty()) { item { Empty("All good", "Every song has one.") }; return@LazyColumn }
         item { Column(Modifier.padding(20.dp, 12.dp), Arrangement.spacedBy(10.dp)) { Small("Choose the ones that belong together, then change them all at once.", lines = 3); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Choose some") { Chosen.start(emptyList()) }; Pill("Choose all ${list.size}") { Chosen.start(list.map { it.id }) } } } }
-        items(list, { it.id }) { s -> SongRow(s, d.song == s.id, d.on, saved[s.id]) { if (d.song == s.id) Nav.now = true else Deck.play(list, s.id, "Tidy up") } }
+        items(list, { it.id }) { s -> SongRow(s) { if (d.song == s.id) Nav.now = true else Deck.play(list, s.id, "Tidy up") } }
     }
 }
 
 /* ---------------- the order of a playlist ---------------- */
 
 @Composable fun Order(id: String) {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     val l = c.lists.firstOrNull { it.id == id }
     if (l == null) { LaunchedEffect(Unit) { Nav.back() }; return }
     val rows = remember(id) { mutableStateListOf<String>().apply { addAll(l.songs.filter { it in c.song }) } }

@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nortch.music.Prefs
 import com.nortch.music.app
+import com.nortch.music.cloud.Known
 import com.nortch.music.cloud.*
 import com.nortch.music.play.*
 import com.nortch.music.say
@@ -41,10 +41,10 @@ import kotlinx.coroutines.*
 // Making and changing playlists, also ones that fill themselves.
 
 /** Its songs right now: the ones put in, or the ones that fit. */
-fun Playlist.all(c: CloudState): List<Song> = rule?.let { smart(it, c.songs, c.song, c.plays, c.liked) } ?: songs.mapNotNull { c.song[it] }
+fun Playlist.all(c: Known): List<Song> = rule?.let { smart(it, c.songs, c.song, c.plays, c.liked) } ?: songs.mapNotNull { c.song[it] }
 
 @Composable fun PickList(songs: List<Song>) = Column {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     Title("Add to playlist", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), 23.sp)
     Line(onClick = { Nav.open { EditList(null, songs) } }) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, Modifier.size(24.dp), Hot); Name("New playlist", color = Hot) }
     Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
@@ -59,7 +59,7 @@ fun Playlist.all(c: CloudState): List<Song> = rule?.let { smart(it, c.songs, c.s
 }
 
 @Composable fun EditList(l: Playlist?, songs: List<Song> = emptyList(), first: Rule? = l?.rule) = Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     var name by remember { mutableStateOf(l?.name.orEmpty()) }
     var together by remember { mutableStateOf(l?.together ?: false) }
     var rule by remember { mutableStateOf(first) }
@@ -95,7 +95,7 @@ private val DAYS = listOf("0" to "Any time", "7" to "Last 7 days", "30" to "Last
 private val PLAYED = listOf("any" to "Played or not", "often" to "Played more than once", "never" to "Not played lately")
 private val ORDERS = listOf("new" to "Newest first", "plays" to "Most played first", "name" to "By name", "mix" to "Mixed, new every day")
 private val MOST = listOf("25" to "25 songs", "50" to "50 songs", "100" to "100 songs", "250" to "250 songs", "0" to "All of them")
-@Composable private fun Rules(r: Rule, c: CloudState, put: (Rule) -> Unit) {
+@Composable private fun Rules(r: Rule, c: Known, put: (Rule) -> Unit) {
     val n = remember(r, c.songs, c.plays, c.liked) { smart(r, c.songs, c.song, c.plays, c.liked).size }
     val who = remember(c.songs) { c.songs.flatMap { singers(it.artist) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } }
     val genres = remember(c.songs) { c.songs.map { it.genre }.filter { it.isNotEmpty() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } }
@@ -127,7 +127,7 @@ private val MOST = listOf("25" to "25 songs", "50" to "50 songs", "100" to "100 
     var genre by remember { mutableStateOf(s.genre) }
     var year by remember { mutableStateOf(if (s.year > 0) "${s.year}" else "") }
     var busy by remember { mutableStateOf(false) }
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     val shown = c.song[s.id] ?: s
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u ->
         if (u != null) { busy = true; work.launch { val ok = Upload.newCover(shown, u); busy = false; say(if (ok) "New cover saved for everyone." else "That picture couldn't be saved. Try again.") } }

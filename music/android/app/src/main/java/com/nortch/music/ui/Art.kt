@@ -67,11 +67,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.Player
 import com.nortch.music.cloud.Files
 import com.nortch.music.cloud.Song
 import com.nortch.music.play.Deck
-import com.nortch.music.play.DeckState
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -126,14 +126,15 @@ private fun blur(p: IntArray, n: Int, by: Int): IntArray {
 
 private val melts = android.util.LruCache<String, Pair<ImageBitmap, ImageBitmap>>(8)
 /** A cover as only its colors: the whole of it, and as a spot. Kept, so it's there at once the next time. */
-internal suspend fun colorsOf(cover: String): Pair<ImageBitmap, ImageBitmap>? = melts[cover] ?: Files.cover(cover, false)?.let { withContext(Dispatchers.Default) { runCatching { it.asAndroidBitmap().let { b -> melt(b) to melt(b, true) } }.getOrNull() } }?.also { melts.put(cover, it) }
+internal suspend fun colorsOf(cover: String): Pair<ImageBitmap, ImageBitmap>? = melts[cover] ?: Files.cover(cover, com.nortch.music.cloud.Fine.Small)?.let { withContext(Dispatchers.Default) { runCatching { it.asAndroidBitmap().let { b -> melt(b) to melt(b, true) } }.getOrNull() } }?.also { melts.put(cover, it) }
 
 /** What the cover melts into. While [moving], the colors drift around slowly (a dozen steps a second are enough for that). */
 @Composable internal fun Melted(s: Song, moving: Boolean = false) {
     val pics by produceState(s.cover?.let { melts[it] }, s.cover) { value = s.cover?.let { colorsOf(it) } }
     val back by animateColorAsState(Color(s.color), tween(900), label = "back")
     val t = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(moving) { while (moving) { delay(80); t.floatValue += 0.08f } }
+    val life = LocalLifecycleOwner.current
+    LaunchedEffect(moving, life) { if (moving) life.whileSeen { while (true) { delay(80); t.floatValue += 0.08f } } }
     Canvas(Modifier.fillMaxSize()) { drawRect(back.copy(alpha = 0.5f).compositeOver(Color(0xFF0A090D))) }
     Crossfade(pics, animationSpec = tween(800), label = "melt") { p -> if (p != null) Canvas(Modifier.fillMaxSize()) { drift(p.first, p.second, t.floatValue) } }
     // (In a bright look the cover's colors get some of it.)
@@ -165,7 +166,8 @@ internal class Spots {
     /** The buttons, on the page of the song and under the words. */
     var keys by mutableFloatStateOf(0f)
     var keysLow by mutableFloatStateOf(0f)
-    fun at(set: (Rect) -> Unit) = Modifier.onGloballyPositioned { c -> page?.takeIf { it.isAttached && c.isAttached }?.let { set(it.localBoundingBoxOf(c, false)) } }
+    // (Whole pixels: while the page moves the sums end in a different last digit each time, and nothing really changed.)
+    fun at(set: (Rect) -> Unit) = Modifier.onGloballyPositioned { c -> page?.takeIf { it.isAttached && c.isAttached }?.let { p -> set(p.localBoundingBoxOf(c, false).let { r -> Rect(r.left.roundToInt().toFloat(), r.top.roundToInt().toFloat(), r.right.roundToInt().toFloat(), r.bottom.roundToInt().toFloat()) }) } }
 }
 
 /** A piece of what's drawn, with round corners ([low]: the ones at the bottom). */
@@ -218,15 +220,18 @@ internal fun Modifier.fadeDown(k: () -> Float) = drawWithContent {
 @Composable internal fun turning(on: Boolean, want: Boolean): State<Float> {
     val angle = remember { mutableFloatStateOf(0f) }
     val speed = remember { floatArrayOf(0f) }
-    LaunchedEffect(on, want) {
+    val life = LocalLifecycleOwner.current
+    LaunchedEffect(on, want, life) {
         if (!want || still) return@LaunchedEffect
-        var last = withFrameNanos { it }
-        while (on || speed[0] > 0.4f) {
-            val now = withFrameNanos { it }
-            val dt = ((now - last) / 1e9f).coerceAtMost(0.1f)
-            last = now
-            speed[0] += ((if (on) 42f else 0f) - speed[0]) * minOf(1f, dt * 2.4f)
-            angle.floatValue = (angle.floatValue + speed[0] * dt) % 360f
+        life.whileSeen {
+            var last = withFrameNanos { it }
+            while (on || speed[0] > 0.4f) {
+                val now = withFrameNanos { it }
+                val dt = ((now - last) / 1e9f).coerceAtMost(0.1f)
+                last = now
+                speed[0] += ((if (on) 42f else 0f) - speed[0]) * minOf(1f, dt * 2.4f)
+                angle.floatValue = (angle.floatValue + speed[0] * dt) % 360f
+            }
         }
     }
     return angle
@@ -235,7 +240,7 @@ internal fun Modifier.fadeDown(k: () -> Float) = drawWithContent {
 /* ---------------- the songs beside this one ---------------- */
 
 /** The song before this one and the one after it. */
-internal fun beside(d: DeckState, song: Map<String, Song>): Pair<Song?, Song?> {
+internal fun beside(d: com.nortch.music.play.Heard, song: Map<String, Song>): Pair<Song?, Song?> {
     val n = d.ids.size
     fun at(i: Int) = (if (n < 2) null else if (i in 0 until n) d.ids[i] else if (d.repeat == Player.REPEAT_MODE_ALL) d.ids[(i + n) % n] else null)?.let { song[it] }
     return at(d.index - 1) to at(d.index + 1)

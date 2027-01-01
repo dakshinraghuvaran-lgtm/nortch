@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,7 +41,7 @@ import kotlinx.coroutines.*
 
 private const val TIME = 10_000L
 @Composable fun Guess() {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     var from by remember { mutableStateOf("known") }
     var game by remember { mutableStateOf<List<Round>?>(null) }
     fun start() {
@@ -62,7 +61,7 @@ private const val TIME = 10_000L
                 Pill("Start", Modifier.fillMaxWidth(), true, Icons.Rounded.PlayArrow) { start() }
             }
         }
-        val board = c.members.filter { it.best > 0 }.sortedByDescending { it.best }
+        val board = c.people.filter { it.best > 0 }.sortedByDescending { it.best }
         if (board.isNotEmpty()) item {
             Column(Modifier.padding(16.dp, 14.dp)) { Panel {
                 Title("Best scores", size = 19.sp)
@@ -119,8 +118,8 @@ private const val TIME = 10_000L
         r.choices.forEach { s ->
             val good = state == "told" && s.id == r.song.id
             val bad = state == "told" && s.id == said && !good
-            var spot by remember { mutableStateOf(Offset.Zero) }
-            Row(Modifier.fillMaxWidth().positioned { spot = it }.graphicsLayer { alpha = if (state == "load" || state == "told" && !good && !bad) 0.45f else 1f }.clip(RoundedCornerShape(18.dp)).background(if (good) Mint.copy(alpha = 0.32f) else if (bad) Bad.copy(alpha = 0.28f) else Card2).clickable(state == "on") { answer(s.id, spot) }.padding(16.dp, 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            val spot = remember { Spot() }
+            Row(Modifier.fillMaxWidth().spot(spot).graphicsLayer { alpha = if (state == "load" || state == "told" && !good && !bad) 0.45f else 1f }.clip(RoundedCornerShape(18.dp)).background(if (good) Mint.copy(alpha = 0.32f) else if (bad) Bad.copy(alpha = 0.28f) else Card2).clickable(state == "on") { answer(s.id, spot.middle) }.padding(16.dp, 11.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { Name(s.title, size = 16.5.sp); Small(s.artist) }
                 if (good) Icon(Icons.Rounded.Check, "Right", Modifier.size(22.dp), Mint) else if (bad) Icon(Icons.Rounded.Close, "Wrong", Modifier.size(22.dp), Bad)
             }

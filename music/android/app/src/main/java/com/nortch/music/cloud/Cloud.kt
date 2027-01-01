@@ -85,16 +85,39 @@ import org.json.JSONObject
 )
 class Taste(val share: Share, val days: Map<String, Long>)
 enum class Phase { Setup, Loading, Out, Code, In }
-@Immutable data class CloudState(
-    val phase: Phase, val me: Member? = null, val email: String = "", val members: List<Member> = emptyList(),
+/** What's known about the music and everyone: as it is at one moment ([CloudState]), or as the screen sees it, part by part ([com.nortch.music.ui.Here]). */
+interface Known {
+    val phase: Phase
+    val me: Member?
+    val email: String
+    val members: List<Member>
+    /** Everyone, without what they're playing. */
+    val people: List<Member>
     /** Newest first. */
-    val songs: List<Song> = emptyList(), val song: Map<String, Song> = emptyMap(), val lists: List<Playlist> = emptyList(),
-    val liked: Map<String, Long> = emptyMap(), /** This month's and last's, newest first. */ val plays: List<Play> = emptyList(), val loaded: Boolean = false,
-    /** What was playing last, when friends don't see it. */ val mine: Now? = null,
-    val notes: List<Note> = emptyList(), /** What someone made for me. */ val gift: Gift? = null, /** What I made for others, by their id. */ val gifts: Map<String, Gift> = emptyMap(),
-) {
+    val songs: List<Song>
+    val song: Map<String, Song>
+    val lists: List<Playlist>
+    val liked: Map<String, Long>
+    /** This month's and last's, newest first. */
+    val plays: List<Play>
+    val loaded: Boolean
+    val notes: List<Note>
+    /** What someone made for me. */
+    val gift: Gift?
+    /** What I made for others, by their id. */
+    val gifts: Map<String, Gift>
     /** Where I left off, on any device. */
-    val left get() = if (me?.quiet == true) mine else me?.now
+    val left: Now?
+}
+@Immutable data class CloudState(
+    override val phase: Phase, override val me: Member? = null, override val email: String = "", override val members: List<Member> = emptyList(),
+    override val songs: List<Song> = emptyList(), override val song: Map<String, Song> = emptyMap(), override val lists: List<Playlist> = emptyList(),
+    override val liked: Map<String, Long> = emptyMap(), override val plays: List<Play> = emptyList(), override val loaded: Boolean = false,
+    /** What was playing last, when friends don't see it. */ val mine: Now? = null,
+    override val notes: List<Note> = emptyList(), override val gift: Gift? = null, override val gifts: Map<String, Gift> = emptyMap(),
+) : Known {
+    override val people get() = members
+    override val left get() = if (me?.quiet == true) mine else me?.now
 }
 
 /**

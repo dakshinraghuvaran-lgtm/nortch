@@ -13,7 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,22 +23,22 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nortch.music.cloud.Known
 import com.nortch.music.cloud.Cloud
-import com.nortch.music.cloud.CloudState
 import com.nortch.music.cloud.Member
 import com.nortch.music.words.dayTitle
 
 // Wishes: a wall for only the two of them, where both write.
 
 /** The other one: who made something special for me, or who I made it for. */
-fun dear(c: CloudState): Member? = c.gift?.from?.let { f -> c.members.firstOrNull { it.id == f } } ?: c.members.firstOrNull { it.id in c.gifts }
-private fun wishes(c: CloudState, other: Member) = c.notes.filter { it.kind == "wish" && (it.from == other.id || it.to == other.id) }
-private fun callOf(c: CloudState, m: Member) = c.gifts[m.id]?.nick?.ifEmpty { null } ?: m.name.substringBefore(' ')
-private val IDEAS = listOf("Happy New Yearrr 🎉", "Youuu and only youuu ♡", "This year I wish for us ", "Happy birthdayyy 🎂", "Thank you for beinggg you 💕", "One day we will ")
+fun dear(c: Known): Member? = c.gift?.from?.let { f -> c.people.firstOrNull { it.id == f } } ?: c.people.firstOrNull { it.id in c.gifts }
+private fun wishes(c: Known, other: Member) = c.notes.filter { it.kind == "wish" && (it.from == other.id || it.to == other.id) }
+private fun callOf(c: Known, m: Member) = c.gifts[m.id]?.nick?.ifEmpty { null } ?: m.name.substringBefore(' ')
+private fun ideas() = listOf("Happy New Yearrr ${Clock.newYear} 🎉", "Youuu and only youuu ♡", "In ${Clock.newYear} I wish for us ", "Happy birthdayyy 🎂", "Thank you for beinggg you 💕", "One day we will ")
 
 /** On the first page. */
 @Composable fun WishCard() {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     val m = dear(c) ?: return
     val all = wishes(c, m)
     val new = all.firstOrNull { it.to == c.me?.id && !it.seen }
@@ -53,7 +52,7 @@ private val IDEAS = listOf("Happy New Yearrr 🎉", "Youuu and only youuu ♡", 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun Wishes() {
-    val c by Cloud.state.collectAsStateWithLifecycle()
+    val c = Here
     val m = dear(c)
     if (m == null) { LaunchedEffect(Unit) { Nav.back() }; return }
     val who = callOf(c, m)
@@ -61,7 +60,7 @@ private val IDEAS = listOf("Happy New Yearrr 🎉", "Youuu and only youuu ♡", 
     val new = all.filter { it.to == c.me?.id && !it.seen }.map { it.id }
     LaunchedEffect(new) { if (new.isNotEmpty()) { rain(12); new.forEach(Cloud::seeNote) } }
     var text by remember { mutableStateOf("") }
-    var spot by remember { mutableStateOf(Offset.Zero) }
+    val spot = remember { Spot() }
     val focus = LocalFocusManager.current
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding().imePadding(), contentPadding = PaddingValues(bottom = Below)) {
         item("top") {
@@ -69,8 +68,8 @@ private val IDEAS = listOf("Happy New Yearrr 🎉", "Youuu and only youuu ♡", 
             Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp)) {
                 Small("Only you and $who can see these.", Modifier.padding(horizontal = 4.dp), size = 15.sp)
                 Field(text, { text = it.take(1000) }, hint = "A wish for $who…", lines = 3)
-                Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { IDEAS.forEach { i -> Chip(i.trim(), false) { text = i } } }
-                Pill("Wish it", Modifier.fillMaxWidth().positioned { spot = it }, true, Icons.Rounded.Favorite, text.isNotBlank()) { Cloud.sendWish(m.id, text); text = ""; focus.clearFocus(); hearts(spot, 16); rain(8); Mood.feel("happy", 5000) }
+                Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { ideas().forEach { i -> Chip(i.trim(), false) { text = i } } }
+                Pill("Wish it", Modifier.fillMaxWidth().spot(spot), true, Icons.Rounded.Favorite, text.isNotBlank()) { Cloud.sendWish(m.id, text); text = ""; focus.clearFocus(); hearts(spot.middle, 16); rain(8); Mood.feel("happy", 5000) }
             }
             Spacer(Modifier.height(14.dp))
         }

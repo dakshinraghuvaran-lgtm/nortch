@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -43,7 +42,7 @@ import kotlinx.coroutines.*
 @Composable fun Sing() {
     val s = nowSong()
     val w by Lyrics.state.collectAsStateWithLifecycle()
-    val d by Deck.state.collectAsStateWithLifecycle()
+    val d = Tune
     val mood by Prefs.mood.collectAsStateWithLifecycle()
     if (s == null) { LaunchedEffect(Unit) { Nav.sing = false }; return }
     LaunchedEffect(s.id) { Lyrics.show(s) }

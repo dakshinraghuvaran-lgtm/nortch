@@ -24,9 +24,9 @@ import java.util.Locale
 
 /** What was played, and what came into the cloud, day by day. */
 @Composable fun Recent() {
-    val c by Cloud.state.collectAsStateWithLifecycle()
-    val d by Deck.state.collectAsStateWithLifecycle()
-    val saved by Files.saved.collectAsStateWithLifecycle()
+    val c = Here
+    val d = Tune
+    val saved = Here.saved
     val added = Nav.recentTab == "added"
     val now = remember(c.plays, c.songs) { System.currentTimeMillis() }
     val played = remember(c.plays, c.song) { playedDays(c.plays, { it in c.song }, now).map { (day, l) -> day to l.map { it to c.song.getValue(it.song) } } }
@@ -38,12 +38,12 @@ import java.util.Locale
         if (added) new.forEach { (day, l) ->
             item("d$day") { Day(day) }
             // (Whoever brought it shows at the end of the row.)
-            items(l, { it.id }) { s -> SongRow(s, d.song == s.id, d.on, saved[s.id], tag = { c.members.firstOrNull { it.id == s.by }?.let { Person(it, 22.dp) } }) { if (d.song == s.id) Nav.now = true else Deck.play(l, s.id, "Added $day") } }
+            items(l, { it.id }) { s -> SongRow(s, tag = { c.people.firstOrNull { it.id == s.by }?.let { Person(it, 22.dp) } }) { if (d.song == s.id) Nav.now = true else Deck.play(l, s.id, "Added $day") } }
         } else {
             if (played.isEmpty()) item { Empty("Nothing played yet", "Every song you play shows here, day by day.") { Face("dance", size = 28.sp) } }
             played.forEach { (day, l) ->
                 item("d$day") { Day(day) }
-                items(l, { day + it.first.song }) { (h, s) -> SongRow(s, d.song == s.id, d.on, saved[s.id], tag = { Small((if (h.times > 1) "${h.times}\u00d7   " else "") + clock.format(Date(h.at)).lowercase(), size = 12.sp) }) { if (d.song == s.id) Nav.now = true else Deck.play(l.map { it.second }, s.id, "Recently played") } }
+                items(l, { day + it.first.song }) { (h, s) -> SongRow(s, tag = { Small((if (h.times > 1) "${h.times}\u00d7   " else "") + clock.format(Date(h.at)).lowercase(), size = 12.sp) }) { if (d.song == s.id) Nav.now = true else Deck.play(l.map { it.second }, s.id, "Recently played") } }
             }
         }
     }
