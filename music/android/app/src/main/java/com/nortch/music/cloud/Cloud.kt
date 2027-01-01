@@ -162,6 +162,8 @@ internal fun theirs(all: List<Member>, me: String?, given: Gift?, made: Map<Stri
 }
 /** The two of them: who made something special, and whom it's for. The pink look and the hearts are only theirs. */
 fun both(c: Known): Boolean = studio(c) || c.gift != null || c.gifts.isNotEmpty()
+/** Whether two figures dance, and not one: only for the two, each as they like. (Whom it was made for turns it on in Settings.) */
+fun duo(c: Known, chosen: Boolean? = com.nortch.music.Prefs.duo.value): Boolean = both(c) && (chosen ?: (c.gift == null))
 
 private var sung: Pair<List<Song>, Set<String>> = emptyList<Song>() to emptySet()
 /** Someone who sings in more than one of our songs, or whom everybody knows. */

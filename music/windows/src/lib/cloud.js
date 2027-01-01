@@ -64,6 +64,8 @@ export const studio = (v = cloud.get()) => !!v.keeper && v.keeper === v.me?.id;
 export const mayAdd = (v = cloud.get()) => !v.keeper || studio(v);
 /** The two of them: who made something special, and whom it's for. The pink look and the hearts are only theirs. */
 export const both = (v = cloud.get()) => studio(v) || !!v.gift || Object.keys(v.gifts).length > 0;
+/** Whether two figures dance, and not one: only for the two, each as they like. (Whom it was made for turns it on in Settings.) */
+export const duo = (v = cloud.get(), chosen = prefs.get().duo) => both(v) && (chosen ?? !v.gift);
 export const useBoth = () => cloud.use((v) => both(v));
 export const useMayAdd = () => cloud.use((v) => mayAdd(v));
 

@@ -556,6 +556,7 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
     }
     val dancer by Prefs.dancer.collectAsStateWithLifecycle()
     Row(Modifier.clickable(null, null) { Prefs.dancer(!dancer) }, verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("The figure that dances"); Small("It moves to the beat beside your songs, and sings along.", lines = 2) }; Check(dancer) { Prefs.dancer(it) } }
+    Duo()
     val drift by Prefs.drift.collectAsStateWithLifecycle()
     Row(Modifier.clickable(null, null) { Prefs.drift(!drift) }, verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Moving colors"); Small("The cover's colors drift behind the song. Off saves battery.", lines = 2) }; Check(drift) { Prefs.drift(it) } }
 }

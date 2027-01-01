@@ -14,6 +14,7 @@ import { COLORS, PINKS } from "./Gift.jsx";
 import { Asked, askLink, AskPage } from "./Link.jsx";
 import { LookPicker } from "./art.jsx";
 import { useSong } from "./Island.jsx";
+import { useDear } from "./Wish.jsx";
 
 const ROOM = 10e9; // Cloudflare R2, free
 const STEP = { wait: "Waiting", read: "Reading", shrink: "Making it smaller", send: "Sending", done: "In your cloud", have: "Already in your cloud", bad: "" };
@@ -54,7 +55,7 @@ function Adding() {
 const Item = ({ name, about, children }) => <div className="item"><span><b>{name}</b>{about && <small>{about}</small>}</span>{children}</div>;
 
 export function Settings() {
-  const { me, members, songs, gift } = cloud.use(), two = useBoth();
+  const { me, members, songs, gift } = cloud.use(), two = useBoth(), dear = useDear();
   const p = prefs.use(), kept = saved.use(), busy = waiting.use((w) => w.n);
   const playing = useSong(), [name, setName] = useState(me.name || "");
   const [user, setMine] = useState(me.user || "");
@@ -93,6 +94,7 @@ export function Settings() {
       <Item name="Player look" about="How the cover shows in the big player." />
       <LookPicker s={playing || songs.find((s) => s.cover)} />
       <Item name="The figure that dances" about="It dances to your songs on the first page, and sings the words."><input type="checkbox" checked={p.dancer} aria-label="The figure that dances" onChange={(e) => prefs.set({ dancer: e.target.checked })} /></Item>
+      {two && <Item name="Two figures" about={`You and ${dear?.who || "the other one"} dance together. Off: only one dances.`}><input type="checkbox" checked={p.duo ?? !gift} aria-label="Two figures" onChange={(e) => prefs.set({ duo: e.target.checked })} /></Item>}
       <Item name="Moving colors" about="The cover's colors drift behind the song."><input type="checkbox" checked={p.drift} aria-label="Moving colors" onChange={(e) => prefs.set({ drift: e.target.checked })} /></Item>
       <Item name="Pure black" about="No color in the background."><input type="checkbox" checked={p.black} aria-label="Pure black" onChange={(e) => prefs.set({ black: e.target.checked })} /></Item>
       <Item name="Liquid glass" about="Turn it off if this PC feels slow."><input type="checkbox" checked={p.glass} aria-label="Liquid glass" onChange={(e) => prefs.set({ glass: e.target.checked })} /></Item>

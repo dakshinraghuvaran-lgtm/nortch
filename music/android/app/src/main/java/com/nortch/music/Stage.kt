@@ -28,6 +28,7 @@ import com.nortch.music.cloud.Cloud
 import com.nortch.music.cloud.Files
 import com.nortch.music.cloud.Known
 import com.nortch.music.cloud.both
+import com.nortch.music.cloud.duo
 import com.nortch.music.play.Deck
 import com.nortch.music.ui.APART
 import com.nortch.music.ui.FLOOR
@@ -192,8 +193,8 @@ internal object Dancing {
     }
     private fun step(v: RemoteViews, x: Floor, f: Face, vibe: String, her: Boolean, name: String, sung: Boolean) = move(x, f, Painted(x.two, her, both(Cloud.now)), vibe, name, sung).forEachIndexed { i, b -> v.setImageViewBitmap(FRAMES[i], b) }
 
-    /** (Two of them only for the two: everyone else has one.) */
-    fun floor(c: Known, w: Int, h: Int) = Floor(w, h, Widget.sharp(w, h), both(c) && w >= 150)
+    /** (Two of them only for the two, if they like: everyone else has one.) */
+    fun floor(c: Known, w: Int, h: Int) = Floor(w, h, Widget.sharp(w, h), duo(c) && w >= 150)
     /** Everything on it. */
     fun make(c: Known, x: Floor, f: Face, vibe: String, on: Boolean, text: Pair<String, String>?, side: Int = 0, name: String = movesOf(vibe, x.two).first()): RemoteViews {
         val v = RemoteViews(app.packageName, R.layout.widget_dance)
@@ -233,7 +234,7 @@ internal object Dancing {
         val s = d.song?.let { c.song[it] } ?: Widget.last()
         val vibe = vibeNow(s)
         val sizes = ids.associateWith { Widget.size(m, it) }
-        val key = "$sizes ${s?.id} ${s?.title} ${s?.artist} ${s?.cover} ${s?.color} ${d.on} $vibe ${Widget.color(c)} ${Widget.thick()} ${Widget.sings()} ${both(c)} ${c.gift?.color} ${Prefs.wears.value} ${Widget.moment} ${if (d.on) "" else Widget.hello(c)}"
+        val key = "$sizes ${s?.id} ${s?.title} ${s?.artist} ${s?.cover} ${s?.color} ${d.on} $vibe ${Widget.color(c)} ${Widget.thick()} ${Widget.sings()} ${both(c)} ${duo(c)} ${c.gift?.color} ${Prefs.wears.value} ${Widget.moment} ${if (d.on) "" else Widget.hello(c)}"
         if (!all && key == was) return
         was = key
         val now = Singing.now(s)

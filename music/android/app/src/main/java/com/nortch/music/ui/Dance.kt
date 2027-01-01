@@ -182,7 +182,7 @@ internal class Voice(private val pen: TextMeasurer) {
 internal class Pair2(val name: String, val own: String, val together: Boolean, val mine: String)
 @Composable internal fun pair(s: Song?): Pair2? {
     val c = Here
-    if (!com.nortch.music.cloud.both(c)) return null
+    if (!com.nortch.music.cloud.duo(c, Prefs.duo.collectAsStateWithLifecycle().value)) return null
     val o: Member = dear(c) ?: return null
     val now = o.now
     return Pair2(c.gifts[o.id]?.nick?.ifEmpty { null } ?: o.name.substringBefore(' '), c.gift?.nick?.ifEmpty { null } ?: c.me?.name?.substringBefore(' ').orEmpty(), now?.on == true && System.currentTimeMillis() - now.at < 100_000 && (s == null || now.song == s.id), if (c.gift != null) "her" else "him")
@@ -198,6 +198,7 @@ internal class Pair2(val name: String, val own: String, val together: Boolean, v
     val on = Tune.on && s != null
     val how = vibe(s)
     val two = if (kind == "one") null else pair(s)
+    val dears = com.nortch.music.cloud.both(Here); val hers = Here.gift != null
     val b = rememberBeing { "calm" }
     val wears by Prefs.wears.collectAsStateWithLifecycle()
     val w by Lyrics.state.collectAsStateWithLifecycle()
@@ -212,7 +213,7 @@ internal class Pair2(val name: String, val own: String, val together: Boolean, v
         a.sings = { voice.age(false) }
         b.sings = { voice.age(true) }
         // (Hers wears what she picked. His is the one with the headphones.)
-        if (two != null) { val her = wears.ifEmpty { "bow" }; if (two.mine == "her") { a.wears = her; b.wears = "phones" } else { a.wears = "phones"; b.wears = "bow" } }
+        if (two != null) { val her = wears.ifEmpty { "bow" }; if (two.mine == "her") { a.wears = her; b.wears = "phones" } else { a.wears = "phones"; b.wears = "bow" } } else if (dears) a.wears = if (hers) wears else "phones"
         for (x in listOf(a, b)) { x.body = body; x.limbs.vibe = how; x.limbs.apart = if (two != null) APART else 0f; if (still) x.stand() }
         b.leads = false
         b.limbs.mirror = true
@@ -261,6 +262,14 @@ internal class Pair2(val name: String, val own: String, val together: Boolean, v
         }
         if (touch != Modifier) Box((if (kind == "strip") Modifier.fillMaxHeight().fillMaxWidth(0.52f) else Modifier.fillMaxSize()).then(touch))
     }
+}
+/** One or two of them: only the two are asked. */
+@Composable internal fun Duo() {
+    val c = Here
+    if (!com.nortch.music.cloud.both(c)) return
+    val on = com.nortch.music.cloud.duo(c, Prefs.duo.collectAsStateWithLifecycle().value)
+    val who = dear(c)?.let { c.gifts[it.id]?.nick?.ifEmpty { null } ?: it.name.substringBefore(' ') } ?: "the other one"
+    Switched("Two figures", "You and $who dance together, in the app and on the widget. Off: only one dances.", on) { Prefs.duo(it) }
 }
 /** How far hands may reach past it. */
 private val EDGE = 28.dp

@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MoreHorizontal } from "lucide-react";
 import { beatsOf, ear, listen } from "../lib/beat.js";
-import { both, cloud } from "../lib/cloud.js";
+import { both, cloud, duo } from "../lib/cloud.js";
 import { lineAt, singable } from "../lib/lrc.js";
 import { lyrics } from "../lib/lyrics.js";
 import { deck, toggle, where } from "../lib/player.js";
@@ -104,8 +104,8 @@ class Voice {
 
 /** Whom there are two figures for, if there's anyone: what each is called, and whether they hear this song right now too. */
 function usePair(s) {
-  const x = useDear(), v = cloud.use();
-  if (!x || !both(v)) return null;
+  const x = useDear(), v = cloud.use(), chosen = prefs.use((p) => p.duo);
+  if (!x || !duo(v, chosen)) return null;
   const now = x.m.now;
   return { her: !!v.gift, names: [v.gift?.nick || v.me.name?.split(" ")[0] || "", x.who], together: !!now?.on && Date.now() - now.at < 100000 && (!s || now.song === s.id) };
 }
@@ -144,7 +144,7 @@ function stage(back, front, kind, now) {
     const s = now(), two = !!s.pair;
     voice.set(s.rows); voice.two = two;
     for (const x of [a, b]) { x.two = two; if (x.vibe !== s.vibe) { x.vibe = s.vibe; x.left = 0; } if (x.dancing !== s.on) { x.dancing = s.on; if (!s.on) x.rest(); } }
-    a.wears = two ? (s.pair.her ? "bow" : "phones") : ""; b.wears = two ? (s.pair.her ? "phones" : "bow") : "";
+    a.wears = two ? (s.pair.her ? "bow" : "phones") : s.wears || ""; b.wears = two ? (s.pair.her ? "phones" : "bow") : "";
   };
   const frame = (t) => {
     f = 0;
@@ -194,7 +194,9 @@ export function Show({ s, kind, on, poke }) {
   const vibe = useVibe(s), pair = usePair(s), shown = lyrics.use((l) => (l.song === s.id && l.shown?.synced ? l.shown : null));
   const rows = useMemo(() => (shown ? singable(shown.lines, s.ms) : []), [shown, s.ms]);
   const back = useRef(), front = useRef(), st = useRef(), know = useRef();
-  know.current = { id: s.id, on, vibe, pair, rows };
+  // (By itself it still wears what it wears beside the other one.)
+  const wears = cloud.use((v) => (!both(v) ? "" : v.gift ? "bow" : "phones"));
+  know.current = { id: s.id, on, vibe, pair, rows, wears };
   useEffect(() => { st.current = stage(back.current, front.current, kind, () => know.current); if (window.__stage) window.__stage(st.current, kind); return () => st.current.end(); }, [kind]);
   useEffect(() => { if (on) listen(s, () => heard.set((h) => ({ n: h.n + 1 }))); }, [s.id, on]);
   useEffect(() => st.current.wake());

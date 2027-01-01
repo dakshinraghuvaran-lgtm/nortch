@@ -43,6 +43,7 @@ export const prefs = kept("prefs", {
   black: false, // pure black
   look: "full", // the big player: full | frame | record
   dancer: true, // the figure that dances on the first page
+  duo: null, // the other one of the two dances along; null: not chosen yet (cloud.js)
   vibes: {}, // what it was told to dance to a song: { song: love | fire | party | calm | sad }
   icon: "pink", // the app's color on the outside: pink | blue
   drift: true, // the cover's colors move behind it

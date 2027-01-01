@@ -274,6 +274,7 @@ internal fun LazyListScope.songs(all: List<Song>, from: String, list: Playlist? 
                 }
                 Switched("Pure black", "Saves battery on most screens.", Prefs.black.collectAsStateWithLifecycle().value) { Prefs.black(it) }
                 Go("Player look", "Full cover, framed, or a record that spins.") { Nav.open { Looks() } }
+                Duo()
                 Switched("Liquid glass", "The small player and the bar float like glass. Turn it off if your phone gets slow.", glass) { Prefs.glass(it) }
                 Title("Lyrics letters", Modifier.padding(top = 14.dp), 19.sp)
                 Tabs(listOf("auto" to "Auto", "latin" to "English", "native" to "As written", "both" to "Both"), letters, Modifier.horizontalScroll(rememberScrollState())) { Prefs.letters(it) }

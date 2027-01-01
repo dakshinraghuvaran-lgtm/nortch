@@ -69,6 +69,9 @@ object Prefs {
     /** The figure that dances beside the songs. */
     val dancer by lazy { MutableStateFlow(box.getBoolean("dancer", true)) }
     fun dancer(v: Boolean) { dancer.value = v; box.edit().putBoolean("dancer", v).apply() }
+    /** Whether the other one of the two dances along; null: not chosen yet (see [com.nortch.music.cloud.duo]). */
+    val duo by lazy { MutableStateFlow(if (box.contains("duo")) box.getBoolean("duo", false) else null) }
+    fun duo(v: Boolean) { duo.value = v; box.edit().putBoolean("duo", v).apply(); Widget.update() }
     /** How it dances to a song, where somebody told it: song → love | fire | party | calm | sad. */
     val vibes by lazy { MutableStateFlow(box.getString("vibes", "")!!.split('\n').mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()) }
     fun vibe(song: String, v: String) { vibes.value = if (v.isEmpty()) vibes.value - song else vibes.value + (song to v); put("vibes", vibes.value.entries.joinToString("\n") { "${it.key}\t${it.value}" }) }

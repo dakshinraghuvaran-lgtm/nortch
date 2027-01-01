@@ -341,13 +341,16 @@ abstract class Shots {
         d.copy(songs = s, song = s.associateBy { it.id }, lists = d.lists + Playlist("p3", "a", "Long drives", false, listOf("s0", "s2"), now, listOf("Far Lights|Somebody New", "Second Sunday|The Paper Cups"), from = "playlist:x") + Playlist("p4", "a", "Empty one", false, emptyList(), now))
     }
     /** The figure that dances: a moment of it, [n] pictures after the words began. */
-    private fun dance(name: String, how: String, state: CloudState? = null, pink: Boolean = false, full: Boolean = true, look: String = "dance", said: Boolean = true, playing: Boolean = true) =
-        shot(name, full = full, look = look, playing = playing, wait = 1500) { put(state ?: demo().copy(gift = null)); if (pink) pink(); Prefs.vibe("s4", how); if (said) words() else com.nortch.music.words.Lyrics.state.value = com.nortch.music.words.Words("s4", "none"); at(7000); after = { for (t in listOf(7400L, 7900L, 8500L, 8900L)) { rule.runOnUiThread { at(t) }; repeat(14) { rule.mainClock.advanceTimeByFrame(); Thread.sleep(4) } }; Prefs.vibe("s4", "") } }
+    private fun dance(name: String, how: String, state: CloudState? = null, pink: Boolean = false, full: Boolean = true, look: String = "dance", said: Boolean = true, playing: Boolean = true, duo: Boolean? = true) =
+        try { shot(name, full = full, look = look, playing = playing, wait = 1500) { Prefs.duo.value = duo; put(state ?: demo().copy(gift = null)); if (pink) pink(); Prefs.vibe("s4", how); if (said) words() else com.nortch.music.words.Lyrics.state.value = com.nortch.music.words.Words("s4", "none"); at(7000); after = { for (t in listOf(7400L, 7900L, 8500L, 8900L)) { rule.runOnUiThread { at(t) }; repeat(14) { rule.mainClock.advanceTimeByFrame(); Thread.sleep(4) } }; Prefs.vibe("s4", "") } } } finally { Prefs.duo.value = null }
     @Test fun danceHome() = dance("dance-home", "party", full = false, look = "")
     @Test fun danceHomeFire() = dance("dance-home-fire", "fire", full = false, look = "")
     @Test fun danceHomeWait() = dance("dance-home-wait", "calm", full = false, look = "", playing = false)
     @Test fun danceHomeTitle() = dance("dance-home-title", "calm", full = false, look = "", said = false)
     @Test fun danceHers() = dance("dance-hers", "love", hers(), true, false, "")
+    /** As it is at first for whom it's made for: one. */
+    @Test fun danceHersOne() = dance("dance-hers-one", "love", hers(), true, false, "", duo = null)
+    @Test fun danceStageOne() = dance("dance-stage-one", "love", hers(), true, duo = null)
     @Test fun danceHersFire() = dance("dance-hers-fire", "fire", hers(), true, false, "")
     @Test fun danceStage() = dance("dance-stage", "party")
     @Test fun danceStageFire() = dance("dance-stage-fire", "fire")
