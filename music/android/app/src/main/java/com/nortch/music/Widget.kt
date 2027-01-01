@@ -107,7 +107,7 @@ open class Widget : AppWidgetProvider() {
             val own = c.gift?.color?.let { runCatching { android.graphics.Color.parseColor(it) }.getOrNull() } ?: if (c.gift?.look == "pink") 0xFFFF8FB1.toInt() else 0xFFFF7A59.toInt()
             val (wall, light) = if (color == "clear" || color == "wall") wall() else 0 to false
             return Face(
-                s?.title ?: "Toggle", s?.artist?.ifEmpty { null } ?: if (s == null) "Tap to open" else "", s?.ms ?: 0, cover,
+                s?.title ?: "three4", s?.artist?.ifEmpty { null } ?: if (s == null) "Tap to open" else "", s?.ms ?: 0, cover,
                 if (both(c)) own else hex ?: if ((color == "song" || color == "art") && s != null) s.color else own,
                 when (color) { "clear" -> null; "wall" -> wall; "song", "art" -> s?.color ?: own; "night" -> 0xFF14121A.toInt(); "milk" -> 0xFFFFFFFF.toInt(); else -> hex },
                 when (color) { "clear" -> 0.05f + 0.35f * thick; "night" -> 0.35f + 0.6f * thick; "milk" -> 0.4f + 0.55f * thick; else -> 0.25f + 0.7f * thick }, color == "milk" || color == "clear" && light,
@@ -295,7 +295,7 @@ open class Widget : AppWidgetProvider() {
             More.update()
             main.postDelayed({ moment = null; if (sings) Singing.go(); More.update() }, 4200)
         }
-        internal fun open(code: Int, side: String): PendingIntent = PendingIntent.getActivity(app, code, Intent(app, MainActivity::class.java).putExtra("now", side.isNotEmpty()).putExtra("side", side), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        internal fun open(code: Int, side: String): PendingIntent = PendingIntent.getActivity(app, code, Intent(app, AppActivity::class.java).putExtra("now", side.isNotEmpty()).putExtra("side", side), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         /** The same as a headset's button: it also starts the music with the app closed. (Only play works this way, Media3 drops the others.) */
         fun play(): PendingIntent = PendingIntent.getBroadcast(app, 5, Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(ComponentName(app, MediaButtonReceiver::class.java)).putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 

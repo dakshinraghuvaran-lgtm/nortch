@@ -74,7 +74,7 @@ class WakeActivity : ComponentActivity() {
                 Pill("I'm awake", Modifier.fillMaxWidth(), true, Icons.Rounded.WbSunny) { WakeService.stop() }
                 Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(10.dp)) {
                     Pill("${Wake.SNOOZE} more minutes", Modifier.weight(1f)) { Wake.snooze() }
-                    if (s != null) Pill("Keep playing", Modifier.weight(1f)) { val was = WakeService.stop(); if (was != null) { Deck.connect(app); Deck.play(Wake.songs(Wake.alarm.value.from).let { l -> if (l.any { it.id == was.first.id }) l else listOf(was.first) }, was.first.id, "Good morning", was.second) }; startActivity(android.content.Intent(this@WakeActivity, MainActivity::class.java)) }
+                    if (s != null) Pill("Keep playing", Modifier.weight(1f)) { val was = WakeService.stop(); if (was != null) { Deck.connect(app); Deck.play(Wake.songs(Wake.alarm.value.from).let { l -> if (l.any { it.id == was.first.id }) l else listOf(was.first) }, was.first.id, "Good morning", was.second) }; startActivity(android.content.Intent(this@WakeActivity, AppActivity::class.java)) }
                 }
             }
         }

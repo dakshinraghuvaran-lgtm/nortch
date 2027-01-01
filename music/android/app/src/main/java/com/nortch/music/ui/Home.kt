@@ -201,6 +201,7 @@ internal class First(c: CloudState, old: First?, private val part: Int, now: Lon
         }
         if (c.gift == null) item("dances") { Dances() }
         item("jar") { c.gift?.let { JarCard(it) } }
+        item("chats") { Chats() }
         item("two") { ForTwo() }
         item("wishes") { WishCard() }
         item("came") { Came() }

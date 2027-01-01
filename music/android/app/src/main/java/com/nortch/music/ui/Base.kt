@@ -46,6 +46,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -57,7 +58,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -213,22 +224,51 @@ fun deep(color: Int, most: Float = 0.11f): Color {
 
 /* ---------------- pictures ---------------- */
 
-/** The app's picture: a hand like a claw holds a burning heart, and its aura burns behind it. [fly]: it moves. */
-@Composable fun Mark(width: Dp, fly: Boolean = false) {
-    val fire = androidx.compose.ui.graphics.ImageBitmap.imageResource(com.nortch.music.R.drawable.ink_fire)
-    val hand = androidx.compose.ui.graphics.ImageBitmap.imageResource(com.nortch.music.R.drawable.ink_hand)
-    val hearts = androidx.compose.ui.graphics.ImageBitmap.imageResource(com.nortch.music.R.drawable.ink_hearts)
-    // (The flames lick up, and the hearts float.)
-    val t = if (fly && !still) rememberInfiniteTransition(label = "hearts").animateFloat(0f, 1f, infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "hearts") else null
-    Canvas(Modifier.size(width).clip(RoundedCornerShape(width * 0.27f))) {
-        val k = t?.value ?: 0f
-        val w = size.width.toInt(); val h = size.height.toInt()
-        val up = (h * 0.07f * k).toInt()
-        drawImage(fire, IntOffset.Zero, IntSize(fire.width, fire.height), IntOffset(0, -up), IntSize(w, h + up), filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
-        drawImage(hand, IntOffset.Zero, IntSize(hand.width, hand.height), IntOffset.Zero, IntSize(w, h), filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
-        drawImage(hearts, IntOffset.Zero, IntSize(hearts.width, hearts.height), IntOffset(0, (h * (0.012f - 0.035f * k)).toInt()), IntSize(w, h), filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
+/** The logo's line, as it's written: a 3 that becomes a 4. (The same curves as in music/logo/draw.py.) */
+private val LINE = floatArrayOf(-.165f, -.262f, -.13f, -.345f, -.06f, -.372f, .01f, -.372f, .175f, -.372f, .19f, -.185f, -.035f, -.15f, .12f, -.155f, .215f, -.065f, .150f, .030f, .085f, .120f, -.115f, .115f, -.195f, .205f, -.245f, .262f, -.185f, .292f, -.115f, .288f, .02f, .281f, .12f, .272f, .225f, .243f)
+private val STEM = floatArrayOf(.085f, .118f, .078f, .20f, .066f, .29f, .060f, .385f)
+private fun written(l: FloatArray, w: Float): Path {
+    fun x(i: Int) = (0.5f + l[i] * 1.14f) * w
+    fun y(i: Int) = (0.5f + l[i + 1]) * w
+    val p = Path()
+    p.moveTo(x(0), y(0))
+    for (i in 2 until l.size step 6) p.cubicTo(x(i), y(i), x(i + 2), y(i + 2), x(i + 4), y(i + 4))
+    return p
+}
+/** The app's picture: one line on one color. [fly]: it writes itself, and then it sways a little, one two three. */
+@Composable fun Mark(width: Dp, fly: Boolean = false, color: String = com.nortch.music.Prefs.icon.collectAsState().value) {
+    val line = androidx.compose.ui.graphics.ImageBitmap.imageResource(com.nortch.music.R.drawable.ink_line)
+    val back by animateColorAsState(if (color == "blue") BLUE_ICON else PINK_ICON, tween(300), label = "icon")
+    val part = remember { androidx.compose.animation.core.Animatable(if (fly && !still) 0f else 1f) }
+    LaunchedEffect(Unit) { part.animateTo(1f, tween(1500, 120, FastOutSlowInEasing)) }
+    val sway = if (fly && !still) rememberInfiniteTransition(label = "waltz").animateFloat(0f, 3f, infiniteRepeatable(tween(2100, easing = androidx.compose.animation.core.LinearEasing)), label = "waltz") else null
+    Canvas(Modifier.size(width).clip(RoundedCornerShape(width * 0.25f)).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+        val w = size.width
+        drawRect(back)
+        // (The first beat is the strong one.)
+        val b = sway?.value ?: 0f
+        val turn = kotlin.math.sin(b / 3f * 2 * Math.PI.toFloat()) * 2.2f * part.value
+        val k = 1f + 0.035f * kotlin.math.exp(-5f * (b % 3f)) * part.value
+        rotate(turn) { scale(k) {
+            fun ink() = drawImage(line, IntOffset.Zero, IntSize(line.width, line.height), IntOffset.Zero, IntSize(w.toInt(), size.height.toInt()), filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
+            if (part.value >= 1f) ink() else {
+                val m = PathMeasure()
+                // What's written so far.
+                val so = Path()
+                val one = part.value / 0.82f
+                m.setPath(written(LINE, w), false); m.getSegment(0f, m.length * one.coerceIn(0f, 1f), so, true)
+                if (one > 1f) { m.setPath(written(STEM, w), false); m.getSegment(0f, m.length * ((part.value - 0.82f) / 0.18f).coerceIn(0f, 1f), so, true) }
+                drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint())
+                drawPath(so, Color.Black, style = Stroke(w * 0.125f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint().apply { blendMode = BlendMode.SrcIn })
+                ink()
+                drawContext.canvas.restore(); drawContext.canvas.restore()
+            }
+        } }
     }
 }
+val PINK_ICON = Color(0xFFF2A1BC)
+val BLUE_ICON = Color(0xFF8FB7EA)
 
 /** A person: their first letter in their color. */
 @Composable fun Person(m: Member?, size: Dp = 44.dp) = Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(listOf(Color.hsl((m?.hue ?: 0).toFloat(), 0.62f, 0.66f), Color.hsl(((m?.hue ?: 0) + 40f) % 360, 0.55f, 0.44f)))), Alignment.Center) {
@@ -269,6 +309,9 @@ sealed interface View {
     data class Genre(val name: String) : View
     /** The ten years from [from]. */
     data class Decade(val from: Int) : View
+    /** Talking to a friend, and the photos of it. */
+    data class Chat(val id: String) : View
+    data class Photos(val id: String) : View
     /** A playlist's songs, to drag. */
     data class Order(val id: String) : View
 }

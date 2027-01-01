@@ -97,7 +97,7 @@ internal fun copy(t: String, said: String = "Copied.") { app.getSystemService(an
     Small("In Spotify, YouTube Music or Echo: open the playlist, tap Share, then Copy link. Paste it here.", size = 15.sp, lines = 3)
     Field(text, { text = it }, hint = "open.spotify.com/playlist/\u2026", keys = KeyboardOptions(imeAction = ImeAction.Done), done = KeyboardActions { focus.clearFocus(); if (!isLink(text)) say("That's not a link from Spotify or YouTube Music.") }, before = { Icon(Icons.Rounded.Link, null, Modifier.size(22.dp), Soft) })
     Pill("Paste the link", Modifier.fillMaxWidth(), true, Icons.Rounded.ContentPaste) { copied().let { if (isLink(it)) text = it else say("No link was copied yet.") } }
-    Small("Or there: Share, More, Toggle. Then the playlist makes itself.", size = 14.sp, lines = 2)
+    Small("Or there: Share, More, three4. Then the playlist makes itself.", size = 14.sp, lines = 2)
     Small("You have a file instead?", Modifier.clip(CircleShape).clickable { Nav.shut(); Nav.go(View.Bring) }.padding(vertical = 8.dp), Hot, 15.sp)
 }
 
@@ -125,7 +125,7 @@ private fun make(x: Matched, name: String, old: String?): String {
         val own = s != null && s.here.isNotEmpty() && brings
         LaunchedEffect(own) { if (own) Upload.add(listOf(s!!.here.toUri())) }
         if (s != null) { if (own) Small("It was only on this phone. It's going up for everyone now.", size = 15.sp, lines = 2); Pill("Play it", Modifier.fillMaxWidth(), true, Icons.Rounded.PlayArrow) { Nav.shut(); Deck.play(listOf(s), s.id, "Search") }; Pill("Add to playlist", Modifier.fillMaxWidth()) { Nav.open { PickList(listOf(s)) } } }
-        else { Small(if (brings) "It isn't in your cloud yet. Once its file is on this phone, it goes up by itself, or share the file to Toggle." else "It isn't in your cloud yet.", size = 15.sp, lines = 3); Missing(w, true) }
+        else { Small(if (brings) "It isn't in your cloud yet. Once its file is on this phone, it goes up by itself, or share the file to three4." else "It isn't in your cloud yet.", size = 15.sp, lines = 3); Missing(w, true) }
         return
     }
     val old = c.lists.firstOrNull { it.owner == c.me?.id && b.from.isNotEmpty() && it.from == b.from }

@@ -77,7 +77,7 @@ fun mix(a: Int, b: Int, t: Float) = (a + (b - a) * t).roundToInt()
 @Composable fun BottomBar(m: Modifier = Modifier) {
     val glass by Prefs.glass.collectAsStateWithLifecycle()
     val c = Here
-    val news = c.notes.any { it.to == c.me?.id && !it.seen && it.kind.isEmpty() }
+    val news = c.notes.any { it.to == c.me?.id && !it.seen && it.kind.isEmpty() } || newMessages()
     val root = (Nav.stack.getOrNull(1) ?: View.Home).let { if (it == View.Search || it == View.Library || it == View.Friends || it == View.Add && studio(c)) it else View.Home }
     val tabs = remember(studio(c)) { if (studio(c)) listOf(HOME, FIND, LIBRARY, STUDIO, FRIENDS) else listOf(HOME, FIND, LIBRARY, FRIENDS) }
     if (glass) return key(tabs.size) { Floating(m, root, news, tabs - FIND) }

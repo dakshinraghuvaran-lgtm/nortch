@@ -1,0 +1,11 @@
+{
+  "faces": [["❤️", true], ["🥺❤️", true], ["😂😂😂", true], ["👨‍👩‍👧", true], ["👍🏽", true], ["hi ❤️", false], ["", false], ["12", false], ["☀️", true], ["😂😂😂😂😂😂😂", false], ["<3", false], ["❤️ ❤️", true]],
+  "loving": [["I love you", true], ["luv u", true], ["love youuu", true], ["miss youuu", true], ["Miss ya", true], ["ily", true], ["♡", true], ["🥰", true], ["good morning ❤️", true], ["I love your song", false], ["lovely", false], ["glove you", false], ["hi", false], ["family", false], ["missing it", false], ["☀️", false]],
+  "chorus": [
+    [["Verse one is here", "walking on the road", "Come back to me", "come back tonight", "come back, my light", "Another verse", "more of it", "Come back to me!", "Come back tonight", "Come back my light", "the end"], 2],
+    [["a b", "c d", "e f", "g h"], 1],
+    [["one"], 0],
+    [["la la", "la la", "hello there", "sing with me", "hello there", "sing with me"], 2],
+    [["மழை நேரம்", "உன் கை", "நீயே", "என் பாடல்", "நீயே", "என் பாடல்"], 2]
+  ]
+}

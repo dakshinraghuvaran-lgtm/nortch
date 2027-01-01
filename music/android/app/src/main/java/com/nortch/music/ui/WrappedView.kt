@@ -222,7 +222,7 @@ private suspend fun share(ctx: android.content.Context, y: Year, song: Map<Strin
         y.topArtists.take(5).forEachIndexed { i, a -> say("${i + 1}", 80f, 1000f + i * 74, 44f, head, hot); say(a.key, 140f, 1000f + i * 74, 44f, body) }
         say("Top songs", 80f, 1420f, 36f, body, pale)
         y.topSongs.take(5).forEachIndexed { i, a -> say("${i + 1}", 80f, 1500f + i * 74, 44f, head, hot); say(song[a.key]?.title.orEmpty(), 140f, 1500f + i * 74, 44f, body) }
-        File(app.cacheDir, "share").apply { mkdirs() }.let { File(it, "Toggle $year.png") }.also { o -> o.outputStream().use { pic.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        File(app.cacheDir, "share").apply { mkdirs() }.let { File(it, "three4 $year.png") }.also { o -> o.outputStream().use { pic.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
     val u = FileProvider.getUriForFile(app, "com.nortch.music.share", f)
     ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = android.content.ClipData.newRawUri(null, u) }, null))

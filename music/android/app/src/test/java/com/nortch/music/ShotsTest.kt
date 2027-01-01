@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.graphicsLayer
@@ -63,6 +64,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
@@ -195,6 +197,52 @@ abstract class Shots {
     /** The heart on the card floats up; many quick taps go as one note. */
     @Test fun heartSent() = shot("heart-sent", state = live()) { online(); after = { rule.onNodeWithContentDescription("Send Duckkie a heart").performClick(); repeat(14) { rule.mainClock.advanceTimeByFrame() } } }
     @Test fun lyricsLit() = shot("lyrics-lit", full = true, wait = 1500) { words(); at(7000); Nav.side = "lyrics"; after = { rule.runOnUiThread { at(8100) }; repeat(26) { rule.mainClock.advanceTimeByFrame() } } }
+
+    /* ---------------- the chat ---------------- */
+
+    private fun tiny(k: Int): String { val b = Bitmap.createBitmap(16, 20, Bitmap.Config.ARGB_8888); b.eraseColor(colors[k]); return java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 50, it) }.toByteArray().let { android.util.Base64.encodeToString(it, 2) } }
+    /** Everything there can be in one. */
+    private fun talk(short: Boolean = false): com.nortch.music.cloud.Talk {
+        fun m(ago: Long, mine: Boolean, text: String = "", song: String = "", a: Long = 0, b: Long = 0, pic: Int = -1, w: Int = 900, h: Int = 1200, re: String = "", seen: Long = 0, sending: Boolean = false, part: Float = 1f) =
+            com.nortch.music.cloud.Msg("~m$ago", if (mine) "a" else "b", if (mine) "b" else "a", now - ago * 60_000L, text, song, a, b, if (pic >= 0) cover(pic) else "", w, h, if (pic >= 0) tiny(pic) else "", re, false, seen, sending, part)
+        val all = listOf(
+            m(1, true, pic = 2, sending = true, part = 0.6f), m(4, false, "\uD83E\uDD7A\u2764\uFE0F"), m(5, false, "This part is so us", "s4", 11_000, 22_000), m(9, true, "okay wait, listen to this one", seen = 5), m(10, true, "", "s1"),
+            m(11, true, "Same hereee", re = "~m14"), m(14, false, "Can't stop playing the one you sent me yesterday, it's on repeat since I woke up"), m(15, false, "Good morninggg"), m(1500, true, pic = 1, w = 1200, h = 900), m(1501, false, "Show me where you are"),
+        )
+        val l = if (short) all.drop(1).take(4) else all
+        return com.nortch.music.cloud.Talk("b", l, mapOf("~m14" to mapOf("a" to "\u2764\uFE0F"), "~m1500" to mapOf("b" to "\uD83D\uDE02")), if (short) 2 else 0, now - 9 * 60_000L)
+    }
+    private fun chat(t: com.nortch.music.cloud.Talk = talk()) { com.nortch.music.cloud.Chat.state.value = mapOf("b" to t); Prefs.put("chat read  b", "${now * 2}"); online(); words() }
+    @Test fun chatPage() = shot("chat", View.Chat("b"), state = live()) { chat() }
+    @Test fun chatPink() = shot("chat-pink", View.Chat("b"), state = hers().let { it.copy(members = live().members) }) { pink(); chat() }
+    @Test fun chatSongs() = shot("chat-songs", View.Chat("b"), state = live()) { val t = talk(); chat(com.nortch.music.cloud.Talk("b", t.all.drop(1).take(5), t.faces)) }
+    @Test @Config(qualifiers = "w360dp-h1500dp-xhdpi") fun chatTall() = shot("chat-tall", View.Chat("b"), state = live()) { chat() }
+    @Test @Config(qualifiers = "w360dp-h1500dp-xhdpi") fun chatTallPink() = shot("chat-tall-pink", View.Chat("b"), state = hers().let { it.copy(members = live().members) }) { pink(); chat() }
+    @Test fun chatMenu() = shot("chat-menu", View.Chat("b"), state = live()) { chat(); after = { rule.onNodeWithText("okay wait, listen to this one").performTouchInput { longClick() }; repeat(10) { rule.mainClock.advanceTimeByFrame() }; val s = Nav.sheet; rule.runOnUiThread { assertTrue(s != null) } } }
+    @Test fun chatFirst() = shot("chat-first", View.Chat("b"), state = hers()) { pink(); chat(com.nortch.music.cloud.Talk("b")) }
+    @Test fun chatHome() = shot("chat-home", state = hers()) { pink(); chat(talk(true)) }
+    @Test fun chatFriends() = shot("chat-friends", View.Friends, state = live()) { chat(talk(true)) }
+    @Test fun chatPhotos() = shot("chat-photos", View.Photos("b"), state = live()) { chat() }
+    @Test fun chatBig() = sheet("chat-big", before = { chat(); com.nortch.music.ui.Big1.on = "b" to "~m1500" }) { Box(Modifier.fillMaxSize()) { com.nortch.music.ui.BigPhoto() } }
+    @Test fun chatPanel() = shot("chat-panel", View.Chat("b"), state = live()) {
+        chat()
+        com.nortch.music.ui.Roll.recent = { List(12) { android.net.Uri.parse("content://photos/$it") } }
+        com.nortch.music.ui.Roll.small = { u -> Bitmap.createBitmap(90, 90, Bitmap.Config.ARGB_8888).also { it.eraseColor(colors[u.lastPathSegment!!.toInt() % 8]) }.asImageBitmap() }
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions("android.permission.READ_MEDIA_IMAGES")
+        after = { rule.onNodeWithContentDescription("Send a photo").performClick(); repeat(60) { rule.mainClock.advanceTimeByFrame(); Thread.sleep(8) } }
+    }
+    @Test fun chatSmall() { RuntimeEnvironment.setFontScale(1.4f); shot("chat-small", View.Chat("b"), state = live()) { chat() } }
+    private fun sheet(name: String, state: CloudState = live(), before: () -> Unit = {}, what: @androidx.compose.runtime.Composable () -> Unit) {
+        assumeTrue(out.isNotEmpty())
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        put(state); Deck.state.value = DeckState("s4", true, false, listOf("s4", "s1"), 0, "Road trip"); theme = NIGHT; Hot = NIGHT.hot; before(); com.nortch.music.ui.Here.look()
+        rule.mainClock.autoAdvance = false
+        rule.setContent { Look { Box(Modifier.fillMaxSize().background(Sheet).padding(top = 30.dp)) { what() } } }
+        repeat(14) { rule.mainClock.advanceTimeBy(200); Thread.sleep(60) }
+        keep(name)
+    }
+    @Test fun chatPart() = sheet("chat-part", before = { chat(); at(12_000) }) { com.nortch.music.ui.PickPart(Cloud.now.song.getValue("s4")) }
+    @Test fun chatSend() = sheet("chat-send", before = { chat() }) { com.nortch.music.ui.SendSong(Cloud.now.song.getValue("s4")) }
 
     /** What it's like for whoever something special was made for: her side, and what the two of them share. */
     private fun hers(big: Boolean = false) = (if (big) big(true) else demo()).let { d ->

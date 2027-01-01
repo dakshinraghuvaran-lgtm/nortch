@@ -19,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.Canvas
 import android.Manifest
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -86,7 +87,7 @@ import java.util.Calendar
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
-class MainActivity : ComponentActivity() {
+class AppActivity : ComponentActivity() {
     private val ask = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
         if (got[Phone.NEEDS] == true) Phone.look(0, true)
         // (An answer this fast: nobody was asked, because it was refused before. Then only the phone's settings help.)
@@ -124,6 +125,7 @@ class MainActivity : ComponentActivity() {
         i?.data?.takeIf { it.scheme == "nortchmusic" }?.getQueryParameter("t")?.let { t -> work.launch { Cloud.googleBack(t) } }
         if (i?.getBooleanExtra("now", false) == true) { Nav.now = true; if (i.getStringExtra("side") == "lyrics") Nav.side = "lyrics" }
         if (i?.action == Intent.ACTION_SEND || i?.action == Intent.ACTION_SEND_MULTIPLE) com.nortch.music.ui.shared(i)
+        i?.getStringExtra("chat")?.let { Nav.now = false; Nav.shut(); Nav.go(View.Chat(it)) }
         // The app icon, held down; or the alarm in the status bar.
         when (i?.getStringExtra("do")) {
             "search" -> Nav.go(View.Search)
@@ -137,9 +139,9 @@ class MainActivity : ComponentActivity() {
         }
     }
     override fun dispatchTouchEvent(e: android.view.MotionEvent?): Boolean { Touch.moved(); return super.dispatchTouchEvent(e) }
-    override fun onStart() { super.onStart(); Quick.here(); Deck.connect(this); Files.goOn(); Phone.look(3500) }
+    override fun onStart() { super.onStart(); com.nortch.music.cloud.Bell.seen = true; Quick.here(); Deck.connect(this); Files.goOn(); Phone.look(3500) }
     override fun onDestroy() { super.onDestroy(); if (isFinishing) Phone.ask = null }
-    override fun onStop() { super.onStop(); Deck.disconnect(); Seen.left(); Widget.update(); Quick.left() }
+    override fun onStop() { super.onStop(); com.nortch.music.cloud.Bell.seen = false; Deck.disconnect(); Seen.left(); Widget.update(); Quick.left(); HomeIcon.put(this) }
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_UI_HIDDEN) Files.trim(level >= TRIM_MEMORY_MODERATE) }
 }
 
@@ -163,6 +165,7 @@ class MainActivity : ComponentActivity() {
         when (c.phase) {
             Phase.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { Mark(104.dp, true) }
             Phase.In -> {
+                LaunchedEffect(c.told, c.loaded, two) { if (c.told && c.loaded) com.nortch.music.cloud.Bell.ready() }
                 LaunchedEffect(Unit) { signedIn(); Cloud.state.first { it.songs.isNotEmpty() }; Deck.restore() }
                 LaunchedEffect(c.songs.size) { delay(2500); Files.warm(c.songs) }
                 Inside()
@@ -173,6 +176,7 @@ class MainActivity : ComponentActivity() {
         if (Nav.sing && c.phase == Phase.In) Sing()
         if (c.phase == Phase.In && c.loaded) { Letter(); NewYear() }
         Saying(Modifier.align(Alignment.Center).padding(bottom = 90.dp))
+        if (c.phase == Phase.In) { MessageComes(Modifier.align(Alignment.TopCenter)); BigPhoto() }
         Nav.timing?.let { (s, text) -> BackHandler { Nav.timing = null }; TapAlong(s, text) }
         LoveComes()
         HugComes()
@@ -183,6 +187,20 @@ class MainActivity : ComponentActivity() {
         AnimatedVisibility(shown, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp, 0.dp, 24.dp, 156.dp), enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut()) {
             Box(Modifier.clip(CircleShape).background(Paper).padding(20.dp, 11.dp)) { Small(t?.first.orEmpty(), color = Color(0xFF17151B), size = 14.sp, lines = 2) }
         }
+    }
+}
+
+/** The app's picture on the home screen: the one that's picked in Settings. It changes when the app isn't seen: some phones close it for that. */
+private object HomeIcon {
+    fun put(c: android.content.Context) = runCatching {
+        val p = c.packageManager
+        val blue = Prefs.icon.value == "blue"
+        fun set(name: String, on: Boolean) = ComponentName(c.packageName, "com.nortch.music.$name").let { x ->
+            val was = p.getComponentEnabledSetting(x).let { if (it == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) name == "MainActivity" else it == PackageManager.COMPONENT_ENABLED_STATE_ENABLED }
+            if (was != on) p.setComponentEnabledSetting(x, if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+        }
+        // (The new one first: there's always one.)
+        if (blue) { set("Blue", true); set("MainActivity", false) } else { set("MainActivity", true); set("Blue", false) }
     }
 }
 
@@ -239,13 +257,16 @@ class MainActivity : ComponentActivity() {
                     View.Wake -> WakePage()
                     View.Widgets -> WidgetPage()
                     is View.Order -> Order(x.id)
+                    is View.Chat -> ChatPage(x.id)
+                    is View.Photos -> Photos(x.id)
                     else -> Collection(x)
                 }
             }
             // What scrolls under the bar gets darker; under glass only a little, so there's something to see through it.
-            Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(if (glass) 150.dp else 184.dp)) { drawRect(if (glass) Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.62f))) else Brush.verticalGradient(0f to Color.Transparent, 0.42f to Ink.copy(alpha = 0.82f), 0.7f to Ink.copy(alpha = 0.98f), 1f to Ink)) }
+            if (v !is View.Chat) Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(if (glass) 150.dp else 184.dp)) { drawRect(if (glass) Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.62f))) else Brush.verticalGradient(0f to Color.Transparent, 0.42f to Ink.copy(alpha = 0.82f), 0.7f to Ink.copy(alpha = 0.98f), 1f to Ink)) }
         }
-        CompositionLocalProvider(LocalBehind provides behind) { BottomBar(Modifier.align(Alignment.BottomCenter)) }
+        // (Where you write, the bottom is for writing.)
+        if (v !is View.Chat) CompositionLocalProvider(LocalBehind provides behind) { BottomBar(Modifier.align(Alignment.BottomCenter)) }
     }
     if (up && !covered) Box(Modifier.fillMaxSize().graphicsLayer { alpha = 0.6f * Lift.at; compositingStrategy = CompositingStrategy.ModulateAlpha }.background(Color.Black))
     // The big player stays, too, once it was there (or got ready while nothing else was going on).

@@ -376,6 +376,40 @@ class SumsTest {
         assertEquals(emptyList<String>(), bad)
         assertTrue(all.length() > 15)
     }
+    /** Where a chorus begins, what's shown large and what makes hearts fly: the same answers as on Windows. */
+    @Test fun chatWords() {
+        val c = JSONObject(File("../../cloud/chat-check.json").readText())
+        fun rows(k: String) = c.getJSONArray(k).let { a -> List(a.length()) { a.getJSONArray(it) } }
+        val bad = rows("faces").filter { com.nortch.music.words.onlyFaces(it.getString(0)) != it.getBoolean(1) } + rows("loving").filter { com.nortch.music.words.loving(it.getString(0)) != it.getBoolean(1) } +
+            rows("chorus").filter { r -> com.nortch.music.words.chorus(r.getJSONArray(0).let { a -> List(a.length()) { a.getString(it) } }) != r.getInt(1) }
+        assertEquals(emptyList<String>(), bad.map { it.toString() })
+    }
+    /** Who said what to whom: the newest first, what's new, what was seen, and the last face somebody gave. */
+    @Test fun talks() {
+        fun m(id: Int, from: String, to: String, text: String = "x", re: String = "", react: Boolean = false, seen: Long = 0) = com.nortch.music.cloud.Msg("~$id", from, to, id * 1000L, text, re = re, react = react, seen = seen)
+        val all = listOf(m(1, "a", "b", seen = 5), m(2, "b", "a", seen = 9), m(3, "a", "b"), m(4, "b", "a"), m(5, "b", "a"), m(6, "c", "a"), m(7, "b", "a", "\u2764", "~3", true), m(8, "b", "a", "\uD83D\uDD25", "~3", true), m(9, "a", "b", "\u2764", "~4", true), m(10, "a", "b", "", "~4", true))
+        val t = com.nortch.music.cloud.talks(all, "a", emptyMap())
+        assertEquals(setOf("b", "c"), t.keys)
+        val b = t.getValue("b")
+        assertEquals(listOf("~5", "~4", "~3", "~2", "~1"), b.all.map { it.id })
+        assertEquals(2, b.unread)
+        assertEquals(1000L, b.read)
+        assertEquals(mapOf("~3" to mapOf("b" to "\uD83D\uDD25")), b.faces)
+        // Seen on this phone, before the cloud knows.
+        assertEquals(1, com.nortch.music.cloud.talks(all, "a", mapOf("b" to 4000L)).getValue("b").unread)
+        assertEquals(0, com.nortch.music.cloud.talks(all, "b", emptyMap()).getValue("a").let { it.unread - 1 })
+        // Names sort by when it was said, and behind everything that isn't the chat.
+        val names = listOf(0L, 5L, 1_767_225_600_000L, 1_767_225_600_001L, 1_900_000_000_000L).map { com.nortch.music.cloud.newName(it) }
+        assertEquals(names.sorted(), names)
+        assertTrue(names.all { it > "zzzzzzzzzzzzzzzzzzzz" && it.length == 16 })
+        // A long text goes as several, cut between words.
+        val long = List(400) { "word$it" }.joinToString(" ")
+        val parts = com.nortch.music.cloud.Chat.pieces(long)
+        assertTrue(parts.all { it.length in 1..1000 })
+        assertEquals(long, parts.joinToString(" "))
+        assertEquals(listOf("hi"), com.nortch.music.cloud.Chat.pieces("  hi \n"))
+        assertEquals(2500, com.nortch.music.cloud.Chat.pieces("x".repeat(2500)).sumOf { it.length })
+    }
     /** A drum every half second under a soft tone: it hears each one, when it's played and not when it comes in; and nothing in the tone alone. */
     @Test fun beats() {
         val B = com.nortch.music.play.Beat

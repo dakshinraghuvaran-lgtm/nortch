@@ -49,7 +49,7 @@ import kotlinx.coroutines.launch
     fun go() { if (full && !busy) run { if (coding) Cloud.useCode(code, name) else if (joining) Cloud.join(email, password, name, code) else Cloud.signIn(email, password) } }
     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(26.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Mark(104.dp, true)
-        if (phase == Phase.Setup) { Title("Toggle", Modifier.padding(top = 18.dp)); Small("This copy isn't connected to a cloud yet.", Modifier.padding(top = 8.dp), size = 15.sp); return@Column }
+        if (phase == Phase.Setup) { Title("three4", Modifier.padding(top = 18.dp)); Small("This copy isn't connected to a cloud yet.", Modifier.padding(top = 8.dp), size = 15.sp); return@Column }
         Title(if (coding) "One more thing" else if (joining) "Join the cloud" else "Your music, everywhere", Modifier.padding(top = 20.dp, bottom = 16.dp), 28.sp)
         if (coding || joining) {
             Labeled("Your name") { Field(name, { name = it.take(40) }, keys = KeyboardOptions(KeyboardCapitalization.Words, imeAction = ImeAction.Next)) }

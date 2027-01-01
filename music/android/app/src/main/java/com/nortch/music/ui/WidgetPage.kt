@@ -112,7 +112,7 @@ private val NAMES = listOf("art" to "Cover", "song" to "Song's color", "clear" t
                 Small("Solid")
             }
             Switched("Lyrics on it", "The line that's sung slides in, in time with the song.", lyrics) { lyrics = it; Widget.set("words", if (it) "yes" else "no") }
-            Small(if (Widget.canAsk()) "Once it's there, hold it to make it larger or smaller." else "Hold an empty place on your home screen, tap Widgets, then Toggle.", lines = 3)
+            Small(if (Widget.canAsk()) "Once it's there, hold it to make it larger or smaller." else "Hold an empty place on your home screen, tap Widgets, then three4.", lines = 3)
         }
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -164,6 +165,7 @@ import com.nortch.music.words.singers
     Choice(Icons.Rounded.Checklist, "Choose several") { Nav.now = false; Chosen.start(listOf(s.id), list?.id) }
     if (list != null) Choice(Icons.Rounded.RemoveCircleOutline, "Remove from this playlist") { Cloud.takeFromList(list.id, s.id) }
     if (c.people.size > 1 && !own) Line(onClick = { Nav.open { SendSong(s) } }) { Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(23.dp), Soft); Name("Send to a friend") }
+    if (c.people.size > 1 && !own) Line(onClick = { Nav.open { PickPart(s) } }) { Icon(Icons.Rounded.ContentCut, null, Modifier.size(23.dp), Soft); Name("Send a part of it") }
     if (!own) c.gifts.forEach { (to, g) -> Choice(Icons.Rounded.Favorite, "Hide for ${g.nick.ifEmpty { c.people.firstOrNull { it.id == to }?.name.orEmpty() }}") { addOurs(to, s.id) } }
     if (own) Choice(Icons.Rounded.VisibilityOff, "Don't show it here") { Phone.hide(listOf(s)); say("Hidden. Settings brings it back.") }
     else if (s.id in saved) Choice(Icons.Rounded.CheckCircle, "Remove the download") { Files.forget(listOf(s.id)) } else Choice(Icons.Rounded.Download, "Download") { Files.download(listOf(s)) }

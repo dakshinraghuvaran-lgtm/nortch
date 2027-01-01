@@ -256,6 +256,13 @@ internal fun LazyListScope.songs(all: List<Song>, from: String, list: Playlist? 
                 Go("Playlists from Spotify", "Paste a link, and it's here with the same name.") { Nav.open { FromLink() } }
                 Go("Your ${Clock.year} Wrapped", "The year in music, so far.") { Nav.go(View.Wrapped(Clock.year)) }
                 Go("Your widgets", "Player, lyrics and covers for your home screen, in your color.") { Nav.go(View.Widgets) }
+                if (c.people.size > 1) {
+                    Title("Messages", Modifier.padding(top = 14.dp), 19.sp)
+                    val bell by Prefs.bell.collectAsStateWithLifecycle()
+                    val way = remember(bell, c.gift, c.gifts) { com.nortch.music.cloud.Bell.way() }
+                    Tabs(listOf("now" to "Right away", "often" to "Now and then", "off" to "Only in here"), way) { Prefs.bell(it) }
+                    Small(when (way) { "now" -> "The app stays awake for them, with a small quiet line in your notifications."; "often" -> "When the app is closed, it looks about every 15 minutes."; else -> "You see them when you open the app, or while music plays." }, lines = 2)
+                }
                 Title("How it sounds and looks", Modifier.padding(top = 14.dp), 19.sp)
                 Go("Sound", "Slowed, sped up, 8D, sing along, speed, equalizer.") { Nav.open { Sound() } }
                 Switched("Music that never ends", "When a list is over, songs like it go on.", Prefs.endless.collectAsStateWithLifecycle().value) { Prefs.endless(it) }
@@ -267,6 +274,10 @@ internal fun LazyListScope.songs(all: List<Song>, from: String, list: Playlist? 
                         (listOf("", "song") + colorsFor(c).drop(1)).forEach { x -> Box(Modifier.size(44.dp).clip(CircleShape).background(if (x == "song") Brush.sweepGradient(listOf(Color(0xFFFF8FB1), Color(0xFFFFC857), Color(0xFF6FD3C1), Color(0xFF8FB4FF), Color(0xFFC79BFF), Color(0xFFFF8FB1))) else (if (x.isEmpty()) hotOf(c, "", null) else colorOf(x)).let { Brush.linearGradient(listOf(it, it)) }).clickable { Prefs.accent(x) }.semantics { contentDescription = if (x == "song") "From the cover" else if (x.isEmpty()) "The app's own" else "Color $x" }, Alignment.Center) { if (accent == x) Icon(Icons.Rounded.Check, "Chosen", Modifier.size(24.dp), OnHot) } }
                     }
                     if (accent == "song") Small("It follows the cover of the song.")
+                }
+                val icon by Prefs.icon.collectAsStateWithLifecycle()
+                Labeled("The icon on your home screen") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) { listOf("pink" to "Pink", "blue" to "Blue").forEach { (id, t) -> Row(Modifier.clip(RoundedCornerShape(20.dp)).background(if (icon == id) Hot.copy(alpha = 0.34f) else Card2).clickable(onClickLabel = "$t icon") { Prefs.icon(id); say("It changes when you leave the app.") }.padding(9.dp, 9.dp, 18.dp, 9.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) { Mark(46.dp, color = id); Name(t) } } }
                 }
                 Switched("Pure black", "Saves battery on most screens.", Prefs.black.collectAsStateWithLifecycle().value) { Prefs.black(it) }
                 Go("Player look", "Full cover, framed, or a record that spins.") { Nav.open { Looks() } }
@@ -288,7 +299,7 @@ internal fun LazyListScope.songs(all: List<Song>, from: String, list: Playlist? 
                     if (used.second > 0) Pill("Clear the rest") { work.launch(Dispatchers.IO) { Files.clearLately(); fresh++ } }
                 }
                 Spacer(Modifier.height(12.dp))
-                Small("Toggle ${BuildConfig.VERSION_NAME}. No ads, no tracking: only your cloud knows what you play.", lines = 3)
+                Small("three4 ${BuildConfig.VERSION_NAME}. No ads, no tracking: only your cloud knows what you play.", lines = 3)
             }
         }
     }

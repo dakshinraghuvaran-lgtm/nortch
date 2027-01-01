@@ -133,7 +133,7 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
         if (mine) item("self") {
             val auto by Prefs.auto.collectAsStateWithLifecycle()
             Column(Modifier.padding(20.dp, 12.dp, 16.dp, 4.dp), Arrangement.spacedBy(9.dp)) {
-                Column { Name("New songs on this phone go up by themselves"); Small(when (auto) { "all" -> "Every song that's new on this phone, from now on."; "off" -> "Off. You add each one here, or share it to Toggle."; else -> "The ones a playlist is missing, or that someone asked for." }, lines = 2) }
+                Column { Name("New songs on this phone go up by themselves"); Small(when (auto) { "all" -> "Every song that's new on this phone, from now on."; "off" -> "Off. You add each one here, or share it to three4."; else -> "The ones a playlist is missing, or that someone asked for." }, lines = 2) }
                 Tabs(listOf("wanted" to "The wanted ones", "all" to "All new ones", "off" to "Off"), auto) { Prefs.auto(it) }
             }
         }

@@ -20,7 +20,7 @@ import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
-import com.nortch.music.MainActivity
+import com.nortch.music.AppActivity
 import com.nortch.music.R
 import com.nortch.music.cloud.Cloud
 import com.nortch.music.cloud.Files
@@ -44,7 +44,7 @@ class PlayService : MediaSessionService() {
         super.onCreate()
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_note) })
         session = MediaSession.Builder(this, Deck.player)
-            .setSessionActivity(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).putExtra("now", true), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .setSessionActivity(PendingIntent.getActivity(this, 0, Intent(this, AppActivity::class.java).putExtra("now", true), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .setBitmapLoader(CacheBitmapLoader(Covers)).setCallback(Calls).build()
         hearts = work.launch(Dispatchers.Main) {
             combine(Deck.state, Cloud.state) { d, c -> d.song != null && d.song in c.liked }.distinctUntilChanged().collect { session?.setCustomLayout(listOf(heart(it))) }

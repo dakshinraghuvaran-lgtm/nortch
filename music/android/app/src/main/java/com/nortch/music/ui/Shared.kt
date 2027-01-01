@@ -51,7 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-// Share, then Toggle, in any app: songs go into the cloud by themselves, a hundred at once if it
+// Share, then three4, in any app: songs go into the cloud by themselves, a hundred at once if it
 // must be; a playlist's link or file becomes a playlist.
 
 /** The files that came with a share. */
@@ -72,14 +72,17 @@ internal fun shared(i: Intent) {
     val text = i.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
     if (files.isEmpty()) {
         if (com.nortch.music.words.isLink(text)) { Nav.now = false; Nav.open { FromLink(text, go = true) } }
-        else if (text.isNotBlank()) say("That's not a link from Spotify or YouTube Music.") else say("There was no song in that.")
+        // (Anything else: something to tell a friend.)
+        else if (text.isNotBlank()) { Nav.now = false; Nav.open { SendTo(emptyList(), text.trim()) } } else say("There was no song in that.")
         return
     }
     Nav.now = false
     work.launch(Dispatchers.Main) {
         // (Opened by the share, the app may not know yet who's here.)
         val c = withTimeoutOrNull(120_000) { Cloud.state.first { it.phase == Phase.In && it.loaded && it.told } } ?: return@launch say("Sign in first, then share it again.")
-        val (lists, songs) = withContext(Dispatchers.IO) { files.map { it to named(it) }.partition { LISTS.matches(it.second) } }
+        val (photos, rest) = withContext(Dispatchers.IO) { files.partition { (app.contentResolver.getType(it) ?: i.type).orEmpty().startsWith("image/") } }
+        if (photos.isNotEmpty()) { Nav.open { SendTo(photos) }; if (rest.isEmpty()) return@launch }
+        val (lists, songs) = withContext(Dispatchers.IO) { rest.map { it to named(it) }.partition { LISTS.matches(it.second) } }
         if (lists.isNotEmpty()) {
             val got = withContext(Dispatchers.IO) { lists.flatMap { (u, n) -> runCatching { readFile(n, app.contentResolver.openInputStream(u)!!.use { it.readBytes() }) }.getOrDefault(emptyList()) } }
             if (got.size == 1) return@launch Nav.open { FromLink(known = com.nortch.music.words.Got(got), go = true) }.also { if (songs.isNotEmpty()) Upload.add(songs.map { it.first }) }

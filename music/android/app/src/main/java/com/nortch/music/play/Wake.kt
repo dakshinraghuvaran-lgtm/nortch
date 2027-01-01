@@ -24,7 +24,7 @@ import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import com.nortch.music.MainActivity
+import com.nortch.music.AppActivity
 import com.nortch.music.Prefs
 import com.nortch.music.R
 import com.nortch.music.WakeActivity
@@ -82,7 +82,7 @@ object Wake {
 
     private fun ring(id: Int) = PendingIntent.getBroadcast(app, id, Intent(app, WakeReceiver::class.java).setAction(RING), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     private fun put(at: Long, id: Int) {
-        val show = PendingIntent.getActivity(app, 8, Intent(app, MainActivity::class.java).putExtra("do", "wake"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val show = PendingIntent.getActivity(app, 8, Intent(app, AppActivity::class.java).putExtra("do", "wake"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         runCatching { clock.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), ring(id)) }.onFailure { clock.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, ring(id)) }
     }
     /** Tells the phone (again after a restart, or when the clock was changed). */

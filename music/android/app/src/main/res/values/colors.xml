@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The two colors the icon can have (Settings). -->
+<resources>
+    <color name="icon_pink">#F2A1BC</color>
+    <color name="icon_blue">#8FB7EA</color>
+</resources>
