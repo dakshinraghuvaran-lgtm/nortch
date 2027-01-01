@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); opened(i) }
     private fun opened(i: Intent?) {
         i?.data?.takeIf { it.scheme == "nortchmusic" }?.getQueryParameter("t")?.let { t -> work.launch { Cloud.googleBack(t) } }
-        if (i?.getBooleanExtra("now", false) == true) Nav.now = true
+        if (i?.getBooleanExtra("now", false) == true) { Nav.now = true; if (i.getStringExtra("side") == "lyrics") Nav.side = "lyrics" }
         // The app icon, held down; or the alarm in the status bar.
         when (i?.getStringExtra("do")) {
             "search" -> Nav.go(View.Search)

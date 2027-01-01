@@ -330,6 +330,9 @@ object Deck {
         player.prepare()
         player.play()
     }
+    /** How far the song is (ms), and whether it's really moving. */
+    fun at(): Long = if (::player.isInitialized) player.currentPosition.coerceAtLeast(0) else 0
+    fun playing() = ::player.isInitialized && player.isPlaying
     fun next() { alone(); if (player.hasNextMediaItem()) { player.seekToNextMediaItem(); player.prepare(); player.play() } }
     fun previous() { alone(); if (player.currentPosition > 4000 || !player.hasPreviousMediaItem()) player.seekTo(0) else player.seekToPreviousMediaItem(); player.prepare(); player.play() }
     /** The song before this one, also in the middle of a song. */
