@@ -45,7 +45,7 @@ import kotlinx.coroutines.*
     val d = Tune
     val mood by Prefs.mood.collectAsStateWithLifecycle()
     if (s == null) { LaunchedEffect(Unit) { Nav.sing = false }; return }
-    LaunchedEffect(s.id) { Lyrics.show(s) }
+    LaunchedEffect(s.id, s.late) { Lyrics.show(s) }
     val view = androidx.compose.ui.platform.LocalView.current
     DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
     androidx.activity.compose.BackHandler { Nav.sing = false }

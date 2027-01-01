@@ -100,7 +100,7 @@ object Deck {
     /** A player for our songs. [focus]: other apps' sound stops for it. */
     fun maker(c: Context, usage: Int, focus: Boolean, feel: () -> String = { how().first }) = ExoPlayer.Builder(c, Moods.Factory(c, feel))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(usage).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), focus)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(c).setDataSourceFactory(Files.source()))
+        .setMediaSourceFactory(DefaultMediaSourceFactory(c, Exact).setDataSourceFactory(Files.source()))
 
     /* ---------------- how it sounds ---------------- */
 

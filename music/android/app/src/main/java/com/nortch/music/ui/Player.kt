@@ -239,7 +239,7 @@ private fun Modifier.layout0(k: () -> Float) = layout { p, c -> val a = p.measur
     val burst = remember { Burst() }
     val scope = rememberCoroutineScope()
     val view = LocalView.current
-    LaunchedEffect(s.id) { Lyrics.show(s) }
+    LaunchedEffect(s.id, s.late) { Lyrics.show(s) }
     DisposableEffect(Nav.side, d.on, Nav.now) { view.keepScreenOn = Nav.side == "lyrics" && d.on && Nav.now; onDispose { view.keepScreenOn = false } }
     // Back: it gives way a little while the finger still pulls (Android 14), then goes down.
     PredictiveBackHandler(Nav.now) { steps -> try { steps.collect { Lift.hold(1f - 0.14f * it.progress) }; Nav.now = false } catch (e: CancellationException) { Lift.go(scope, true); throw e } }

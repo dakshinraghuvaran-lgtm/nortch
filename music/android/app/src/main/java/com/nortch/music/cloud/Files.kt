@@ -106,6 +106,13 @@ object Files {
         return DefaultDataSource.Factory(app, cloud)
     }
 
+    /** Is all of this song on the phone? */
+    fun whole(uri: Uri): Boolean {
+        if (uri.scheme != "nm") return true
+        val id = uri.lastPathSegment ?: return false
+        return (saved.value[id] ?: 0f) >= 1f || runCatching { androidx.media3.datasource.cache.ContentMetadata.getContentLength(lately.getContentMetadata(id)).let { it > 0 && lately.isCached(id, 0, it) } }.getOrDefault(false)
+    }
+
     private var ahead: kotlinx.coroutines.Job? = null
     @Volatile private var writing: androidx.media3.datasource.cache.CacheWriter? = null
     /** The songs that come next are brought here before anyone asks, so "next" plays at once. */

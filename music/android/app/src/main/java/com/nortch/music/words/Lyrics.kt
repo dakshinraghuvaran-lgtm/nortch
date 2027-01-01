@@ -27,6 +27,7 @@ import org.json.JSONObject
     val song: String? = null, val state: String = "none", val lines: List<LLine> = emptyList(), val plain: String = "", val source: String = "",
     val mine: Boolean = false, val others: Int = 0, val modes: List<String> = emptyList(),
     /** Timed by a guess: nobody tapped along yet. */ val guess: Boolean = false,
+    /** How much later somebody put them (ms); [lines] have it already. */ val late: Int = 0,
 ) { val synced get() = lines.isNotEmpty() }
 
 private const val DAY = 86_400_000L
@@ -114,7 +115,7 @@ object Lyrics {
             if (out.size == 30) break
             if (p.id in seen) continue
             val i = findLine(p.keys, q)
-            if (i >= 0) { seen += p.id; out += Quote(p.id, p.lines[i].text, p.lines[i].t) }
+            if (i >= 0) { seen += p.id; out += Quote(p.id, p.lines[i].text, (p.lines[i].t + (Cloud.now.song[p.id]?.let(::lateOf) ?: 0)).coerceAtLeast(0)) }
         }
         out
     }
@@ -177,7 +178,7 @@ object Lyrics {
             val l = openLyrics(m)
             // Only words: they move by a guess, until someone taps along.
             val guess = if (l.isEmpty()) spread(m, s.ms) else emptyList()
-            state.value = Words(s.id, "found", late(s, l).ifEmpty { guess }, if (l.isEmpty()) m.trim() else "", "you", mine = true, guess = guess.isNotEmpty())
+            state.value = Words(s.id, "found", late(s, l.ifEmpty { guess }), if (l.isEmpty()) m.trim() else "", "you", mine = true, guess = guess.isNotEmpty(), late = lateOf(s))
             return
         }
         val f = found ?: return
@@ -195,7 +196,7 @@ object Lyrics {
         }
         val shown = pick(kinds, Prefs.letters.value)
         if (song?.id != s.id) return
-        state.value = shown?.copy(lines = late(s, shown.lines), song = s.id, state = "found", others = hits.size - 1)
+        state.value = shown?.copy(lines = late(s, shown.lines), song = s.id, state = "found", others = hits.size - 1, late = lateOf(s))
             ?: Words(s.id, if (hits.any { it.instrumental }) "instrumental" else if (f.offline) "offline" else "none")
     }
 
@@ -231,6 +232,17 @@ object Lyrics {
     private suspend fun find(s: Song, early: (List<Hit>) -> Unit = {}): Found? = LyricFind.compare(ask(s), early).let { a ->
         if (a.online || a.hits.isNotEmpty()) Found(a.hits.take(12), at = System.currentTimeMillis(), who = a.who?.artists?.joinToString().orEmpty()) else null
     }
-    /** Moved by what someone set: this file may begin earlier or later than everybody else's. */
-    private fun late(s: Song, l: List<LLine>) = if (s.late == 0) l else l.map { it.copy(t = (it.t + s.late).coerceAtLeast(0), ws = it.ws.map { w -> (w + s.late).coerceAtLeast(0) }) }
+
+    /* ---------------- this file begins earlier or later than everybody else's ---------------- */
+
+    /** How much later a song's words come than they were found (ms): the way it's set on this phone, else for everyone. */
+    fun lateOf(s: Song): Int = Prefs.get("late ${s.id}")?.toIntOrNull() ?: s.late
+    /** Set once by whoever brings the songs, it's right for everyone; by anybody else, on their phone. */
+    fun move(s: Song, ms: Int) {
+        val all = s.here.isEmpty() && com.nortch.music.cloud.mayAdd(Cloud.now)
+        Prefs.put("late ${s.id}", if (all) null else "$ms")
+        if (all) Cloud.editSong(s, "w" to ms)
+        if (song?.id == s.id) { if (all) song = s.copy(late = ms); work.launch { put() } }
+    }
+    private fun late(s: Song, l: List<LLine>): List<LLine> { val by = lateOf(s); return if (by == 0) l else l.map { it.copy(t = (it.t + by).coerceAtLeast(0), ws = it.ws.map { w -> (w + by).coerceAtLeast(0) }) } }
 }
