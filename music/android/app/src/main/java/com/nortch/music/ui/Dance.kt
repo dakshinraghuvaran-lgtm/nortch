@@ -1,5 +1,7 @@
 package com.nortch.music.ui
 
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -236,8 +238,9 @@ internal class Pair2(val name: String, val own: String, val together: Boolean, v
             val g = a.grown.coerceIn(0f, 1f)
             if (g > 0.02f) translate(f.x, f.y) { scale(f.u, f.u, Offset.Zero) { with(air) { draw(how, a, two != null, kind, g) }; if (a.fire > 0.01f) with(flames) { draw(a.clock, a.level, a.fire * g, if (two != null) 200f else 112f, FLOOR + 4f, -62f, FLAME) } } }
         }
-        // (A layer of its own: an arm leaves a gap around it where it crosses the body.)
-        Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+        // (A layer of its own: an arm leaves a gap around it where it crosses the body. It's larger than its
+        // place: a hand that's raised far isn't cut off.)
+        Canvas(Modifier.fillMaxSize().layout { m, c -> val e = EDGE.roundToPx(); val p = m.measure(Constraints.fixed(c.maxWidth + 2 * e, c.maxHeight + 2 * e)); layout(c.maxWidth, c.maxHeight) { p.place(-e, -e) } }.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) { inset(EDGE.toPx()) {
             val f = Place(size, kind, two != null, density)
             if (two != null) { b.frame; val g = b.grown.coerceIn(0f, 1f); if (g > 0.02f) translate(f.x + f.off, f.y) { scale(f.u, f.u, Offset.Zero) { scale(g, g, Offset(0f, FLOOR)) { with(b) { whole(if (two.mine == "her") color else HERS, CHEEK, DARK) } } } } }
             // (Out of the face that was there.)
@@ -245,7 +248,7 @@ internal class Pair2(val name: String, val own: String, val together: Boolean, v
             fun to(from: Float, x: Float) = from + (x - from) * g
             val u = to((face?.third ?: 0f) * density, f.u)
             translate(to((face?.first ?: 0f) * density, f.x - f.off), to((face?.second ?: 0f) * density, f.y)) { scale(u, u, Offset.Zero) { with(a) { whole(if (two?.mine == "her") HERS else color, CHEEK, DARK) } } }
-        }
+        } }
         if (kind != "one" && body) Canvas(Modifier.fillMaxSize()) {
             a.frame
             val f = Place(size, kind, two != null, density)
@@ -259,6 +262,8 @@ internal class Pair2(val name: String, val own: String, val together: Boolean, v
         if (touch != Modifier) Box((if (kind == "strip") Modifier.fillMaxHeight().fillMaxWidth(0.52f) else Modifier.fillMaxSize()).then(touch))
     }
 }
+/** How far hands may reach past it. */
+private val EDGE = 28.dp
 /** The same figures on a picture, for the home screen. [her]: for two, whether the first one is her. */
 internal class Painted(val two: Boolean, her: Boolean, /** One of the two it's made for. */ dear: Boolean) {
     private val a = Being { "calm" }
