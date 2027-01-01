@@ -125,7 +125,6 @@ object Upload {
     private fun nameOf(u: Uri): String = runCatching {
         app.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
     }.getOrNull() ?: u.lastPathSegment?.substringAfterLast('/') ?: "Song"
-    private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
 
     private suspend fun one(x: Up, got: MutableSet<String>) {
         val copy = File(app.cacheDir, "up_${x.id}")
@@ -137,7 +136,7 @@ object Upload {
             val hash = hex(sha.digest())
             // (What's already there isn't known in the first second after signing in.)
             while (!Cloud.now.loaded && Cloud.online.value) delay(200)
-            if (!got.add(hash) || Cloud.now.songs.any { it.hash == hash }) return set(x.id) { it.copy(step = Step.Have) }
+            if (!got.add(hash) || Cloud.now.shared.any { it.hash == hash }) return set(x.id) { it.copy(step = Step.Have) }
             try {
                 send(x, copy, small, hash)
             } catch (e: Exception) {
@@ -225,6 +224,18 @@ object Upload {
     /** A cover: 600 px at most, sent once however many songs share it; and its main color. */
     private val sent = HashMap<String, String>()
     private fun cover(raw: ByteArray): Pair<String, String> {
+        val (pic, color) = square(raw)
+        val name = "c_${hex(MessageDigest.getInstance("SHA-256").digest(raw)).take(20)}.jpg"
+        val have = Cloud.now.shared.firstOrNull { it.cover?.endsWith("/$name") == true }?.cover ?: synchronized(sent) { sent[name] }
+        if (have != null) return have to color
+        val jpg = ByteArrayOutputStream().also { pic.compress(Bitmap.CompressFormat.JPEG, 86, it) }.toByteArray()
+        val path = "${Cloud.uid}/$name"
+        Files.ask("PUT", path, jpg.inputStream(), jpg.size.toLong(), "image/jpeg")
+        synchronized(sent) { sent[name] = path }
+        return path to color
+    }
+    /** A cover the way it's kept: square, 600 px at most. And its main color. */
+    internal fun square(raw: ByteArray): Pair<Bitmap, String> {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(raw, 0, raw.size, o)
         o.inJustDecodeBounds = false
@@ -233,15 +244,7 @@ object Upload {
         val from = minOf(b.width, b.height)
         val square = Bitmap.createBitmap(b, (b.width - from) / 2, (b.height - from) / 2, from, from)
         val pic = if (from > 600) Bitmap.createScaledBitmap(square, 600, 600, true) else square
-        val color = mainColor(IntArray(pic.width * pic.height).also { pic.getPixels(it, 0, pic.width, 0, 0, pic.width, pic.height) })
-        val name = "c_${hex(MessageDigest.getInstance("SHA-256").digest(raw)).take(20)}.jpg"
-        val have = Cloud.now.songs.firstOrNull { it.cover?.endsWith("/$name") == true }?.cover ?: synchronized(sent) { sent[name] }
-        if (have != null) return have to color
-        val jpg = ByteArrayOutputStream().also { pic.compress(Bitmap.CompressFormat.JPEG, 86, it) }.toByteArray()
-        val path = "${Cloud.uid}/$name"
-        Files.ask("PUT", path, jpg.inputStream(), jpg.size.toLong(), "image/jpeg")
-        synchronized(sent) { sent[name] = path }
-        return path to color
+        return pic to mainColor(IntArray(pic.width * pic.height).also { pic.getPixels(it, 0, pic.width, 0, 0, pic.width, pic.height) })
     }
 
     /** The color a cover is remembered by: the strongest one, not grey, black or white. */

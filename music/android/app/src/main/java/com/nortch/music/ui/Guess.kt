@@ -1,5 +1,6 @@
 package com.nortch.music.ui
 
+import com.nortch.music.cloud.mayAdd
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -46,13 +47,13 @@ private const val TIME = 10_000L
     var game by remember { mutableStateOf<List<Round>?>(null) }
     fun start() {
         val ids = c.plays.mapTo(HashSet()) { it.song } + c.liked.keys
-        val r = quiz(if (from == "known") c.songs.filter { it.id in ids } else c.songs, c.songs, "q" + System.currentTimeMillis())
+        val r = quiz(if (from == "known") c.shared.filter { it.id in ids } else c.shared, c.shared, "q" + System.currentTimeMillis())
         if (r.isEmpty()) say("Play or like a few songs first, or pick all songs.") else game = r
     }
     game?.let { g -> androidx.activity.compose.BackHandler { game = null }; return key(g) { Game(g, c.me?.best ?: 0, ::start) { game = null } } }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = Below)) {
         item { BackBar("") }
-        if (c.songs.size < 4) { item { Empty("A few more songs first", "The game needs at least four songs in your cloud.") { Pill("Add songs", main = true) { Nav.go(View.Add) } } }; return@LazyColumn }
+        if (c.shared.size < 4) { item { Empty("A few more songs first", "The game needs at least four songs in your cloud.") { if (mayAdd(c)) Pill("Add songs", main = true) { Nav.go(View.Add) } } }; return@LazyColumn }
         item {
             Column(Modifier.fillMaxWidth().padding(24.dp, 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
                 Face("cool", size = 38.sp); Title("Guess the song", size = 32.sp)

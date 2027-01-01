@@ -1,5 +1,6 @@
 package com.nortch.music.ui
 
+import com.nortch.music.cloud.studio
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -83,6 +84,8 @@ object Here : Known {
         private set
     override var song by mutableStateOf(emptyMap<String, Song>(), referentialEqualityPolicy())
         private set
+    override var shared by mutableStateOf(emptyList<Song>(), referentialEqualityPolicy())
+        private set
     override var lists by mutableStateOf(emptyList<Playlist>())
         private set
     override var liked by mutableStateOf(emptyMap<String, Long>())
@@ -113,6 +116,7 @@ object Here : Known {
         if (w?.members !== s.members) { members = s.members; people = s.members.map { it.calm() } }
         if (w?.songs !== s.songs) songs = s.songs
         if (w?.song !== s.song) song = s.song
+        if (w?.shared !== s.shared) shared = s.shared
         if (w?.lists !== s.lists) lists = s.lists
         if (w?.liked !== s.liked) liked = s.liked
         if (w?.plays !== s.plays) plays = s.plays
@@ -288,6 +292,7 @@ internal var ahead = true
  * top down, while the screen rests. [then]: what else can be got ready after that.
  */
 @Composable internal fun Pages(then: suspend () -> Unit = {}, page: @Composable (View) -> Unit) {
+    val places = remember(studio(Here)) { if (studio(Here)) PLACES + View.Add else PLACES }
     val v = Nav.stack.last()
     val keep = rememberSaveableStateHolder()
     val built = remember { mutableStateListOf<View>() }
@@ -304,13 +309,13 @@ internal var ahead = true
     val held = remember { ArrayList<View>() }
     val under = Nav.stack.getOrNull(Nav.stack.lastIndex - 1)
     val all = (built + held.filter { it == under || it == was } + v).distinct()
-    SideEffect { held.clear(); held += all; if (v in PLACES && v !in built) built += v }
+    SideEffect { held.clear(); held += all; if (v in places && v !in built) built += v }
     LaunchedEffect(v) { depth[0] = Nav.stack.size; if (was != v) focus.clearFocus(); delay(450); was = v }
-    LaunchedEffect(life) {
+    LaunchedEffect(life, places) {
         life.whileSeen {
             if (!ahead || com.nortch.music.Prefs.small) return@whileSeen
             // (Was the app left in the middle of it? That one first.)
-            for (p in listOfNotNull(next) + PLACES) {
+            for (p in listOfNotNull(next) + places) {
                 if (p in built && p != next) continue
                 Touch.quiet()
                 if (p in built && p != next) continue

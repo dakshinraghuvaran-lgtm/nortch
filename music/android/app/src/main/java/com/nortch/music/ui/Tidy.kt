@@ -1,5 +1,11 @@
 package com.nortch.music.ui
 
+import androidx.core.net.toUri
+import com.nortch.music.cloud.Upload
+import com.nortch.music.cloud.Phone
+import com.nortch.music.cloud.mayAdd
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -54,14 +60,19 @@ object Chosen {
     val songs = Chosen.ids.mapNotNull { c.song[it] }
     val l = c.lists.firstOrNull { it.id == Chosen.list && it.rule == null }
     val own = songs.filter { it.by == c.me?.id }
+    // (The ones only this phone has can't be changed or downloaded, but brought to everyone.)
+    val cloud = songs.filter { it.here.isEmpty() }
+    val near = songs.filter { it.here.isNotEmpty() }
     fun then(f: () -> Unit) { f(); Chosen.stop() }
     Column(m.fillMaxWidth().clickable(null, null) {}.glass(26.dp).padding(8.dp, 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Name(if (songs.isEmpty()) "Tap songs to choose them" else "${many(songs.size, "song")} chosen", Modifier.weight(1f).padding(start = 12.dp)); Tap(Icons.Rounded.Close, "Stop choosing", tint = Paper) { Chosen.stop() } }
         if (songs.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             Tap(Icons.AutoMirrored.Rounded.QueueMusic, "Add to queue", tint = Paper) { then { Deck.playLast(songs) } }
             Tap(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to playlist", tint = Paper) { then { Nav.open { PickList(songs) } } }
-            Tap(Icons.Rounded.Download, "Download", tint = Paper) { then { Files.download(songs) } }
-            Tap(Icons.Rounded.Edit, "Edit details", tint = Paper) { Nav.open { EditMany(songs) } }
+            if (near.isNotEmpty() && mayAdd(c)) Tap(Icons.Rounded.CloudUpload, "Add for everyone", tint = Paper) { then { Upload.add(near.map { it.here.toUri() }); say("${many(near.size, "song")} on the way up.") } }
+            if (near.isNotEmpty() && cloud.isEmpty()) Tap(Icons.Rounded.VisibilityOff, "Don't show them here", tint = Paper) { then { Phone.hide(near); say("Hidden. Settings brings them back.") } }
+            if (cloud.isNotEmpty()) Tap(Icons.Rounded.Download, "Download", tint = Paper) { then { Files.download(cloud) } }
+            if (cloud.isNotEmpty()) Tap(Icons.Rounded.Edit, "Edit details", tint = Paper) { Nav.open { EditMany(cloud) } }
             if (l != null) Tap(Icons.Rounded.PlaylistRemove, "Remove from ${l.name}", tint = Paper) { then { songs.forEach { Cloud.takeFromList(l.id, it.id) } } }
             if (own.isNotEmpty()) Tap(Icons.Rounded.Delete, "Delete from cloud", tint = Bad) { Nav.open { Sure("Delete ${many(own.size, "song")}?", "They go away for everyone in your cloud, and from all playlists." + if (own.size < songs.size) " Songs your friends added stay." else "", "Delete") { then { wipe(own) } } } }
         }
@@ -108,8 +119,8 @@ private var tidyTab by mutableStateOf("twice")
     val c = Here
     val d = Tune
     val saved = Here.saved
-    val twice by produceState<List<List<Song>>?>(null, c.songs) { value = withContext(Dispatchers.Default) { doubles(c.songs) } }
-    val miss = remember(c.songs) { linkedMapOf("cover" to c.songs.filter { it.cover == null }, "artist" to c.songs.filter { it.artist.isEmpty() }, "album" to c.songs.filter { it.album.isEmpty() }, "year" to c.songs.filter { it.year == 0 }, "genre" to c.songs.filter { it.genre.isEmpty() }) }
+    val twice by produceState<List<List<Song>>?>(null, c.shared) { value = withContext(Dispatchers.Default) { doubles(c.shared) } }
+    val miss = remember(c.shared) { c.shared.let { l -> linkedMapOf("cover" to l.filter { it.cover == null }, "artist" to l.filter { it.artist.isEmpty() }, "album" to l.filter { it.album.isEmpty() }, "year" to l.filter { it.year == 0 }, "genre" to l.filter { it.genre.isEmpty() }) } }
     fun n(k: String, name: String, x: Int) = k to if (x > 0) "$name  $x" else name
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = Below)) {
         item { BackBar("Tidy up") }

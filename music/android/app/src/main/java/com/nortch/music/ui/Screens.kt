@@ -1,5 +1,8 @@
 package com.nortch.music.ui
 
+import com.nortch.music.cloud.known
+import com.nortch.music.cloud.Phone
+import com.nortch.music.cloud.mayAdd
 import android.net.Uri
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
@@ -142,7 +145,7 @@ private var madeNow = emptyList<Mix>()
 /** The day's mixes (added up again only when songs change, after a few likes or plays, or on another day). */
 @Composable fun made(c: Known): List<Mix>? {
     val key = listOf(System.identityHashCode(c.songs), c.liked.size / 5, Clock.day, c.plays.size / 5)
-    val m by produceState(if (madeFor != null) madeNow else null, key) { if (madeFor != key) { madeNow = Cloud.now.let { withContext(Dispatchers.Default) { mixes(it.songs, it.song, it.plays, it.liked) } }; madeFor = key }; value = madeNow }
+    val m by produceState(if (madeFor != null) madeNow else null, key) { if (madeFor != key) { madeNow = Cloud.now.let { withContext(Dispatchers.Default) { mixes(it.known(), it.song, it.plays, it.liked) } }; madeFor = key }; value = madeNow }
     return m
 }
 fun often(c: Known): List<Song> {
@@ -192,59 +195,18 @@ internal fun LazyListScope.songs(all: List<Song>, from: String, list: Playlist? 
     val d = Tune
     val saved = Here.saved
     val here = d.from == from && all.any { it.id == d.song }
-    val asked = remember(all, saved) { all.isNotEmpty() && all.all { it.id in saved } }
-    val kept = asked && all.all { saved.getValue(it.id) >= 1f }
+    val own = remember(all) { all.all { it.here.isNotEmpty() } }
+    val asked = remember(all, saved) { all.isNotEmpty() && all.all { it.id in saved || it.here.isNotEmpty() } }
+    val kept = asked && all.all { it.here.isNotEmpty() || saved.getValue(it.id) >= 1f }
     if (all.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp, top = 2.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Tap(if (kept) Icons.Rounded.CheckCircle else if (asked) Icons.Rounded.Downloading else Icons.Rounded.Download, if (kept) "Downloaded" else if (asked) "Downloading" else "Download all", tint = if (asked) Mint else Soft, size = 26.dp) {
-            if (!asked) Files.download(all) else Nav.open { Sure("Remove these downloads?", "The songs stay in your cloud.", "Remove") { Files.forget(all.map { it.id }) } }
+        if (own) Spacer(Modifier.width(4.dp))
+        else Tap(if (kept) Icons.Rounded.CheckCircle else if (asked) Icons.Rounded.Downloading else Icons.Rounded.Download, if (kept) "Downloaded" else if (asked) "Downloading" else "Download all", tint = if (asked) Mint else Soft, size = 26.dp) {
+            if (!asked) Files.download(all) else Nav.open { Sure("Remove these downloads?", "The songs stay in your cloud.", "Remove") { Files.forget(all.filter { it.here.isEmpty() }.map { it.id }) } }
         }
         more()
         Small(many(all.size, "song") + ", " + remember(all) { long(all.sumOf { it.ms }) }, Modifier.weight(1f).padding(horizontal = 8.dp))
         Tap(Icons.Rounded.Shuffle, "Shuffle", tint = if (d.shuffle) Hot else Soft, size = 28.dp, box = 50.dp) { if (here || d.song == null) { Deck.shuffle(!d.shuffle) } else { Deck.shuffle(true); Deck.play(all, null, from) } }
         Play(here && d.on, 54.dp, Modifier.padding(start = 6.dp)) { if (here) Deck.toggle() else Deck.play(all, null, from) }
-    }
-}
-
-/* ---------------- add songs ---------------- */
-
-private const val ROOM = 10_000_000_000L // Cloudflare R2, free
-
-@Composable fun AddSongs() {
-    val c = Here
-    val items by Upload.items.collectAsStateWithLifecycle()
-    val busy by Upload.busy.collectAsStateWithLifecycle()
-    val shrink by Prefs.shrink.collectAsStateWithLifecycle()
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { Upload.add(it) }
-    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u: Uri? -> if (u != null) Upload.addFolder(u) }
-    fun open(f: () -> Unit) = runCatching(f).onFailure { say("This phone has no file picker.") }
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = Below)) {
-        item { Row(Modifier.padding(8.dp, 8.dp, 20.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) { Tap(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Paper) { Nav.back() }; Title("Add songs", Modifier.padding(start = 6.dp), 26.sp) } }
-        item {
-            Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp)) {
-                Pill("Choose songs", Modifier.fillMaxWidth(), true, Icons.Rounded.MusicNote) { open { pick.launch(arrayOf("audio/*", "application/ogg")) } }
-                Pill("Choose a folder", Modifier.fillMaxWidth(), icon = Icons.Rounded.FolderOpen) { open { folder.launch(null) } }
-                Small("MP3, M4A, FLAC, OGG and WAV. Names and covers are read from the files. Hold one song in the list to choose many.", lines = 4)
-                val used = remember(c.songs) { c.songs.sumOf { it.bytes } }
-                Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(Card2)) { Box(Modifier.fillMaxWidth((used / ROOM.toFloat()).coerceIn(0.005f, 1f)).fillMaxHeight().background(Hot)) }
-                Small("${size(used)} of ${size(ROOM)} used")
-                Row(Modifier.clickable(null, null) { Prefs.shrink(!shrink) }, verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Make big files smaller"); Small(if (shrink) "You'll hardly hear it, and they take a third of the room and data." else "Off: your files are kept exactly as they are.", lines = 2) }; Check(shrink) { Prefs.shrink(it) } }
-            }
-        }
-        if (items.isNotEmpty()) item {
-            val done = items.count { it.step == Step.Done || it.step == Step.Have }
-            Row(Modifier.padding(20.dp, 18.dp, 20.dp, 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Title(if (busy) "$done of ${items.size} done" else many(done, "song") + " done", Modifier.weight(1f), 19.sp)
-                if (!busy && items.any { it.step == Step.Bad }) Tap(Icons.Rounded.Refresh, "Try again") { Upload.again() }
-                if (!busy) Pill("Clear") { Upload.clear() }
-            }
-        }
-        items(items, { it.id }) { x ->
-            Row(Modifier.fillMaxWidth().padding(20.dp, 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Name(x.name); Small(x.why.ifEmpty { x.by }, color = if (x.step == Step.Bad) Bad else Soft, lines = 2) }
-                val p = (x.part * 100).toInt()
-                Small(when (x.step) { Step.Wait -> "Waiting"; Step.Read -> "Reading"; Step.Shrink -> "Smaller $p%"; Step.Send -> "Sending $p%"; Step.Done -> "In your cloud"; Step.Have -> "Already there"; Step.Bad -> "" }, color = if (x.step == Step.Done) Mint else Soft)
-            }
-        }
     }
 }
 
@@ -285,6 +247,8 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
                 Switched("Show what I'm playing", "Friends can listen together with you.", c.me?.quiet != true) { Cloud.quiet(!it) }
                 Switched("Show my listening time", "Your time a day, for the last 30 days.", c.me?.time == true) { Cloud.showTime(it) }
                 Title("More", Modifier.padding(top = 14.dp), 19.sp)
+                if (mayAdd(c)) Go(if (com.nortch.music.cloud.keeper(c) != null) "Your studio" else "Add songs", "Add songs for everyone, and see what they ask for.") { Nav.go(View.Add) }
+                else Go("Ask for a song", "${com.nortch.music.cloud.keeper(c)?.name?.substringBefore(' ')} brings it, and everyone hears it.") { Nav.go(View.Add) }
                 Go("Your stats", "Weeks, months and years, a goal for the day, and badges.") { Nav.go(View.Stats) }
                 Go("Wake up with a song", "An alarm that starts softly.") { Nav.go(View.Wake) }
                 Go("Tidy up", "Songs that are there twice, or miss their cover or singer.") { Nav.go(View.Tidy) }
@@ -311,10 +275,14 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
                 Tabs(listOf("auto" to "Auto", "latin" to "English", "native" to "As written", "both" to "Both"), letters, Modifier.horizontalScroll(rememberScrollState())) { Prefs.letters(it) }
                 Small("Auto: Tamil in Tamil, other languages in English letters.", lines = 2)
                 Title("On this phone", Modifier.padding(top = 14.dp), 19.sp)
+                val phone by Prefs.phone.collectAsStateWithLifecycle()
+                Switched("Show the songs on this phone", "They play next to the cloud's. Only you see them.", phone) { Prefs.phone(it); if (it && !Phone.allowed()) Phone.ask?.invoke() }
+                var hides by remember { mutableStateOf(Phone.hides) }
+                if (phone && hides > 0) Pill("Show ${many(hides, "hidden song")} again") { Phone.showAll(); hides = 0 }
                 Row(Modifier.clickable(null, null) { Files.onlyWifi(!wifi) }, verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Download on Wi-Fi only"); Small("Playing still uses mobile data.") }; Check(wifi) { Files.onlyWifi(it) } }
                 Small("${many(saved.count { it.value >= 1f }, "song")} downloaded, ${size(used.first)}. ${size(used.second)} kept because you played them; the oldest make room by themselves.", lines = 4)
                 androidx.compose.foundation.layout.FlowRow(Modifier.padding(vertical = 6.dp), Arrangement.spacedBy(10.dp), Arrangement.spacedBy(8.dp)) {
-                    Pill("Download everything") { Files.download(c.songs) }
+                    Pill("Download everything") { Files.download(c.shared) }
                     if (saved.isNotEmpty()) Pill("Remove downloads") { Nav.open { Sure("Remove all downloads?", "The songs stay in your cloud.", "Remove") { Files.forget(saved.keys.toList()) } } }
                     if (used.second > 0) Pill("Clear the rest") { work.launch(Dispatchers.IO) { Files.clearLately(); fresh++ } }
                 }

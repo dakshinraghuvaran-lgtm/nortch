@@ -118,7 +118,7 @@ fun badges(plays: List<Play>, song: Map<String, Song>): List<Badge> {
 /** The same song more than once: the best copy, then the others. Other versions (much longer, shorter) aren't doubles. */
 fun doubles(songs: List<Song>): List<List<Song>> {
     val out = ArrayList<List<Song>>()
-    for ((k, all) in songs.groupBy { sound(it.title) }) {
+    for ((k, all) in songs.groupBy { it.tone }) {
         if (k.isEmpty() || all.size < 2) continue
         val left = all.sortedWith(compareByDescending<Song> { it.bytes }.thenBy { it.id }).toMutableList()
         while (left.isNotEmpty()) {

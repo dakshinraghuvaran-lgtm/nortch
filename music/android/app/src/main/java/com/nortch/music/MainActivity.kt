@@ -1,5 +1,8 @@
 package com.nortch.music
 
+import android.os.SystemClock
+import com.nortch.music.ui.Studio
+import com.nortch.music.cloud.Phone
 import kotlinx.coroutines.launch
 import com.nortch.music.ui.colorOf
 import com.nortch.music.ui.Hot
@@ -82,7 +85,24 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
-    private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val ask = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
+        if (got[Phone.NEEDS] == true) Phone.look(0, true)
+        // (An answer this fast: nobody was asked, because it was refused before. Then only the phone's settings help.)
+        else if (Phone.NEEDS in got && wished && SystemClock.elapsedRealtime() - asked < 350) { say("Tap Permissions, then allow music."); runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) } }
+        wished = false
+    }
+    private var asked = 0L
+    private var wished = false
+    /** What the app needs from the phone. For the songs on it, it asks by itself twice at most. */
+    private fun permissions() {
+        val n = Prefs.get("asked music")?.toIntOrNull() ?: 0
+        val want = listOfNotNull(
+            Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= 33 && checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED },
+            Phone.NEEDS.takeIf { n < 2 && Prefs.phone.value && !Phone.allowed() },
+        )
+        if (Phone.NEEDS in want) Prefs.put("asked music", "${n + 1}")
+        if (want.isNotEmpty()) ask.launch(want.toTypedArray())
+    }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -94,7 +114,8 @@ class MainActivity : ComponentActivity() {
             d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.maxByOrNull { it.refreshRate }?.let { best -> window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId } }
         }
         if (b == null) { Seen.open(); opened(intent) }
-        setContent { Look { Root { if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) ask.launch(Manifest.permission.POST_NOTIFICATIONS) } } }
+        Phone.ask = { asked = SystemClock.elapsedRealtime(); wished = true; ask.launch(arrayOf(Phone.NEEDS)) }
+        setContent { Look { Root { permissions() } } }
     }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); opened(i) }
     private fun opened(i: Intent?) {
@@ -113,7 +134,8 @@ class MainActivity : ComponentActivity() {
         }
     }
     override fun dispatchTouchEvent(e: android.view.MotionEvent?): Boolean { Touch.moved(); return super.dispatchTouchEvent(e) }
-    override fun onStart() { super.onStart(); Quick.here(); Deck.connect(this); Files.goOn() }
+    override fun onStart() { super.onStart(); Quick.here(); Deck.connect(this); Files.goOn(); Phone.look(3500) }
+    override fun onDestroy() { super.onDestroy(); if (isFinishing) Phone.ask = null }
     override fun onStop() { super.onStop(); Deck.disconnect(); Seen.left(); Widget.update(); Quick.left() }
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_UI_HIDDEN) Files.trim(level >= TRIM_MEMORY_MODERATE) }
 }
@@ -190,7 +212,7 @@ class MainActivity : ComponentActivity() {
                     View.Home -> Home()
                     View.Search -> Search()
                     View.Library -> Library()
-                    View.Add -> AddSongs()
+                    View.Add -> Studio()
                     View.Settings -> Settings()
                     is View.Wrapped -> Wrapped(x.year)
                     View.Friends -> Friends()

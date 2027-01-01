@@ -20,8 +20,10 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         app = this
-        Cloud.start(this)
+        // (The phone's own songs first: they're in the list the moment the cloud's are.)
         Files.start(this)
+        com.nortch.music.cloud.Phone.start()
+        Cloud.start(this)
         Deck.start(this)
         com.nortch.music.ui.Here.follow(work)
     }
@@ -68,6 +70,8 @@ object Prefs {
     val small by lazy { app.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice }
     /** Downloads wait for Wi-Fi. */
     val wifi by lazy { MutableStateFlow(box.getBoolean("wifi", false)) }
+    /** The songs that are on this phone show, too. */
+    val phone by lazy { MutableStateFlow(box.getBoolean("phone", true)) }
     val device by lazy { MutableStateFlow(box.getString("device", null) ?: android.os.Build.MODEL.orEmpty().ifEmpty { "Phone" }) }
     val sort by lazy { MutableStateFlow(box.getString("sort", "new")!!) }
 
@@ -87,6 +91,7 @@ object Prefs {
     fun glass(v: Boolean) { glass.value = v; box.edit().putBoolean("glass2", v).apply() }
     fun look(v: String) { look.value = v; put("look", v) }
     fun drift(v: Boolean) { drift.value = v; box.edit().putBoolean("drift", v).apply() }
+    fun phone(v: Boolean) { phone.value = v; box.edit().putBoolean("phone", v).apply(); com.nortch.music.cloud.Phone.run { if (v) look(0, true) else off() } }
     fun device(v: String) { device.value = v; put("device", v) }
     fun sort(v: String) { sort.value = v; put("sort", v) }
     fun put(k: String, v: String?) = box.edit().putString(k, v).apply()

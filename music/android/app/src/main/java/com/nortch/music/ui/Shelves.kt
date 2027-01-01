@@ -1,5 +1,8 @@
 package com.nortch.music.ui
 
+import androidx.compose.material.icons.rounded.Smartphone
+import com.nortch.music.cloud.keeper
+import com.nortch.music.cloud.mayAdd
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.foundation.background
@@ -60,7 +63,7 @@ import com.nortch.music.play.Deck
 import com.nortch.music.words.many
 import com.nortch.music.words.who
 
-/** One thing in the library. [kind]: liked, downloaded, list, album or artist. */
+/** One thing in the library. [kind]: liked, downloaded, phone, list, album or artist. */
 private class Entry(val key: String, val kind: String, val title: String, val sub: String, val songs: List<Song>, val cover: String?, /** When it was last played, or else added. */ val at: Long, val pinned: Boolean = false, val open: () -> Unit)
 
 private val orders = mutableStateMapOf<String, Boolean>()
@@ -76,6 +79,7 @@ private fun letter(t: String) = t.trim().firstOrNull { it.isLetterOrDigit() }?.u
     "liked" -> Box(m.clip(RoundedCornerShape(4.dp)).background(Liked), Alignment.Center) { Icon(Icons.Rounded.Favorite, null, Modifier.fillMaxSize(0.4f), Color.White) }
     "songs" -> Box(m.clip(RoundedCornerShape(4.dp)).background(Brush.linearGradient(listOf(Color(0xFF4A6FD0), Color(0xFF27346B)))), Alignment.Center) { Icon(Icons.Rounded.LibraryMusic, null, Modifier.fillMaxSize(0.42f), Color.White) }
     "downloaded" -> Box(m.clip(RoundedCornerShape(4.dp)).background(Brush.linearGradient(listOf(Color(0xFF2F6B52), Color(0xFF173A2E)))), Alignment.Center) { Icon(Icons.Rounded.DownloadDone, null, Modifier.fillMaxSize(0.42f), Mint) }
+    "phone" -> Box(m.clip(RoundedCornerShape(4.dp)).background(Brush.linearGradient(listOf(Color(0xFF8A5A2E), Color(0xFF3E2716)))), Alignment.Center) { Icon(Icons.Rounded.Smartphone, null, Modifier.fillMaxSize(0.42f), Color(0xFFFFD9A8)) }
     "artist" -> Cover(e.cover, m, big, CircleShape)
     else -> if (e.cover != null) Cover(e.cover, m, big, RoundedCornerShape(4.dp)) else Mosaic(e.songs, m, RoundedCornerShape(4.dp), big)
 }
@@ -86,7 +90,9 @@ private fun letter(t: String) = t.trim().firstOrNull { it.isLetterOrDigit() }?.u
     way(Icons.AutoMirrored.Rounded.PlaylistAdd, "Playlist", "Yours, or together") { Nav.open { EditList(null) } }
     way(Icons.Rounded.AutoAwesome, "Playlist that fills itself", "By singer, year, likes\u2026") { Nav.open { EditList(null, first = com.nortch.music.words.Rule()) } }
     way(Icons.Rounded.Download, "From Spotify", "Bring your playlists") { Nav.shut(); Nav.go(View.Bring) }
-    way(Icons.Rounded.CloudUpload, "Songs", "From this phone to your cloud") { Nav.shut(); Nav.go(View.Add) }
+    val c = Here
+    if (mayAdd(c)) way(Icons.Rounded.CloudUpload, "Songs", "From this phone, for everyone") { Nav.shut(); Nav.go(View.Add) }
+    else way(Icons.Rounded.Favorite, "Ask for a song", "${keeper(c)?.name?.substringBefore(' ')} brings it") { Nav.shut(); Nav.go(View.Add) }
 }
 
 /** The library as it's shown: the entries, with the letters between them. [head]: a letter, or where the singles begin. */
@@ -100,11 +106,13 @@ private fun rows(c: CloudState, kept: Set<String>, az: Boolean, tab: String, top
     fun last(l: List<Song>, or: Long) = l.maxOfOrNull { played[it.id] ?: 0L }?.takeIf { it > 0 } ?: or
     val out = ArrayList<Entry>()
     if (tab == "all" || tab == "lists") {
-        if (tab == "all") out += Entry("songs", "songs", "All songs", "Everything in your cloud \u00b7 " + many(c.songs.size, "song"), c.songs, null, 0, true) { Nav.libraryTab = "songs" }
+        if (tab == "all") out += Entry("songs", "songs", "All songs", (if (c.shared.size == c.songs.size) "Everything in your cloud" else "Your cloud and this phone") + " \u00b7 " + many(c.songs.size, "song"), c.songs, null, 0, true) { Nav.libraryTab = "songs" }
         val liked = c.songs.filter { it.id in c.liked }
         out += Entry("liked", "liked", "Liked songs", "Playlist \u00b7 " + many(liked.size, "song"), liked, null, 0, true) { Nav.go(View.Liked) }
         val here = c.songs.filter { it.id in kept }
         if (here.isNotEmpty()) out += Entry("downloaded", "downloaded", "Downloaded", "On this phone \u00b7 " + many(here.size, "song"), here, null, 0, true) { Nav.go(View.Downloaded) }
+        val own = c.songs.filter { it.here.isNotEmpty() }
+        if (own.isNotEmpty()) out += Entry("phone", "phone", "On this phone", "Only you see them \u00b7 " + many(own.size, "song"), own, null, 0, true) { Nav.go(View.Phone) }
         c.lists.forEach { l -> val s = l.all(c); out += Entry("l" + l.id, "list", l.name, (if (l.together) "Together \u00b7 " else "Playlist \u00b7 ") + many(s.size, "song"), s, l.cover, last(s, l.at)) { Nav.go(View.Tape(l.id)) } }
     }
     // (A song that came alone would fill the page with an album and an artist of one song. They're under Albums and Artists.)
@@ -142,6 +150,7 @@ private fun rows(c: CloudState, kept: Set<String>, az: Boolean, tab: String, top
             // (The chosen one comes first, so it's always seen.)
             listOf("lists" to "Playlists", "songs" to "Songs", "albums" to "Albums", "artists" to "Artists").sortedBy { it.first != tab }.forEach { (id, name) -> Chip(name, tab == id) { Nav.libraryTab = if (tab == id) "all" else id } }
             Chip("Downloaded", false) { Nav.go(View.Downloaded) }
+            Chip("On this phone", false) { Nav.go(View.Phone) }
         }
         key(tab) { if (tab == "songs") AllSongs() else Entries(tab) }
     }
@@ -209,7 +218,7 @@ private fun rows(c: CloudState, kept: Set<String>, az: Boolean, tab: String, top
         Choice(Icons.Rounded.PlayArrow, "Play") { Deck.play(e.songs, null, e.title) }
         Choice(Icons.Rounded.Shuffle, "Shuffle") { Deck.shuffle(true); Deck.play(e.songs, null, e.title) }
         Choice(Icons.AutoMirrored.Rounded.QueueMusic, "Add to queue") { Deck.playLast(e.songs) }
-        if (e.kind != "downloaded") Choice(Icons.Rounded.Download, "Download") { Files.download(e.songs) }
+        if (e.kind != "downloaded" && e.songs.any { it.here.isEmpty() }) Choice(Icons.Rounded.Download, "Download") { Files.download(e.songs) }
     }
     if (!e.pinned) (e.key in pinned()).let { on -> Choice(Icons.Rounded.PushPin, if (on) "Unpin" else "Pin to the top") { pin(e.key) } }
 }

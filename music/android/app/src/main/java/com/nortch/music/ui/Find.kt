@@ -1,5 +1,7 @@
 package com.nortch.music.ui
 
+import com.nortch.music.cloud.keeper
+import com.nortch.music.cloud.mayAdd
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -67,6 +69,7 @@ private fun doors(c: Known, saved: Set<String>): List<Door2> {
     val out = ArrayList<Door2>()
     out += Door2("Liked songs", first(c.songs.filter { it.id in c.liked })) { Nav.go(View.Liked) }
     out += Door2("Downloaded", first(c.songs.filter { it.id in saved })) { Nav.go(View.Downloaded) }
+    c.songs.filter { it.here.isNotEmpty() }.let { l -> if (l.isNotEmpty()) out += Door2("On this phone", first(l)) { Nav.go(View.Phone) } }
     out += Door2("On repeat", first(often(c))) { Nav.go(View.Often) }
     out += Door2("Artists", first(c.songs.drop(1))) { Nav.libraryTab = "artists"; Nav.go(View.Library) }
     c.songs.filter { it.genre.isNotBlank() }.groupBy { plain(it.genre) }.values.sortedByDescending { it.size }.take(12).forEach { l -> out += Door2(l[0].genre, first(l)) { Nav.go(View.Genre(l[0].genre)) } }
@@ -139,7 +142,7 @@ private fun doors(c: Known, saved: Set<String>): List<Door2> {
                 items(doors.size, { doors[it].name }, contentType = { 1 }) { i -> DoorTile(doors[i], SHADES[i % SHADES.size]) }
             }
         } else LazyColumn(contentPadding = PaddingValues(top = 6.dp, bottom = Below)) {
-            if (f.songs.isEmpty() && f.artists.isEmpty() && f.albums.isEmpty() && f.lists.isEmpty() && lines.isEmpty()) item { Empty("Nothing called \"${lastSearch.trim()}\"", "Check the spelling, or add the song to your cloud.") { Pill("Add songs") { Nav.go(View.Add) } } }
+            if (f.songs.isEmpty() && f.artists.isEmpty() && f.albums.isEmpty() && f.lists.isEmpty() && lines.isEmpty()) item { Empty("Nothing called \"${lastSearch.trim()}\"", if (mayAdd(c)) "Check the spelling, or add the song to your cloud." else "Check the spelling, or ask for it.") { if (mayAdd(c)) Pill("Add songs") { Nav.go(View.Add) } else Pill("Ask ${keeper(c)?.name?.substringBefore(' ')} for it", main = true) { focus.clearFocus(); Cloud.askSong(lastSearch); Mood.feel("happy") } } }
             val q = plain(lastSearch)
             val singer = f.artists.firstOrNull { plain(it.name).startsWith(q) }
             val first = f.songs.firstOrNull()

@@ -64,7 +64,7 @@ object Wake {
         unsnooze()
         // The song is picked now, so it can be on the phone by then.
         val s = if (a.on) pick(a.from) else null
-        if (s != null) Files.download(listOf(s))
+        if (s != null && s.here.isEmpty()) Files.download(listOf(s))
         alarm.value = a.copy(next = s?.id.orEmpty())
         alarm.value.run { Prefs.put("alarm", JSONObject().put("on", on).put("h", hour).put("m", minute).put("days", days.joinToString(",")).put("from", from).put("next", next).toString()) }
         plan()
@@ -130,7 +130,7 @@ class WakeService : Service() {
             if (since == 0L) return@launch
             val here = Files.saved.value
             val all = Wake.songs(a.from)
-            val s = Cloud.now.song[a.next] ?: all.filter { (here[it.id] ?: 0f) >= 1f }.randomOrNull() ?: all.randomOrNull()
+            val s = Cloud.now.song[a.next] ?: all.filter { (here[it.id] ?: 0f) >= 1f || it.here.isNotEmpty() }.randomOrNull() ?: all.randomOrNull()
             if (s == null) beep() else song(s)
         }
         main.post(louder)

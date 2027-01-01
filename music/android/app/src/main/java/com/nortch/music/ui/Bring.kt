@@ -44,8 +44,8 @@ private val made = mutableStateMapOf<Int, String>()
     val c = Here
     var open by remember { mutableStateOf<Int?>(null) }
     var how by remember { mutableStateOf(false) }
-    val shown by produceState<List<Matched>>(emptyList(), brought, c.songs) {
-        value = withContext(Dispatchers.Default) { val find = finder(c.songs); brought.map { l -> val here = LinkedHashMap<String, Song>(); val want = ArrayList<Want>(); l.tracks.forEach { t -> find(t)?.let { here[it.id] = it } ?: want.add(t) }; Matched(l.name, l.tracks.size, here.values.toList(), want) } }
+    val shown by produceState<List<Matched>>(emptyList(), brought, c.shared) {
+        value = withContext(Dispatchers.Default) { val find = finder(c.shared); brought.map { l -> val here = LinkedHashMap<String, Song>(); val want = ArrayList<Want>(); l.tracks.forEach { t -> find(t)?.let { here[it.id] = it } ?: want.add(t) }; Matched(l.name, l.tracks.size, here.values.toList(), want) } }
     }
     fun take(l: List<Brought>) { if (l.isEmpty()) say("No playlists in that file. Choose the ZIP from Spotify, or a CSV list.") else { brought = l; made.clear(); open = null } }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { u: List<Uri> ->

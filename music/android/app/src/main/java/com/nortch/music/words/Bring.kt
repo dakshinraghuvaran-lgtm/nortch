@@ -69,7 +69,7 @@ private fun words(vararg s: String) = s.flatMapTo(HashSet()) { x -> plain(x).spl
 /** A function that finds a song someone wants in [songs]. */
 fun finder(songs: List<Song>): (Want) -> Song? {
     class One(val song: Song, val who: Set<String>, val bare: String, val nobody: Boolean)
-    val by = songs.groupBy({ sound(it.title) }) { s -> One(s, words(s.artist, s.album, s.title.indexOfFirst { it == '(' || it == '[' }.let { if (it < 0) "" else s.title.substring(it) }), bare(s.title), plain(s.artist).isEmpty()) }
+    val by = songs.groupBy({ it.tone }) { s -> One(s, words(s.artist, s.album, s.title.indexOfFirst { it == '(' || it == '[' }.let { if (it < 0) "" else s.title.substring(it) }), bare(s.title), plain(s.artist).isEmpty()) }
     val rest = Regex("[(\\[]|\\s[-–]\\s")
     return { t ->
         val all = by[sound(t.title)].orEmpty()

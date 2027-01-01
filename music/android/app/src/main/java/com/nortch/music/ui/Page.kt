@@ -1,5 +1,7 @@
 package com.nortch.music.ui
 
+import com.nortch.music.Prefs
+import com.nortch.music.cloud.Phone
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -55,7 +57,8 @@ private class Page(val kind: String, val title: String, val sub: String, val son
     val d = Tune
     val saved = Here.saved
     val made = made(c)
-    val key = if (v is View.Made) (made ?: 0) else if (v == View.Downloaded) saved.keys else 0
+    val may by Phone.may.collectAsStateWithLifecycle()
+    val key = if (v is View.Made) (made ?: 0) else if (v == View.Downloaded) saved.keys else if (v == View.Phone) may else 0
     val p = remember(v, c.songs, c.lists, c.liked, c.plays, key) {
         when (v) {
             is View.Album -> byTrack(c.songs.filter { it.album == v.name }).let { l -> Page("Album", v.name, l.flatMap { singers(it.artist) }.distinct().take(4).joinToString(", ") + (l.firstOrNull { it.year > 0 }?.let { " \u00b7 ${it.year}" } ?: ""), l) }
@@ -65,6 +68,7 @@ private class Page(val kind: String, val title: String, val sub: String, val son
             View.Often -> Page("Made for you", "On repeat", "What you play most this month", often(c), none = "Play some music first.")
             is View.Genre -> Page("Genre", v.name, "", c.songs.filter { plain(it.genre) == plain(v.name) }, none = "No songs with this genre any more.")
             is View.Decade -> Page("Years", "${v.from}s", "", c.songs.filter { it.year in v.from..v.from + 9 }, none = "No songs from these years any more.")
+            View.Phone -> Page("They stay on this phone: nobody else sees them", "On this phone", "", c.songs.filter { it.here.isNotEmpty() }, none = if (!Prefs.phone.value) "You turned them off. Settings turns them on again." else if (Phone.may.value) "No songs on this phone, apart from the ones everyone has already." else "Allow it once, and the songs on this phone show up here by themselves.")
             else -> Page("On this phone", "Downloaded", "These play without internet", c.songs.filter { it.id in saved }, none = "Tap the arrow on an album or playlist, or hold a song.")
         }
     }
@@ -99,7 +103,8 @@ private class Page(val kind: String, val title: String, val sub: String, val son
             if (p == null) { item { if (c.loaded) Empty("This playlist is gone", "It was deleted, or isn't shared any more.") }; return@LazyColumn }
             item {
                 Buttons(p.songs, p.title) { if (p.list != null && p.list.owner == c.me?.id) Tap(Icons.Rounded.MoreVert, "More", size = 26.dp) { Nav.open { ListMenu(p.list) } } }
-                if (p.songs.isEmpty()) Empty("Nothing here yet", p.none) { if (p.list != null && p.list.owner == c.me?.id) Pill("Playlist options") { Nav.open { ListMenu(p.list) } } }
+                if (v == View.Phone && p.songs.isEmpty() && !may && Prefs.phone.value) Empty("The songs on this phone", p.none) { Pill("Allow it", main = true) { Phone.ask?.invoke() } }
+                else if (p.songs.isEmpty()) Empty("Nothing here yet", p.none) { if (p.list != null && p.list.owner == c.me?.id) Pill("Playlist options") { Nav.open { ListMenu(p.list) } } }
             }
             songs(p.songs, p.title, p.list?.takeIf { it.rule == null }, v is View.Album)
             if (p.list != null && p.list.want.isNotEmpty()) {

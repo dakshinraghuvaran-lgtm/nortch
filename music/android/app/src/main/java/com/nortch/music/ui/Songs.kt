@@ -1,5 +1,12 @@
 package com.nortch.music.ui
 
+import androidx.core.net.toUri
+import com.nortch.music.cloud.Upload
+import com.nortch.music.cloud.Phone
+import com.nortch.music.cloud.mayAdd
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Checklist
@@ -98,9 +105,9 @@ import com.nortch.music.words.singers
         else Cover(s.cover, Modifier.size(48.dp), shape = RoundedCornerShape(4.dp))
         Column(Modifier.weight(1f)) {
             Name(s.title, color = if (playing) Hot else Paper, size = 16.sp)
-            if (part == null) Small(s.artist.ifEmpty { "Unknown" })
+            if (part == null && s.here.isEmpty()) Small(s.artist.ifEmpty { "Unknown" })
             else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (part >= 1f) Icon(Icons.Rounded.CheckCircle, "Downloaded", Modifier.size(14.dp), Mint) else Ring(part)
+                if (part == null) Icon(Icons.Rounded.Smartphone, "Only on this phone", Modifier.size(13.dp), Soft) else if (part >= 1f) Icon(Icons.Rounded.CheckCircle, "Downloaded", Modifier.size(14.dp), Mint) else Ring(part)
                 Small(s.artist.ifEmpty { "Unknown" })
             }
         }
@@ -146,22 +153,25 @@ import com.nortch.music.words.singers
     val saved = Here.saved
     Line { Cover(s.cover, Modifier.size(56.dp)); Column(Modifier.weight(1f)) { Name(s.title, lines = 2); Small(s.artist) }; Heart(s.id) }
     val along = Tune
-    c.people.firstOrNull { it.id == along.along }?.let { f -> Choice(Icons.Rounded.Headphones, "Put in ${f.name.substringBefore(' ')}'s queue") { Cloud.askFor(f.id, s.id); say("Sent to ${f.name.substringBefore(' ')}'s queue.") } }
+    val own = s.here.isNotEmpty()
+    if (!own) c.people.firstOrNull { it.id == along.along }?.let { f -> Choice(Icons.Rounded.Headphones, "Put in ${f.name.substringBefore(' ')}'s queue") { Cloud.askFor(f.id, s.id); say("Sent to ${f.name.substringBefore(' ')}'s queue.") } }
     if (player) Line(onClick = { Nav.open { Looks() } }) { Icon(Icons.Rounded.Palette, null, Modifier.size(23.dp), Soft); Name("Player look") }
+    if (own && mayAdd(c)) Choice(Icons.Rounded.CloudUpload, "Add for everyone") { Upload.add(listOf(s.here.toUri())); say("${s.title} is on its way up.") }
     Choice(Icons.Rounded.Radio, "Start radio") { Deck.radioOf(s) }
     Choice(Icons.Rounded.PlaylistPlay, "Play next") { Deck.playNext(listOf(s)) }
     Choice(Icons.AutoMirrored.Rounded.QueueMusic, "Add to queue") { Deck.playLast(listOf(s)) }
     Line(onClick = { Nav.open { PickList(listOf(s)) } }) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, Modifier.size(23.dp), Soft); Name("Add to playlist") }
     Choice(Icons.Rounded.Checklist, "Choose several") { Nav.now = false; Chosen.start(listOf(s.id), list?.id) }
     if (list != null) Choice(Icons.Rounded.RemoveCircleOutline, "Remove from this playlist") { Cloud.takeFromList(list.id, s.id) }
-    if (c.people.size > 1) Line(onClick = { Nav.open { SendSong(s) } }) { Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(23.dp), Soft); Name("Send to a friend") }
-    c.gifts.forEach { (to, g) -> Choice(Icons.Rounded.Favorite, "Hide for ${g.nick.ifEmpty { c.people.firstOrNull { it.id == to }?.name.orEmpty() }}") { addOurs(to, s.id) } }
-    if (s.id in saved) Choice(Icons.Rounded.CheckCircle, "Remove the download") { Files.forget(listOf(s.id)) } else Choice(Icons.Rounded.Download, "Download") { Files.download(listOf(s)) }
+    if (c.people.size > 1 && !own) Line(onClick = { Nav.open { SendSong(s) } }) { Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(23.dp), Soft); Name("Send to a friend") }
+    if (!own) c.gifts.forEach { (to, g) -> Choice(Icons.Rounded.Favorite, "Hide for ${g.nick.ifEmpty { c.people.firstOrNull { it.id == to }?.name.orEmpty() }}") { addOurs(to, s.id) } }
+    if (own) Choice(Icons.Rounded.VisibilityOff, "Don't show it here") { Phone.hide(listOf(s)); say("Hidden. Settings brings it back.") }
+    else if (s.id in saved) Choice(Icons.Rounded.CheckCircle, "Remove the download") { Files.forget(listOf(s.id)) } else Choice(Icons.Rounded.Download, "Download") { Files.download(listOf(s)) }
     Choice(Icons.Rounded.Alarm, "Wake me with this song") { Wake.set(Wake.alarm.value.copy(from = "song:${s.id}")); Nav.go(View.Wake) }
     singers(s.artist).take(4).forEach { a -> Choice(Icons.Rounded.Person, "Go to $a") { Nav.go(View.Artist(a)) } }
     if (s.album.isNotEmpty()) Choice(Icons.Rounded.Album, "Go to album") { Nav.go(View.Album(s.album)) }
-    Line(onClick = { Nav.open { EditSong(s) } }) { Icon(Icons.Rounded.Edit, null, Modifier.size(23.dp), Soft); Name("Edit details") }
-    if (s.by == c.me?.id) Line(onClick = { Nav.open { Sure("Delete \"${s.title}\"?", "It goes away for everyone in your cloud, on every device.", "Delete") { Files.forget(listOf(s.id)); Cloud.removeSong(s) } } }) { Icon(Icons.Rounded.Delete, null, Modifier.size(23.dp), Bad); Name("Delete from cloud", color = Bad) }
+    if (!own) Line(onClick = { Nav.open { EditSong(s) } }) { Icon(Icons.Rounded.Edit, null, Modifier.size(23.dp), Soft); Name("Edit details") }
+    if (!own && s.by == c.me?.id) Line(onClick = { Nav.open { Sure("Delete \"${s.title}\"?", "It goes away for everyone in your cloud, on every device.", "Delete") { Files.forget(listOf(s.id)); Cloud.removeSong(s) } } }) { Icon(Icons.Rounded.Delete, null, Modifier.size(23.dp), Bad); Name("Delete from cloud", color = Bad) }
 }
 
 @Composable fun Sure(title: String, text: String, yes: String, act: () -> Unit) = Column(Modifier.padding(horizontal = 22.dp), Arrangement.spacedBy(10.dp)) {

@@ -49,6 +49,31 @@ class SumsTest {
         assertEquals(0, openLyrics("one\ntwo").size)
     }
 
+    /** What counts as a song of the phone's, and what's the same as one in the cloud. */
+    @Test fun phone() {
+        fun on(title: String, artist: String, album: String, name: String, path: String = "/storage/emulated/0/Music/$name", ms: Long = 200_000, track: Int = 0) = com.nortch.music.cloud.songOn("content://x/1", title, artist, album, ms, track, 2020, 5_000_000, name, 1000, path, "")
+        on("Hukum", "Anirudh", "Jailer - MassTamilan.dev", "Hukum.mp3", track = 1003)!!.run { assertEquals(listOf("Hukum", "Anirudh", "Jailer", 3, 2020, "content://x/1"), listOf(title, artist, album, track, year, here)); assertTrue(id.length == 20 && id.startsWith("here")) }
+        // Without tags: the phone takes the file's name and its folder.
+        on("03 - Anirudh - Hukum", "<unknown>", "Download", "03 - Anirudh - Hukum.mp3", "/storage/emulated/0/Download/03 - Anirudh - Hukum.mp3")!!.run { assertEquals(listOf("Hukum", "Anirudh", ""), listOf(title, artist, album)) }
+        on("Track 04", "<unknown>", "Download", "Track 04.mp3")!!.run { assertEquals(listOf("Track 04", ""), listOf(title, artist)) }
+        // Not music: voice messages, calls, rings, and what's over in a moment.
+        assertEquals(null, on("AUD-20240101-WA0003", "<unknown>", "WhatsApp Audio", "AUD-20240101-WA0003.opus"))
+        assertEquals(null, on("20240311_101112", "<unknown>", "Sounds", "20240311_101112.m4a"))
+        assertEquals(null, on("Morning", "", "", "Morning.ogg", "/storage/emulated/0/Ringtones/Morning.ogg"))
+        assertEquals(null, on("Amma", "", "", "Amma.m4a", "/storage/emulated/0/MIUI/sound_recorder/call_rec/Amma.m4a"))
+        assertEquals(null, on("Ding", "X", "Y", "Ding.mp3", ms = 9_000))
+        // (Somebody sent a real song over WhatsApp.)
+        assertEquals("Hukum", on("Hukum", "Anirudh", "Jailer", "AUD-20240101-WA0003.mp3")!!.title)
+        val there = listOf(Song("a1", "Hukum", "Anirudh Ravichander", "Jailer", ms = 200_000, at = 9), Song("a2", "Kaavaalaa", "Shilpa Rao", ms = 190_000, at = 7))
+        val near = listOf(Song("here1", "Hukum (Official Audio)", "Anirudh Ravichander", ms = 204_500, at = 8, here = "x"), Song("here2", "Kaavaalaa", "Shilpa Rao", ms = 240_000, at = 8, here = "y"), Song("here3", "Own", "Me", ms = 100_000, at = 20, here = "z"))
+        val t = com.nortch.music.cloud.twins(there, near)
+        assertEquals(mapOf("here1" to "a1"), t)
+        val m = com.nortch.music.cloud.mingle(there, com.nortch.music.cloud.Near(near, t))
+        assertEquals(listOf("here3", "a1", "here2", "a2"), m.all.map { it.id })
+        assertEquals(listOf("a1", "here2", "a1"), listOf("here1", "here2", "a1").map { m.song[it]?.id })
+        // (The cloud's own goes: the phone's is back.)
+        assertEquals(listOf("here3", "here1", "here2"), com.nortch.music.cloud.mingle(there.drop(2), com.nortch.music.cloud.Near(near, t)).all.map { it.id })
+    }
     private fun song(id: String, title: String, artist: String, album: String = "") = Song(id, title, artist, album, ms = 200_000)
     @Test fun bringing() {
         val c = JSONObject(File("../../cloud/bring-check.json").readText())

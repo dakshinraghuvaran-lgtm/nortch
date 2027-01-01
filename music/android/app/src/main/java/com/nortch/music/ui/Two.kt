@@ -134,7 +134,7 @@ private fun openOne(x: Later, at: Offset) {
 @Composable fun PickSong(done: (Song) -> Unit) = Column {
     val c = Here
     var q by remember { mutableStateOf("") }
-    val some = remember(q, c.songs) { plain(q).let { t -> c.songs.filter { t.isEmpty() || t in it.find.first || t in it.find.second }.take(60) } }
+    val some = remember(q, c.shared) { plain(q).let { t -> c.shared.filter { t.isEmpty() || t in it.find.first || t in it.find.second }.take(60) } }
     Field(q, { q = it }, Modifier.padding(20.dp, 4.dp, 20.dp, 8.dp), "Which song?", before = { Icon(Icons.Rounded.Search, null, Modifier.size(22.dp), Soft) }, shape = CircleShape)
     LazyColumn(Modifier.height(380.dp)) { items(some, { it.id }) { s -> Line(onClick = { Nav.shut(); done(s) }) { Cover(s.cover, Modifier.size(44.dp)); Column { Name(s.title); Small(s.artist) } } } }
 }

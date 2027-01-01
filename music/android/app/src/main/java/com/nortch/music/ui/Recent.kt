@@ -30,7 +30,7 @@ import java.util.Locale
     val added = Nav.recentTab == "added"
     val now = remember(c.plays, c.songs) { System.currentTimeMillis() }
     val played = remember(c.plays, c.song) { playedDays(c.plays, { it in c.song }, now).map { (day, l) -> day to l.map { it to c.song.getValue(it.song) } } }
-    val new = remember(c.songs) { c.songs.sortedByDescending { it.at }.take(400).groupBy { dayTitle(it.at, now) }.toList() }
+    val new = remember(c.shared) { c.shared.sortedByDescending { it.at }.take(400).groupBy { dayTitle(it.at, now) }.toList() }
     val clock = remember { SimpleDateFormat("h:mm a", Locale.ENGLISH) }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = Below)) {
         item { Row(Modifier.padding(6.dp, 6.dp, 20.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) { Tap(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Paper) { Nav.back() }; Title("Recents", Modifier.padding(start = 4.dp), 26.sp) } }

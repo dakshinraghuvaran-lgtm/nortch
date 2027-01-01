@@ -1,5 +1,9 @@
 package com.nortch.music.ui
 
+import androidx.compose.runtime.key
+import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.AddCircle
+import com.nortch.music.cloud.studio
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -49,6 +53,8 @@ private val HOME by lazy { Tab(View.Home, "Home", Icons.Rounded.Home, Icons.Outl
 private val FIND by lazy { Tab(View.Search, "Search", Icons.Rounded.Search, Icons.Outlined.SearchLine) }
 private val LIBRARY by lazy { Tab(View.Library, "Library", Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryLine) }
 private val FRIENDS by lazy { Tab(View.Friends, "Friends", Icons.Rounded.Group, Icons.Outlined.GroupLine) }
+/** Only for whoever brings the songs. */
+private val STUDIO by lazy { Tab(View.Add, "Studio", Icons.Rounded.AddCircle, Icons.Rounded.AddCircleOutline) }
 
 /** The glass bar gets small while you scroll down, and is back when you scroll up. */
 object Slim {
@@ -72,11 +78,12 @@ fun mix(a: Int, b: Int, t: Float) = (a + (b - a) * t).roundToInt()
     val glass by Prefs.glass.collectAsStateWithLifecycle()
     val c = Here
     val news = c.notes.any { it.to == c.me?.id && !it.seen && it.kind.isEmpty() }
-    val root = (Nav.stack.getOrNull(1) ?: View.Home).let { if (it == View.Search || it == View.Library || it == View.Friends) it else View.Home }
-    if (glass) return Floating(m, root, news)
+    val root = (Nav.stack.getOrNull(1) ?: View.Home).let { if (it == View.Search || it == View.Library || it == View.Friends || it == View.Add && studio(c)) it else View.Home }
+    val tabs = remember(studio(c)) { if (studio(c)) listOf(HOME, FIND, LIBRARY, STUDIO, FRIENDS) else listOf(HOME, FIND, LIBRARY, FRIENDS) }
+    if (glass) return key(tabs.size) { Floating(m, root, news, tabs - FIND) }
     Column(m.navigationBarsPadding().padding(horizontal = 8.dp), Arrangement.spacedBy(2.dp)) {
         if (Chosen.on) Several(Modifier) else Island()
-        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).graphicsLayer { translationY = Lift.at * size.height * 1.4f }) { listOf(HOME, FIND, LIBRARY, FRIENDS).forEach { t -> Place(t, root == t.to, t == FRIENDS && news, Modifier.weight(1f).height(52.dp)) { Nav.go(t.to) } } }
+        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).graphicsLayer { translationY = Lift.at * size.height * 1.4f }) { tabs.forEach { t -> Place(t, root == t.to, t == FRIENDS && news, Modifier.weight(1f).height(52.dp)) { Nav.go(t.to) } } }
     }
 }
 
@@ -91,14 +98,13 @@ fun mix(a: Int, b: Int, t: Float) = (a + (b - a) * t).roundToInt()
     }
 
 /**
- * Three places in one piece of glass, search beside it, the small player above. Scrolled down, the
+ * The places in one piece of glass, search beside it, the small player above. Scrolled down, the
  * places close into a drop and the small player comes down between it and search.
  */
-@Composable private fun Floating(m: Modifier, root: View, news: Boolean) {
+@Composable private fun Floating(m: Modifier, root: View, news: Boolean, tabs: List<Tab>) {
     val several = Chosen.on
     val song = nowSong() != null
     val slim = animateFloatAsState(if (Slim.on && !several) 1f else 0f, if (still) snap() else spring(0.84f, 300f), label = "slim")
-    val tabs = remember { listOf(HOME, LIBRARY, FRIENDS) }
     // (While searching, the drop shows where you were before.)
     var last by remember { mutableStateOf<View>(View.Home) }
     val here = tabs.indexOfFirst { it.to == if (root == View.Search) last else root }
@@ -128,13 +134,14 @@ fun mix(a: Int, b: Int, t: Float) = (a + (b - a) * t).roundToInt()
         val edge = 4.dp.roundToPx()
         val h = mix(tall, 50.dp.roundToPx(), k)
         val open = w - tall - gap
-        val each = open / 3
+        val n = tabs.size
+        val each = open / n
         val back = parts[0].measure(Constraints.fixed(mix(open, h, first), h))
         val a = minOf(from.value, to.value)
         val drop = parts[1].measure(Constraints.fixed(((abs(to.value - from.value) + 1) * each).roundToInt() - 2 * edge, tall - 2 * edge))
-        val places = parts.subList(2, 5).map { it.measure(Constraints.fixed(each, tall)) }
-        val find = parts[5].measure(Constraints.fixed(h, h))
-        val play = parts.getOrNull(6)?.measure(if (several) Constraints(minWidth = w, maxWidth = w) else Constraints.fixed(mix(w, w - 2 * (h + gap), then), h))
+        val places = parts.subList(2, 2 + n).map { it.measure(Constraints.fixed(each, tall)) }
+        val find = parts[2 + n].measure(Constraints.fixed(h, h))
+        val play = parts.getOrNull(3 + n)?.measure(if (several) Constraints(minWidth = w, maxWidth = w) else Constraints.fixed(mix(w, w - 2 * (h + gap), then), h))
         val all = h + if (play == null) 0 else ((play.height + gap) * (1 - then)).roundToInt()
         layout(w, all) {
             // The big player comes up over the small one; the rest leaves downwards.

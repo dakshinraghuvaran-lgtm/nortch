@@ -1,5 +1,6 @@
 package com.nortch.music.ui
 
+import com.nortch.music.cloud.studio
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -225,6 +226,8 @@ sealed interface View {
     data object Liked : View
     data object Often : View
     data object Downloaded : View
+    /** What only this phone has. */
+    data object Phone : View
     data object Recent : View
     data object Friends : View
     data class Blend(val id: String) : View
@@ -266,7 +269,7 @@ object Nav {
         Chosen.stop()
         if (stack.last() == v) return
         // The bottom bar starts over.
-        if (v is View.Home || v is View.Search || v is View.Library || v is View.Friends) { stack.clear(); if (v != View.Home) stack += View.Home }
+        if (v is View.Home || v is View.Search || v is View.Library || v is View.Friends || v is View.Add && studio(Here)) { stack.clear(); if (v != View.Home) stack += View.Home }
         if (stack.lastOrNull() != v) stack += v
     }
     fun back() { Chosen.stop(); if (stack.size > 1) stack.removeAt(stack.lastIndex) }

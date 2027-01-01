@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.nortch.app.lyrics.LLine
+import com.nortch.music.cloud.Phone
 import com.nortch.music.cloud.Cloud
 import com.nortch.music.cloud.CloudState
 import com.nortch.music.cloud.Member
@@ -215,6 +216,34 @@ abstract class Shots {
     @Test fun specialList() = shot("special-list", View.Special(null))
     @Test fun skyHome() = shot("sky-home") { theme = themeOf("sky"); Hot = theme.hot }
     @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi") fun pinkSettings() = shot("pink-settings", View.Settings) { put(hers()); pink() }
+
+    /** Songs on the phone, and somebody who brings the cloud's. [me]: who's looking, Mimi (who brings them) or Dax. */
+    private fun near(me: String = "a", rest: Boolean = true): CloudState {
+        val d = demo()
+        com.nortch.music.cloud.KEEPER = com.nortch.music.cloud.hex(java.security.MessageDigest.getInstance("SHA-256").digest("mimi".toByteArray()))
+        val members = listOf(d.members[0].copy(user = "mimi"), d.members[1].copy(user = "dax"))
+        val own = listOf("Tin Roof Rain" to "Nila", "Mango Street" to "Ravi Dev", "Old Radio" to "", "Ferry Song" to "Tara Wells", "Hill Station" to "Nila", "Sunday Kite" to "June Harbor").mapIndexed { i, (t, a) -> Song("here$i", t, a, if (i % 2 == 0) "From my phone" else "", ms = 200_000, bytes = 7_300_000L + i * 900_000, cover = if (i == 2) null else "covers/art${(i * 3 + 1) % 8}.png", color = colors[(i * 3 + 1) % 8], at = now - i * 9_000_000L, here = "content://media/external/audio/media/$i") }
+        val m = com.nortch.music.cloud.mingle(d.songs, com.nortch.music.cloud.Near(if (rest) own else emptyList(), emptyMap()))
+        fun ask(i: Int, text: String) = com.nortch.music.cloud.Note("q$i", "b", "a", "", text, now - i * 30_000_000L, false, "ask")
+        Phone.may.value = true
+        return d.copy(me = members.first { it.id == me }, members = members, shared = d.songs, songs = m.all, song = m.song, notes = listOf(ask(0, "Firefly Road by Nila"), ask(1, "Lina Rao - Copper Rain"), ask(2, "sunday kite - june harbor"), ask(4, "that slow one from the trip, with the flute")))
+    }
+    @org.junit.After fun nobody() { com.nortch.music.cloud.KEEPER = "nobody"; com.nortch.music.cloud.Upload.items.value = emptyList(); Phone.may.value = false }
+    @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi") fun studio() = shot("studio", View.Add, state = near()) {
+        val s = com.nortch.music.cloud.Step.entries.associateBy { it.name }
+        fun up(i: Int, name: String, step: String, part: Float = 0f, why: String = "", uri: String = "content://x/$i") = com.nortch.music.cloud.Up("u$i", android.net.Uri.parse(uri), name, "Somebody", s.getValue(step), part, why)
+        com.nortch.music.cloud.Upload.items.value = listOf(up(1, "Rooftop.mp3", "Done", 1f), up(2, "Harbor Lights.flac", "Shrink", 0.4f), up(3, "Broken.mp3", "Bad", why = "This file can't be read."), up(4, "Ferry Song.mp3", "Send", 0.63f, uri = "content://media/external/audio/media/3"))
+    }
+    @Test fun studioFlat() = shot("studio-flat", View.Add, state = near(), glass = false)
+    @Test fun studioEmpty() = shot("studio-empty", View.Add, state = near(rest = false).let { it.copy(songs = emptyList(), song = emptyMap(), shared = emptyList(), notes = emptyList()) }) { Phone.may.value = false }
+    @Test fun askPage() = shot("ask", View.Add, state = near("b"))
+    @Test fun phonePage() = shot("phone", View.Phone, state = near("b"))
+    @Test fun phoneAsk() = shot("phone-ask", View.Phone, state = near("b", false)) { Phone.may.value = false }
+    @Test @Config(qualifiers = "w360dp-h2000dp-xhdpi") fun homePhone() = shot("home-phone", state = near("b"))
+    @Test fun libraryPhone() = shot("library-phone", View.Library, state = near("b"))
+    @Test fun librarySongsPhone() = shot("library-songs-phone", View.Library, state = near("b")) { Nav.libraryTab = "songs" }
+    @Test fun searchNone() = shot("search-none", View.Search, type = "firefly", state = near("b"))
+    @Test fun emptyFriend() = shot("empty-friend", state = near("b", false).copy(songs = emptyList(), song = emptyMap(), shared = emptyList(), notes = emptyList(), lists = emptyList(), plays = emptyList()))
 
     @Test fun home() = shot("home")
     @Test fun homeFlat() = shot("home-flat", glass = false)

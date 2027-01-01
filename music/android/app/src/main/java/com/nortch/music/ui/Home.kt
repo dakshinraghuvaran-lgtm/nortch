@@ -1,5 +1,8 @@
 package com.nortch.music.ui
 
+import com.nortch.music.cloud.known
+import com.nortch.music.cloud.keeper
+import com.nortch.music.cloud.mayAdd
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -131,14 +134,14 @@ internal fun quicks(c: Known, albums: List<Group>): List<Quick> {
 
 /** The first time someone is here: the songs that are already waiting for them. */
 @Composable private fun Welcome(c: Known, from: String?, n: Int) {
-    val some = remember(c.songs) { c.songs.distinctBy { it.cover }.filter { it.cover != null }.take(5) }
+    val some = remember(c.shared) { c.shared.distinctBy { it.cover }.filter { it.cover != null }.take(5) }
     val color = toned(deep(some.firstOrNull()?.color ?: 0xFFB5432F.toInt(), 0.16f), 0.9f)
     val spot = remember { Spot() }
     Column(Modifier.padding(16.dp, 4.dp, 16.dp, 18.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(theme.top ?: Hot.copy(alpha = 0.85f), color))).padding(18.dp), Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy((-14).dp)) { some.forEach { Cover(it.cover, Modifier.size(58.dp), shape = RoundedCornerShape(12.dp)) } }
-        Title(if (from != null && n > 0) "$from put ${many(n, "song")} here for you" else "${many(c.songs.size, "song")} are waiting for you", size = 24.sp, color = Color.White)
+        Title(if (from != null && n > 0) "$from put ${many(n, "song")} here for you" else "${many(c.shared.size, "song")} are waiting for you", size = 24.sp, color = Color.White)
         Small("Press play. Likes, playlists and your own mixes start from here.", color = Color(0xD9FFFFFF), size = 14.sp, lines = 2)
-        Row(Modifier.padding(top = 4.dp).spot(spot).clip(CircleShape).background(Color.White).clickable { hearts(spot.middle, 12); Deck.play(c.songs.shuffled(), null, "Everything") }.padding(16.dp, 11.dp, 20.dp, 11.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp), Color(0xFF1A1016)); Name("Play them", color = Color(0xFF1A1016)) }
+        Row(Modifier.padding(top = 4.dp).spot(spot).clip(CircleShape).background(Color.White).clickable { hearts(spot.middle, 12); Deck.play(c.shared.shuffled(), null, "Everything") }.padding(16.dp, 11.dp, 20.dp, 11.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp), Color(0xFF1A1016)); Name("Play them", color = Color(0xFF1A1016)) }
     }
 }
 
@@ -166,10 +169,12 @@ internal class First(c: CloudState, old: First?, private val part: Int, now: Lon
     val repeat = often(c)
     val quick = quicks(c, groups.albums).chunked(2)
     // (Not after every song: a list that changes while you look at it is no help.)
-    val picks: List<Song> = old?.takeIf { it.songs === songs && it.part == part }?.picks ?: com.nortch.music.words.picks(c.songs, c.song, c.plays, c.liked)
+    val picks: List<Song> = old?.takeIf { it.songs === songs && it.part == part }?.picks ?: com.nortch.music.words.picks(c.known(), c.song, c.plays, c.liked)
     /** What the others brought, and for someone new: everything. */
-    val theirs = c.songs.filter { it.by.isNotEmpty() && it.by != c.me?.id && now - it.at < 30 * 86_400_000L }
+    val theirs = c.shared.filter { it.by.isNotEmpty() && it.by != c.me?.id && now - it.at < 30 * 86_400_000L }
     val from = theirs.groupingBy { it.by }.eachCount().maxByOrNull { it.value }?.key?.let { id -> c.members.firstOrNull { it.id == id }?.name?.substringBefore(' ') }
+    /** What only this phone has. */
+    val near = c.songs.filter { it.here.isNotEmpty() }
     // (An album of one song is that song.)
     val albums = groups.albums.filter { it.songs.size > 1 }.let { all -> if (all.size > 1) all.sortedByDescending { a -> a.songs.maxOf { it.at } }.take(12) else emptyList() }
     val artists = groups.artists.let { all -> if (all.size > 1) all.sortedByDescending { it.songs.size }.take(12) else emptyList() }
@@ -195,13 +200,18 @@ internal class First(c: CloudState, old: First?, private val part: Int, now: Lon
         }
         item("two") { ForTwo() }
         item("wishes") { WishCard() }
+        item("came") { Came() }
         if (c.songs.isEmpty()) {
-            item { if (c.loaded) Empty("Your cloud is empty", "Add songs from this phone. They're then on every device where you're signed in.") { Pill("Add songs", main = true) { Nav.go(View.Add) } } else Small("Getting your music\u2026", Modifier.padding(20.dp)) }
+            item {
+                if (!c.loaded) Small("Getting your music\u2026", Modifier.padding(20.dp))
+                else if (mayAdd(c)) Empty("Your cloud is empty", "Add songs from this phone. Everyone in the app hears them then.") { Pill("Add songs", main = true) { Nav.go(View.Add) } }
+                else Empty("No songs yet", "${keeper(c)?.name?.substringBefore(' ')} brings them. They show up here by themselves.") { Pill("Ask for a song", main = true) { Nav.go(View.Add) } }
+            }
             return@LazyColumn
         }
         items(sent, { "n" + it.id }) { NoteCard(it, c, true) }
         item("friends") { LiveNow() }
-        if (c.plays.isEmpty() && c.songs.size > 7) item("first") { Welcome(c, f.from, theirs.size) }
+        if (c.plays.isEmpty() && c.shared.size > 7) item("first") { Welcome(c, f.from, theirs.size) }
         item("live") { Elsewhere() }
         item("quick") {
             Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
@@ -228,7 +238,8 @@ internal class First(c: CloudState, old: First?, private val part: Int, now: Lon
             if (c.liked.isNotEmpty()) item { LikedTile() }
             items(c.lists.take(12), { it.id }) { ListTile(it, c) }
         }
-        if (theirs.size < c.songs.size) shelf("New in your cloud", { Nav.recentTab = "added"; Nav.go(View.Recent) }) { items(c.songs.take(14), { it.id }) { s -> Tile(s.title, s.artist, listOf(s), Wide) { Deck.play(c.songs, s.id, "All songs") } } }
+        if (theirs.size < c.shared.size) shelf("New in your cloud", { Nav.recentTab = "added"; Nav.go(View.Recent) }) { items(c.shared.take(14), { it.id }) { s -> Tile(s.title, s.artist, listOf(s), Wide) { Deck.play(c.shared, s.id, "New in your cloud") } } }
+        if (f.near.size > 2) shelf("On this phone", { Nav.go(View.Phone) }) { items(f.near.take(14), { it.id }) { s -> Tile(s.title, s.artist, listOf(s), Wide) { Deck.play(f.near, s.id, "On this phone") } } }
         if (f.albums.isNotEmpty()) shelf("Albums", { Nav.libraryTab = "albums"; Nav.go(View.Library) }) { items(f.albums, { it.name }) { AlbumTile(it) } }
         if (f.artists.isNotEmpty()) shelf("Artists", { Nav.libraryTab = "artists"; Nav.go(View.Library) }) { items(f.artists, { it.name }) { ArtistTile(it) } }
     }

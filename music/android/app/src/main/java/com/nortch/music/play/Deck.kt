@@ -25,6 +25,7 @@ import com.nortch.music.cloud.Cloud
 import com.nortch.music.cloud.Files
 import com.nortch.music.cloud.Now
 import com.nortch.music.cloud.Song
+import com.nortch.music.cloud.known
 import com.nortch.music.main
 import com.nortch.music.say
 import com.nortch.music.words.radio
@@ -224,7 +225,7 @@ object Deck {
         val ids = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
         finding = com.nortch.music.work.launch(Dispatchers.Main) {
             val more = withContext(Dispatchers.Default) {
-                val near = if (Cloud.online.value) c.songs else Files.saved.value.let { h -> c.songs.filter { (h[it.id] ?: 0f) >= 1f } }
+                val near = if (Cloud.online.value) c.known() else Files.saved.value.let { h -> c.songs.filter { (h[it.id] ?: 0f) >= 1f || it.here.isNotEmpty() } }
                 radio(ids.takeLast(3).mapNotNull { c.song[it] }, near, c.song, c.plays, System.currentTimeMillis().toString(), 20, ids.takeLast(minOf(80, near.size / 2)).toSet())
             }
             if (more.isEmpty() || player.hasNextMediaItem() || player.mediaItemCount == 0 || player.getMediaItemAt(player.mediaItemCount - 1).mediaId != ids.last()) return@launch
@@ -238,7 +239,7 @@ object Deck {
     fun radioOf(s: Song) {
         val c = Cloud.now
         com.nortch.music.work.launch(Dispatchers.Main) {
-            val more = withContext(Dispatchers.Default) { radio(listOf(s), c.songs, c.song, c.plays, s.id + System.currentTimeMillis(), 40) }
+            val more = withContext(Dispatchers.Default) { radio(listOf(s), c.known(), c.song, c.plays, s.id + System.currentTimeMillis(), 40) }
             if (state.value.shuffle) shuffle(false)
             play(listOf(s) + more, s.id, "${s.title} radio")
         }
@@ -297,7 +298,7 @@ object Deck {
     /* ---------------- the list ---------------- */
 
     private fun item(id: String): MediaItem? = Cloud.now.song[id]?.let(::item)
-    fun item(s: Song): MediaItem = MediaItem.Builder().setMediaId(s.id).setUri(Files.songUri(s.id)).setCustomCacheKey(s.id).setMediaMetadata(
+    fun item(s: Song): MediaItem = MediaItem.Builder().setMediaId(s.id).apply { if (s.here.isEmpty()) setUri(Files.songUri(s.id)).setCustomCacheKey(s.id) else setUri(s.here) }.setMediaMetadata(
         MediaMetadata.Builder().setTitle(s.title).setArtist(s.artist).setAlbumTitle(s.album.ifEmpty { null }).setDurationMs(s.ms.takeIf { it > 0 }).setIsPlayable(true).setIsBrowsable(false)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).setArtworkUri(s.cover?.let { "nm://cover/$it".toUri() }).build(),
     ).build()
@@ -405,8 +406,9 @@ object Deck {
     private var fails = 0
     private fun failed(e: PlaybackException) {
         android.util.Log.w("NortchMusic", e)
-        val title = Cloud.now.song[player.currentMediaItem?.mediaId]?.title ?: "This song"
-        if (!Cloud.online.value) return say("$title isn't on this phone, and there's no internet.")
+        val s = Cloud.now.song[player.currentMediaItem?.mediaId]
+        val title = s?.title ?: "This song"
+        if (!Cloud.online.value && s?.here.isNullOrEmpty()) return say("$title isn't on this phone, and there's no internet.")
         // One bad song doesn't stop the music.
         if (++fails < 4 && player.hasNextMediaItem()) { say("$title couldn't be played."); next() } else { fails = 0; say("$title couldn't be played. Try again in a moment.") }
     }

@@ -18,6 +18,7 @@ import androidx.core.net.toUri
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
@@ -100,7 +101,9 @@ object Files {
     /** For the player: downloaded, else played lately, else the cloud (and kept for a while). */
     fun source(): DataSource.Factory {
         val near = CacheDataSource.Factory().setCache(lately).setUpstreamDataSourceFactory(web()).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-        return CacheDataSource.Factory().setCache(kept).setCacheWriteDataSinkFactory(null).setUpstreamDataSourceFactory(near).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        val cloud = CacheDataSource.Factory().setCache(kept).setCacheWriteDataSinkFactory(null).setUpstreamDataSourceFactory(near).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        // (A song that's only on this phone has an address of the phone's.)
+        return DefaultDataSource.Factory(app, cloud)
     }
 
     private var ahead: kotlinx.coroutines.Job? = null
@@ -114,7 +117,7 @@ object Files {
             kotlinx.coroutines.delay(6000)
             ids.forEach { id ->
                 val s = Cloud.now.song[id] ?: return@forEach
-                if ((saved.value[id] ?: 0f) >= 1f) return@forEach
+                if ((saved.value[id] ?: 0f) >= 1f || s.here.isNotEmpty()) return@forEach
                 // (What's here already isn't fetched again.)
                 val w = androidx.media3.datasource.cache.CacheWriter(CacheDataSource.Factory().setCache(lately).setUpstreamDataSourceFactory(web()).createDataSource(), DataSpec.Builder().setUri(songUri(id)).setKey(id).build(), null, null)
                 writing = w
@@ -128,7 +131,7 @@ object Files {
     /** All covers come to the phone once, so no list ever waits for one. */
     fun warm(songs: List<Song>) {
         if (warming?.isActive == true || !may()) return
-        warming = work.launch(Dispatchers.IO) { songs.mapNotNull { it.cover }.distinct().forEach { p -> if (!File(covers, p.replace('/', '_')).exists()) runCatching { coverFile(p) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; kotlinx.coroutines.delay(1500) } } }
+        warming = work.launch(Dispatchers.IO) { songs.mapNotNull { s -> s.cover.takeIf { s.here.isEmpty() } }.distinct().forEach { p -> if (!File(covers, p.replace('/', '_')).exists()) runCatching { coverFile(p) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; kotlinx.coroutines.delay(1500) } } }
     }
 
     /* ---------------- downloads ---------------- */
@@ -149,7 +152,7 @@ object Files {
     }
 
     fun download(songs: List<Song>) {
-        val new = songs.filter { (saved.value[it.id] ?: 0f) < 1f }
+        val new = songs.filter { (saved.value[it.id] ?: 0f) < 1f && it.here.isEmpty() }
         if (new.isEmpty()) return say("Already on this phone.")
         // Added straight to the list; the service keeps it going with the app closed.
         new.forEach { downloads.addDownload(DownloadRequest.Builder(it.id, songUri(it.id)).setCustomCacheKey(it.id).build()) }
@@ -225,6 +228,7 @@ object Files {
     /** A cover's name comes from what's in it, so one that's here never changes. */
     private suspend fun coverFile(path: String): File = withContext(Dispatchers.IO) {
         val f = File(covers, path.replace('/', '_'))
+        if (!f.exists() && path.startsWith("$HERE/")) throw java.io.FileNotFoundException(path)
         if (!f.exists()) locks.getOrPut(path) { Mutex() }.withLock {
             if (!f.exists()) busy.withPermit {
                 val part = File(covers, f.name + ".part")
@@ -234,6 +238,12 @@ object Files {
         }
         f
     }
+
+    // The covers of the songs on this phone: they come from the songs themselves ([Phone]).
+    fun heres(): Set<String> = covers.list()?.filterTo(HashSet()) { it.startsWith("${HERE}_") }.orEmpty()
+    fun keep(path: String, b: Bitmap) { val f = File(covers, path.replace('/', '_')); val part = File(covers, f.name + ".part"); part.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 86, it) }; part.renameTo(f) }
+    /** The ones no song has any more. */
+    fun sweep(used: Set<String>) { val names = used.mapTo(HashSet()) { it.replace('/', '_') }; covers.listFiles { f -> f.name.startsWith("${HERE}_") && f.name !in names }?.forEach { it.delete() } }
 
     private val memory = object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 5).toInt()) {
         override fun sizeOf(key: String, v: ImageBitmap) = v.width * v.height * if (key[0] == 'S') 2 else 4

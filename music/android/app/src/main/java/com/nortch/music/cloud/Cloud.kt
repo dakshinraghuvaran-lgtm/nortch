@@ -39,6 +39,7 @@ import com.nortch.music.words.lastDays
 import com.nortch.music.words.openPlay
 import com.nortch.music.words.packPlay
 import com.nortch.music.words.plain
+import com.nortch.music.words.sound
 import com.nortch.music.words.tasteOf
 import com.nortch.music.words.unlock
 import com.nortch.music.work
@@ -59,9 +60,12 @@ import org.json.JSONObject
     val file: String = "", val bytes: Long = 0, val cover: String? = null, val color: Int = 0xFF5A4A78.toInt(), val hash: String = "", val by: String = "", val at: Long = 0,
     /** How loud it is (dB), 0 when nobody measured it. */ val loud: Float = 0f,
     /** Where and how it's kept. */ val shelf: String = "", val raw: String = "",
+    /** Its address on this phone, for one that isn't in the cloud (see [Phone]). */ val here: String = "",
 ) {
     /** What searching looks in. */
     val find by lazy(LazyThreadSafetyMode.PUBLICATION) { Triple(plain(title), plain(artist), plain("$album $genre")) }
+    /** How its name sounds: the same song has the same one, however it's spelled. */
+    val tone by lazy(LazyThreadSafetyMode.PUBLICATION) { sound(title) }
 }
 @Immutable data class Playlist(val id: String, val owner: String, val name: String, val together: Boolean, val songs: List<String>, val at: Long, /** Not in the cloud yet: they join by themselves. */ val want: List<String> = emptyList(), /** It fills itself. */ val rule: Rule? = null, val cover: String? = null)
 @Immutable data class Now(val song: String, val ms: Long, val on: Boolean, val device: String, val at: Long, val mood: String = "none", val speed: Float = 1f)
@@ -93,8 +97,10 @@ interface Known {
     val members: List<Member>
     /** Everyone, without what they're playing. */
     val people: List<Member>
-    /** Newest first. */
+    /** Newest first: what's in the cloud, and what only this phone has. */
     val songs: List<Song>
+    /** What's in the cloud: everyone hears these. */
+    val shared: List<Song>
     val song: Map<String, Song>
     val lists: List<Playlist>
     val liked: Map<String, Long>
@@ -115,9 +121,37 @@ interface Known {
     override val liked: Map<String, Long> = emptyMap(), override val plays: List<Play> = emptyList(), override val loaded: Boolean = false,
     /** What was playing last, when friends don't see it. */ val mine: Now? = null,
     override val notes: List<Note> = emptyList(), override val gift: Gift? = null, override val gifts: Map<String, Gift> = emptyMap(),
+    override val shared: List<Song> = songs,
 ) : Known {
     override val people get() = members
     override val left get() = if (me?.quiet == true) mine else me?.now
+}
+
+/**
+ * One of us brings the songs, and everyone hears them. (The code is public: their @name isn't in here,
+ * only what it turns into when it's scrambled.) As long as nobody here has that name, everyone may.
+ */
+internal var KEEPER = "cd012fe99c34dc080cd6d32c8cedee3bdee608237fa0329b11699efb2aad6207"
+private val names = java.util.concurrent.ConcurrentHashMap<String, String>()
+internal fun keeps(user: String) = user.isNotEmpty() && names.getOrPut(user) { hex(java.security.MessageDigest.getInstance("SHA-256").digest(user.toByteArray())) } == KEEPER
+fun keeper(c: Known): Member? = c.people.firstOrNull { keeps(it.user) }
+/** That's me. */
+fun studio(c: Known): Boolean = c.me?.let { keeps(it.user) } == true
+fun mayAdd(c: Known): Boolean = studio(c) || keeper(c) == null
+
+/** Songs somebody asked for that aren't here yet, the newest first; and the ones that came meanwhile. [near]: the ones this phone has, by the note. */
+class Wanted(val open: List<Note>, val here: List<Pair<Note, Song>>, val near: Map<String, Song> = emptyMap())
+fun wanted(c: Known): Wanted {
+    val all = c.notes.filter { it.kind == "ask" && !it.seen }
+    if (all.isEmpty()) return Wanted(emptyList(), emptyList())
+    // ("Singer - Song", "Song - Singer" or only the song.)
+    fun of(n: Note, find: (Want) -> Song?): Song? { val p = n.text.split(Regex("\\s+(?:-|\u2013|by)\\s+"), 2).map { it.trim() }; return if (p.size < 2) find(Want(n.text, "")) else find(Want(p[0], p[1])) ?: find(Want(p[1], p[0])) }
+    val find = finder(c.shared)
+    val got = all.associateWith { of(it, find) }
+    val open = all.filter { got[it] == null }
+    val own = c.songs.filter { it.here.isNotEmpty() }
+    val near = if (open.isEmpty() || own.isEmpty() || !studio(c)) emptyMap() else finder(own).let { f -> open.mapNotNull { n -> of(n, f)?.let { n.id to it } }.toMap() }
+    return Wanted(open, all.mapNotNull { n -> got[n]?.let { n to it } }, near)
 }
 
 /**
@@ -256,6 +290,7 @@ object Cloud {
     private fun follow(user: FirebaseUser?) {
         stops.forEach { it.remove() }
         stops.clear()
+        came = false
         if (user == null) { _state.value = CloudState(Phase.Out); return }
         val me = user.uid
         var member = false
@@ -277,11 +312,13 @@ object Cloud {
             if (s == null) return@addSnapshotListener
             val old = now.song
             shelves = s.documents.associate { it.id to (it.get("s") as? Map<*, *>).orEmpty() }
-            val songs = s.documents.flatMap { d ->
+            there = s.documents.flatMap { d ->
                 val by = d.s("by")
                 (d.get("s") as? Map<*, *>).orEmpty().mapNotNull { (k, v) -> val id = k.toString(); val raw = v.toString(); old[id]?.takeIf { it.raw == raw && it.by == by } ?: runCatching { songOf(id, raw, by, d.id) }.getOrNull() }
-            }.sortedWith(compareByDescending<Song> { it.at }.thenBy { it.track })
-            _state.update { it.copy(songs = songs, song = songs.associateBy { x -> x.id }, loaded = it.loaded || !s.metadata.isFromCache || songs.isNotEmpty() || !online.value) }
+            }.sortedWith(NEWEST)
+            came = true
+            mix(now.loaded || !s.metadata.isFromCache || there.isNotEmpty() || !online.value)
+            Phone.met(there)
             grant()
         }
         var mine = emptyList<Playlist>()
@@ -306,6 +343,14 @@ object Cloud {
         stops += doc("plays", page(t)).addSnapshotListener(side) { d, _ -> a = playsIn(d); plays() }
         stops += doc("plays", page(t, 1)).addSnapshotListener(side) { d, _ -> b = playsIn(d); plays() }
     }
+
+    // (Both only on [side].)
+    private var there = emptyList<Song>()
+    private var near = Near.NONE
+    @Volatile private var came = false
+    /** The songs on this phone join the cloud's. (Not before those are here: the last song couldn't be found again.) */
+    fun near(f: () -> Near) = side.execute { near = f(); if (came && now.phase == Phase.In) mix(now.loaded) }
+    private fun mix(loaded: Boolean) { val m = mingle(there, near); _state.update { it.copy(songs = m.all, song = m.song, shared = there, loaded = loaded) } }
 
     private fun longs(m: Any?) = (m as? Map<*, *>)?.entries?.associate { it.key.toString() to ((it.value as? Number)?.toLong() ?: 0) }.orEmpty()
     private fun playsIn(d: DocumentSnapshot?) = (d?.get("p") as? List<*>)?.mapNotNull { openPlay(it.toString()) }.orEmpty()
@@ -402,7 +447,8 @@ object Cloud {
         val c = now
         val me = uid
         if (me == null || c.plays.isEmpty()) return
-        val t = tasteOf(c.plays, c.song)
+        // (Nobody else needs to know what only this phone has.)
+        val t = tasteOf(c.plays, if (c.shared.size == c.songs.size) c.song else c.song.filterValues { it.here.isEmpty() })
         val days = if (time) lastDays(daysOf(c.plays), 30).filter { it.ms > 0 }.associate { it.day to it.ms } else null
         send(doc("taste", me).set(mapOf("ms" to t.ms, "artists" to t.artists, "songs" to t.songs, "days" to days, "at" to System.currentTimeMillis())))
     }
@@ -421,8 +467,8 @@ object Cloud {
         work.launch {
             val c = now
             val open = c.lists.filter { it.owner == uid && it.want.isNotEmpty() }
-            if (open.isEmpty() || c.songs.isEmpty()) return@launch
-            val find = finder(c.songs)
+            if (open.isEmpty() || c.shared.isEmpty()) return@launch
+            val find = finder(c.shared)
             for (l in open) {
                 val got = l.want.mapNotNull { w -> find(Want.open(w))?.let { w to it } }
                 if (got.isEmpty()) continue
@@ -449,6 +495,15 @@ object Cloud {
     private suspend fun firstName(name: String) {
         val base = cleanUser(name.replace(" ", "")).take(16).let { if (it.length < 3) it + "music" else it }
         for (more in listOf("", "1", "2", "3", "${(1000..9999).random()}")) try { if (setUser(base + more)) return } catch (e: Exception) { android.util.Log.w("NortchMusic", e); return }
+    }
+
+    /* ---------------- who brings the songs, and asking for one ---------------- */
+
+    /** Asks whoever brings the songs for one. It's done by itself once it's there (see [wanted]). */
+    fun askSong(text: String) {
+        val k = keeper(now) ?: return
+        send(doc("notes", newId()).set(mapOf("from" to uid, "to" to k.id, "song" to "", "kind" to "ask", "text" to text.trim().take(200), "at" to System.currentTimeMillis(), "seen" to 0)))
+        say("Asked ${k.name.substringBefore(' ')} for it.")
     }
 
     /* ---------------- songs sent with a few words, and something special for one person ---------------- */
