@@ -56,7 +56,7 @@ class TwoWidget : AppWidgetProvider() {
 }
 private const val PICK = Widget.OURS + "pick"
 /** Once it's known what there is: with the app closed that takes a moment. */
-private fun AppWidgetProvider.wait(what: () -> Unit) {
+internal fun AppWidgetProvider.wait(what: () -> Unit) {
     val end = goAsync()
     work.launch(Dispatchers.Main) {
         withTimeoutOrNull(8000) { Cloud.state.first { it.loaded } }
@@ -245,6 +245,7 @@ internal object More {
     fun update(all: Boolean = false) {
         val m = AppWidgetManager.getInstance(app) ?: return
         val c = Cloud.now
+        Dancing.update(m, c, all)
         if (!c.loaded || c.phase != Phase.In) return
         if (two != both(c)) { two = both(c); runCatching { app.packageManager.setComponentEnabledSetting(ComponentName(app, TwoWidget::class.java), if (two == true) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP) } }
         fun ids(k: Class<*>) = runCatching { m.getAppWidgetIds(ComponentName(app, k)) }.getOrNull()?.associateWith { Widget.size(m, it) }.orEmpty()

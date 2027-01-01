@@ -140,7 +140,10 @@ object Lyrics {
     private fun right(s: Song, f: Found) = ask(s, f.who).let { q -> LyricFind.sorted(q, f.hits.filter { LyricFind.cost(q, it) != null }) }
 
     private suspend fun look(s: Song, fresh: Boolean) {
-        val old = if (fresh) null else kept(s)
+        val old = if (fresh) null else runCatching {
+            val o = JSONObject(file(s).readText())
+            Found(o.getJSONArray("hits").let { a -> List(a.length()) { Hit.of(a.getJSONObject(it)) } }, o.getInt("skip"), o.getLong("at"), who = o.optString("who"), old = o.optInt("v") < 2)
+        }.getOrNull()
         if (song?.id != s.id) return
         if (old != null) { found = old; put() }
         // Found with timings: that's it. Else look again: nothing found after an hour, words only after 3 days.
@@ -179,12 +182,6 @@ object Lyrics {
             return
         }
         val f = found ?: return
-        val shown = shown(s, f)
-        if (song?.id != s.id) return
-        state.value = shown?.copy(lines = late(s, shown.lines), song = s.id, state = "found", others = right(s, f).size - 1, late = lateOf(s))
-            ?: Words(s.id, if (right(s, f).any { it.instrumental }) "instrumental" else if (f.offline) "offline" else "none")
-    }
-    private fun shown(s: Song, f: Found): Words? {
         val q = ask(s, f.who)
         val hits = right(s, f)
         val skip = f.skip.coerceIn(0, (hits.size - 1).coerceAtLeast(0))
@@ -197,18 +194,10 @@ object Lyrics {
                 else -> null
             }
         }
-        return pick(kinds, Prefs.letters.value)
-    }
-    private fun kept(s: Song): Found? = runCatching {
-        val o = JSONObject(file(s).readText())
-        Found(o.getJSONArray("hits").let { a -> List(a.length()) { Hit.of(a.getJSONObject(it)) } }, o.getInt("skip"), o.getLong("at"), who = o.optString("who"), old = o.optInt("v") < 2)
-    }.getOrNull()
-    /** The timed words of any song, whatever is on: the pasted ones, the ones that are here, or found now. */
-    suspend fun linesOf(s: Song): List<LLine> = kotlinx.coroutines.withContext(Dispatchers.IO) {
-        state.value.takeIf { it.song == s.id && it.synced }?.let { return@withContext it.lines }
-        if (s.here.isEmpty()) kotlinx.coroutines.withTimeoutOrNull(4000) { runCatching { Cloud.pastedOf(s.id) }.getOrNull() }?.let { openLyrics(it).ifEmpty { null } }?.let { return@withContext late(s, it) }
-        val f = kept(s) ?: (if (Cloud.online.value) runCatching { find(s) }.getOrNull() else null)?.also { keep(s, it) } ?: return@withContext emptyList()
-        late(s, shown(s, f)?.lines.orEmpty())
+        val shown = pick(kinds, Prefs.letters.value)
+        if (song?.id != s.id) return
+        state.value = shown?.copy(lines = late(s, shown.lines), song = s.id, state = "found", others = hits.size - 1, late = lateOf(s))
+            ?: Words(s.id, if (hits.any { it.instrumental }) "instrumental" else if (f.offline) "offline" else "none")
     }
 
     /** Which to show, and in which letters. "auto": Tamil in Tamil, other scripts in English letters. */

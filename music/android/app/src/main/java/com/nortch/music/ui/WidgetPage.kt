@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.nortch.music.DanceWidget
+import com.nortch.music.Dancing
 import com.nortch.music.More
 import com.nortch.music.PicksWidget
 import com.nortch.music.TwoWidget
@@ -48,6 +50,7 @@ import kotlinx.coroutines.withContext
 
 private class Kind(val id: String, val name: String, val text: String, val w: Int, val h: Int, val it: Class<*>)
 private val KINDS = listOf(
+    Kind("dance", "The one that sings", "It dances, and the lyrics come out of its mouth.", 320, 176, DanceWidget::class.java),
     Kind("player", "Player", "The song, and its lyrics line by line.", 320, 172, Widget::class.java),
     Kind("words", "Lyrics", "As large as they go.", 320, 236, WordsWidget::class.java),
     Kind("picks", "Your music", "One tap on a cover plays it.", 320, 152, PicksWidget::class.java),
@@ -59,6 +62,7 @@ internal suspend fun sample(c: Known, k: String, w: Int, h: Int, color: String =
     val f = Widget.face(c, s, Widget.picture(s), color, thick, true)
     when (k) {
         "picks" -> More.picks(c).let { l -> More.makePicks(c, f, l, More.covers(l, 10), w, h, Widget.hello(c), l.getOrNull(1)?.key) }
+        "dance" -> Dancing.make(c, Dancing.floor(c, w, h), f, com.nortch.music.ui.vibeNow(s), true, if (lyrics) "This is the line you hear" to "" else null)
         "two" -> More.together(c)?.let { t -> More.makeTwo(c, f, w, h, t.first.first, t.first.second, t.second.first, t.second.second) }
         else -> Widget.make(c, Widget.plan(c, w, h, lyrics, k == "words"), f, s?.id, true, if (lyrics) "This is the line you hear" to "and the next one comes here" else null)
     }

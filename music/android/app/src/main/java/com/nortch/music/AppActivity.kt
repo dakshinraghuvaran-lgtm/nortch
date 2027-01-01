@@ -125,7 +125,6 @@ class AppActivity : ComponentActivity() {
         i?.data?.takeIf { it.scheme == "nortchmusic" }?.getQueryParameter("t")?.let { t -> work.launch { Cloud.googleBack(t) } }
         if (i?.getBooleanExtra("now", false) == true) { Nav.now = true; if (i.getStringExtra("side") == "lyrics") Nav.side = "lyrics" }
         if (i?.action == Intent.ACTION_SEND || i?.action == Intent.ACTION_SEND_MULTIPLE) com.nortch.music.ui.shared(i)
-        i?.getStringExtra("chat")?.let { Nav.now = false; Nav.shut(); Nav.go(View.Chat(it)) }
         // The app icon, held down; or the alarm in the status bar.
         when (i?.getStringExtra("do")) {
             "search" -> Nav.go(View.Search)
@@ -139,9 +138,9 @@ class AppActivity : ComponentActivity() {
         }
     }
     override fun dispatchTouchEvent(e: android.view.MotionEvent?): Boolean { Touch.moved(); return super.dispatchTouchEvent(e) }
-    override fun onStart() { super.onStart(); com.nortch.music.cloud.Bell.seen = true; Quick.here(); Deck.connect(this); Files.goOn(); Phone.look(3500) }
+    override fun onStart() { super.onStart(); Quick.here(); Deck.connect(this); Files.goOn(); Phone.look(3500) }
     override fun onDestroy() { super.onDestroy(); if (isFinishing) Phone.ask = null }
-    override fun onStop() { super.onStop(); com.nortch.music.cloud.Bell.seen = false; Deck.disconnect(); Seen.left(); Widget.update(); Quick.left(); HomeIcon.put(this) }
+    override fun onStop() { super.onStop(); Deck.disconnect(); Seen.left(); Widget.update(); Quick.left(); HomeIcon.put(this) }
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_UI_HIDDEN) Files.trim(level >= TRIM_MEMORY_MODERATE) }
 }
 
@@ -165,7 +164,6 @@ class AppActivity : ComponentActivity() {
         when (c.phase) {
             Phase.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { Mark(104.dp, true) }
             Phase.In -> {
-                LaunchedEffect(c.told, c.loaded, two) { if (c.told && c.loaded) com.nortch.music.cloud.Bell.ready() }
                 LaunchedEffect(Unit) { signedIn(); Cloud.state.first { it.songs.isNotEmpty() }; Deck.restore() }
                 LaunchedEffect(c.songs.size) { delay(2500); Files.warm(c.songs) }
                 Inside()
@@ -176,7 +174,6 @@ class AppActivity : ComponentActivity() {
         if (Nav.sing && c.phase == Phase.In) Sing()
         if (c.phase == Phase.In && c.loaded) { Letter(); NewYear() }
         Saying(Modifier.align(Alignment.Center).padding(bottom = 90.dp))
-        if (c.phase == Phase.In) { MessageComes(Modifier.align(Alignment.TopCenter)); BigPhoto() }
         Nav.timing?.let { (s, text) -> BackHandler { Nav.timing = null }; TapAlong(s, text) }
         LoveComes()
         HugComes()
@@ -257,16 +254,13 @@ private object HomeIcon {
                     View.Wake -> WakePage()
                     View.Widgets -> WidgetPage()
                     is View.Order -> Order(x.id)
-                    is View.Chat -> ChatPage(x.id)
-                    is View.Photos -> Photos(x.id)
                     else -> Collection(x)
                 }
             }
             // What scrolls under the bar gets darker; under glass only a little, so there's something to see through it.
-            if (v !is View.Chat) Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(if (glass) 150.dp else 184.dp)) { drawRect(if (glass) Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.62f))) else Brush.verticalGradient(0f to Color.Transparent, 0.42f to Ink.copy(alpha = 0.82f), 0.7f to Ink.copy(alpha = 0.98f), 1f to Ink)) }
+            Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(if (glass) 150.dp else 184.dp)) { drawRect(if (glass) Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.62f))) else Brush.verticalGradient(0f to Color.Transparent, 0.42f to Ink.copy(alpha = 0.82f), 0.7f to Ink.copy(alpha = 0.98f), 1f to Ink)) }
         }
-        // (Where you write, the bottom is for writing.)
-        if (v !is View.Chat) CompositionLocalProvider(LocalBehind provides behind) { BottomBar(Modifier.align(Alignment.BottomCenter)) }
+        CompositionLocalProvider(LocalBehind provides behind) { BottomBar(Modifier.align(Alignment.BottomCenter)) }
     }
     if (up && !covered) Box(Modifier.fillMaxSize().graphicsLayer { alpha = 0.6f * Lift.at; compositingStrategy = CompositingStrategy.ModulateAlpha }.background(Color.Black))
     // The big player stays, too, once it was there (or got ready while nothing else was going on).

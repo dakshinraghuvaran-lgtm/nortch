@@ -259,6 +259,48 @@ internal class Pair2(val name: String, val own: String, val together: Boolean, v
         if (touch != Modifier) Box((if (kind == "strip") Modifier.fillMaxHeight().fillMaxWidth(0.52f) else Modifier.fillMaxSize()).then(touch))
     }
 }
+/** The same figures on a picture, for the home screen. [her]: for two, whether the first one is her. */
+internal class Painted(val two: Boolean, her: Boolean, /** One of the two it's made for. */ dear: Boolean) {
+    private val a = Being { "calm" }
+    private val b = Being { "calm" }
+    private val flames = Flames()
+    private val air = Air()
+    private val mine = if (two && her) HERS else Color.White
+    private val other = if (her) Color.White else HERS
+    private val off = if (two) APART / 2 else 0f
+    init {
+        b.limbs.mirror = true
+        if (two) { val x = Prefs.wears.value.ifEmpty { "bow" }; a.wears = if (her) x else "phones"; b.wears = if (her) "phones" else "bow" } else a.wears = if (her) Prefs.wears.value else if (dear) "phones" else ""
+    }
+    /** In place [k] of a move (see [movesOf]), or on its way to the next one; "" when nothing plays. */
+    fun pose(move: String, k: Int, part: Float, vibe: String, sung: Boolean, t: Float) {
+        for (x in listOf(a, b)) {
+            x.limbs.apart = if (two) APART else 0f
+            x.pose(move.ifEmpty { "sway" }, k, vibe, sung, part)
+            if (move.isEmpty()) { x.limbs.rest(); x.limbs.settle(); x.be(if (two) "happy" else "calm"); x.shades = 0f; x.rosy = 0f; x.fire = 0f }
+            x.limbs.thump = if (part > 0f || move.isEmpty()) 0.1f else 0.85f
+            x.clock = t
+        }
+    }
+    /** Where the mouth of the one that's nearer to the words is. */
+    val mouth get() = if (two) b.mouth() + Offset(off, 0f) else a.mouth()
+    /** What's around them: only the light, and what floats in it. */
+    fun DrawScope.behind(vibe: String) = with(air) { draw(vibe, a, two, "strip", 1f) }
+    /** The middle between their faces is at (0, 0). */
+    fun DrawScope.draw(color: Color = mine) {
+        if (a.fire > 0.01f) with(flames) { draw(a.clock, a.level, a.fire, if (two) 200f else 112f, FLOOR + 4f, -62f, FLAME) }
+        drawContext.canvas.saveLayer(Rect(-400f, -300f, 400f, 300f), androidx.compose.ui.graphics.Paint())
+        if (two) translate(off, 0f) { with(b) { whole(other, CHEEK, DARK) } }
+        translate(-off, 0f) { with(a) { whole(color, CHEEK, DARK) } }
+        drawContext.canvas.restore()
+    }
+}
+/** What's danced to it right now, as far as it's known without listening for long. */
+internal fun vibeNow(s: Song?): String {
+    if (s == null) return "calm"
+    val w = Lyrics.state.value
+    return Prefs.vibes.value[s.id] ?: vibeOf(s.title, s.artist, s.album, s.genre, if (w.song == s.id) w.plain.ifEmpty { if (w.synced) w.lines.joinToString(" ") { it.text } else "" } else "").ifEmpty { if (Beat.drive in 0.01f..0.75f) "calm" else "party" }
+}
 /** A tap that leaves the others theirs (two taps are a heart). */
 internal fun Modifier.poked(f: () -> Unit) = pointerInput(Unit) { awaitEachGesture { val d = awaitFirstDown(false); while (true) { val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break; if ((c.position - d.position).getDistance() > viewConfiguration.touchSlop) break; if (!c.pressed) { if (c.uptimeMillis - d.uptimeMillis < 400) f(); break } } } }
 private val DARK = Color(0xFF17131C)

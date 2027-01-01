@@ -309,9 +309,6 @@ sealed interface View {
     data class Genre(val name: String) : View
     /** The ten years from [from]. */
     data class Decade(val from: Int) : View
-    /** Talking to a friend, and the photos of it. */
-    data class Chat(val id: String) : View
-    data class Photos(val id: String) : View
     /** A playlist's songs, to drag. */
     data class Order(val id: String) : View
 }

@@ -203,7 +203,7 @@ open class Widget : AppWidgetProvider() {
         /** Whether this phone's home screen lets an app offer its widget (Android 8 and later). */
         fun canAsk() = Build.VERSION.SDK_INT >= 26 && AppWidgetManager.getInstance(app)?.isRequestPinAppWidgetSupported == true
         fun ask(k: Class<*> = Widget::class.java) { if (Build.VERSION.SDK_INT >= 26) AppWidgetManager.getInstance(app)?.requestPinAppWidget(ComponentName(app, k), null, null) }
-        fun there() = runCatching { ids(AppWidgetManager.getInstance(app)).isNotEmpty() }.getOrDefault(false)
+        fun there() = Dancing.there() || runCatching { ids(AppWidgetManager.getInstance(app)).isNotEmpty() }.getOrDefault(false)
 
         /** Puts on the home screen what's new. [all]: also what should be there already. (On the screen's thread.) */
         fun update(all: Boolean = false) {
@@ -211,7 +211,7 @@ open class Widget : AppWidgetProvider() {
             More.update(all)
             val ids = runCatching { ids(m) }.getOrDefault(IntArray(0))
             val words = runCatching { ids(m, WordsWidget::class.java) }.getOrDefault(IntArray(0))
-            if (ids.isEmpty()) { was = ""; Singing.stop(); return }
+            if (ids.isEmpty()) { was = ""; if (Dancing.there()) Singing.go() else Singing.stop(); return }
             val c = Cloud.now
             val d = Deck.state.value
             val s = d.song?.let { c.song[it] }?.also(::keep) ?: last()
@@ -260,6 +260,7 @@ open class Widget : AppWidgetProvider() {
         internal fun sing(text: Pair<String, String>?) {
             val at = Deck.at()
             val on = Deck.state.value.on
+            Dancing.sing(text)
             work.launch(lane) {
                 val m = AppWidgetManager.getInstance(app) ?: return@launch
                 for ((id, x) in shown) runCatching {

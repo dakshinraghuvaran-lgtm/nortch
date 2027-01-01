@@ -122,6 +122,8 @@ private val SHOWS = mapOf(
     "calm" to listOf(SWAY, SNAP, GROOVE, SING, WAVE, FOLD),
     "sad" to listOf(HELD, SWAY, SING),
 )
+/** What one dances to such a song, or two. */
+internal fun movesOf(vibe: String, two: Boolean): List<String> = (SHOWS.getValue(vibe) + if (!two || vibe == "fire") emptyList() else if (vibe == "love" || vibe == "sad") listOf(hands(APART), oneHeart(APART), cuddle(APART), hands(APART), cuddle(APART)) else listOf(hands(APART), five(APART))).map { it.name }
 internal val MOVES: List<String> get() = (SHOWS.values.flatten() + hands(APART) + oneHeart(APART) + cuddle(APART) + five(APART)).map { it.name }.distinct()
 
 /* ---------------- what makes it dance ---------------- */
@@ -151,7 +153,7 @@ internal class Limbs {
     /** Stands, hands at its sides (or on its hips). */
     fun rest() { want = REST; left = 0; beat = 0 }
     /** (For pictures: there at once.) */
-    fun be(name: String, k: Int) { val m = (SHOWS.values.flatten() + hands(apart) + oneHeart(apart) + cuddle(apart) + five(apart)).first { it.name == name }; want = m.at[k % m.at.size].let { if (mirror) it.flip() else it }; want.p.copyInto(now); hl = want.l; hr = want.r; speed.fill(0f) }
+    fun be(name: String, k: Int, /** How far it is on its way to the next place. */ part: Float = 0f) { val m = (SHOWS.values.flatten() + hands(apart) + oneHeart(apart) + cuddle(apart) + five(apart)).first { it.name == name }; want = m.at[k % m.at.size].let { if (mirror) it.flip() else it }; want.p.copyInto(now); hl = want.l; hr = want.r; speed.fill(0f); if (part > 0f) { val n = m.at[(k + 1) % m.at.size].let { if (mirror) it.flip() else it }; for (i in 0 until MANY) now[i] += (n.p[i] - now[i]) * part } }
 
     /** A beat falls, this strong. */
     fun beat(s: Float) {
@@ -188,6 +190,7 @@ internal class Limbs {
         if (hl != want.l && abs(want.p[LA + 4] - now[LA + 4]) + abs(want.p[LA + 5] - now[LA + 5]) < 46f) hl = want.l
         if (hr != want.r && abs(want.p[RA + 4] - now[RA + 4]) + abs(want.p[RA + 5] - now[RA + 5]) < 46f) hr = want.r
     }
+    fun settle() { want.p.copyInto(now); hl = want.l; hr = want.r; speed.fill(0f) }
     fun moving(): Boolean { for (i in 0 until MANY) if (abs(want.p[i] - now[i]) > 0.15f || abs(speed[i]) > 1.2f) return true; return false }
 
     /* ---------------- drawn ---------------- */

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What it says grows out of its mouth, upwards. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:interpolator="@android:interpolator/overshoot">
+    <scale android:duration="380" android:fromXScale="0.05" android:fromYScale="0.05" android:pivotX="50%" android:pivotY="125%" android:toXScale="1" android:toYScale="1" />
+    <alpha android:duration="170" android:fromAlpha="0" android:toAlpha="1" />
+</set>

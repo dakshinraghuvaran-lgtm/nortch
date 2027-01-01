@@ -23,7 +23,6 @@ class App : Application() {
         // (The phone's own songs first: they're in the list the moment the cloud's are.)
         Files.start(this)
         com.nortch.music.cloud.Phone.start()
-        com.nortch.music.cloud.Bell.start()
         Cloud.start(this)
         Deck.start(this)
         com.nortch.music.ui.Here.follow(work)
@@ -88,9 +87,6 @@ object Prefs {
     /** The color of the app's picture: pink | blue. */
     val icon by lazy { MutableStateFlow(box.getString("icon", "pink")!!) }
     fun icon(v: String) { icon.value = v; put("icon", v) }
-    /** How soon messages are told: now | often | off; "": the way that fits who's here (see [com.nortch.music.cloud.Bell]). */
-    val bell by lazy { MutableStateFlow(box.getString("bell", "")!!) }
-    fun bell(v: String) { bell.value = v; put("bell", v); com.nortch.music.cloud.Bell.ready() }
     /** The songs that are on this phone show, too. */
     val phone by lazy { MutableStateFlow(box.getBoolean("phone", true)) }
     val device by lazy { MutableStateFlow(box.getString("device", null) ?: android.os.Build.MODEL.orEmpty().ifEmpty { "Phone" }) }

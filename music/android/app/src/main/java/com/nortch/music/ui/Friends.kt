@@ -28,7 +28,7 @@ import com.nortch.music.words.*
 import com.nortch.music.work
 
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Favorite
@@ -73,8 +73,6 @@ fun together(m: Member) { Nav.now = false; Deck.follow(m.id); say("You're listen
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Person(m, 50.dp)
             Column(Modifier.weight(1f)) { Name(m.name + if (m.with.isNotEmpty() && song != null) c.people.firstOrNull { it.id == m.with }?.let { w -> "  with ${if (w.id == c.me?.id) "you" else w.name.substringBefore(' ')}" }.orEmpty() else "", size = 17.sp); Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { if (song != null) Bars(true); Small(if (song != null) "${song.title}, ${song.artist}" else if (m.user.isNotEmpty()) "@${m.user}" else "") } }
-            val new = Chat.state.collectAsStateWithLifecycle().value[m.id]?.unread ?: 0
-            Box { Tap(Icons.AutoMirrored.Rounded.Chat, if (new > 0) "Chat, $new new" else "Chat", Modifier.clip(CircleShape).background(if (new > 0) Hot else Card2), if (new > 0) OnHot else Paper, 23.dp, 48.dp) { Nav.go(View.Chat(m.id)) }; if (new > 0) Box(Modifier.align(Alignment.TopEnd).offset(3.dp, (-3).dp).clip(CircleShape).background(Paper).defaultMinSize(20.dp).padding(5.dp, 1.dp), Alignment.Center) { Name("$new", color = Ink, size = 12.sp) } }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (Tune.along == m.id) Pill("Stop following", Modifier.weight(1.5f), icon = Icons.Rounded.Close) { Deck.alone() }
@@ -166,6 +164,18 @@ fun together(m: Member) { Nav.now = false; Deck.follow(m.id); say("You're listen
 @Composable fun Faces2(people: List<Member>, size: Int) = Row(horizontalArrangement = Arrangement.spacedBy((-size / 4).dp)) { people.take(5).forEach { Person(it, size.dp) } }
 
 /* ---------------- a song with a few words ---------------- */
+
+@Composable fun SendSong(s: Song) = Column(Modifier.padding(horizontal = 22.dp), Arrangement.spacedBy(12.dp)) {
+    val c = Here
+    val friends = c.people.filter { it.id != c.me?.id }
+    var to by remember { mutableStateOf(friends.singleOrNull()?.id) }
+    var text by remember { mutableStateOf("") }
+    Title("Send ${s.title}", size = 23.sp, lines = 2)
+    if (friends.isEmpty()) return@Column Small("Nobody else is in your cloud yet.", size = 15.sp)
+    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { friends.forEach { m -> Row(Modifier.clip(CircleShape).background(if (to == m.id) Hot.copy(alpha = 0.3f) else Card2).clickable { to = m.id }.padding(6.dp, 6.dp, 16.dp, 6.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) { Person(m, 34.dp); Name(m.name) } } }
+    Field(text, { text = it.take(1000) }, hint = "This one made me think of you", lines = 3)
+    Pill("Send", Modifier.fillMaxWidth(), true, Icons.AutoMirrored.Rounded.Send, to != null) { Nav.shut(); Cloud.sendNote(to!!, s.id, text); say("Sent to ${friends.first { it.id == to }.name}.") }
+}
 
 @Composable fun NoteCard(n: Note, c: Known, big: Boolean) {
     val mine = n.from == c.me?.id

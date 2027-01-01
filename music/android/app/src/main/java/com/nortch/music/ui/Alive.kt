@@ -199,7 +199,7 @@ class Being internal constructor(private val rest: () -> String) {
     /** What its face does by itself. */
     private fun calmly() = LOOKS2[if (!dancing) rest() else limbs.face ?: when (limbs.vibe) { "love" -> "love"; "fire" -> "smirk"; "sad" -> "sad"; "calm" -> "calm"; else -> "happy" }]
     /** (For pictures.) */
-    internal fun pose(move: String, k: Int, vibe: String, sung: Boolean = false) { body = true; grown = 1f; dancing = true; limbs.vibe = vibe; limbs.be(move, k); want = calmly() ?: want; want.copyInto(now); rosy = if (vibe == "love") 1f else 0f; shades = if (vibe == "fire" && limbs.face == "smirk") 1f else 0f; fire = if (vibe == "fire") 1f else 0f; level = 0.8f; limbs.thump = 0.7f; voice = if (sung) 1f else 0f; now[OPEN] = maxOf(now[OPEN], voice); on = 1f; worn = wears; until = Long.MAX_VALUE; frame++ }
+    internal fun pose(move: String, k: Int, vibe: String, sung: Boolean = false, part: Float = 0f) { body = true; grown = 1f; dancing = true; limbs.vibe = vibe; limbs.be(move, k, part); want = calmly() ?: want; want.copyInto(now); rosy = if (vibe == "love") 1f else 0f; shades = if (vibe == "fire" && limbs.face == "smirk") 1f else 0f; fire = if (vibe == "fire") 1f else 0f; level = 0.8f; limbs.thump = 0.7f; voice = if (sung) 1f else 0f; now[OPEN] = maxOf(now[OPEN], voice); on = 1f; worn = wears; until = Long.MAX_VALUE; frame++ }
     /** Tapped while it dances. */
     internal fun poke() { val p = listOf("laugh", "love", "wink", "oh", "kiss", "cat").random(); feel(p, 1100); push(up = -130f); if (p == "love" || p == "kiss") float('h', 4) else float('n', 2); stir() }
     /** Where its mouth is, from the middle of its face. */

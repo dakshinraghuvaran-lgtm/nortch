@@ -11,10 +11,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <!-- Messages that are there at once; and the newest photos, to send one with a tap. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <!-- The alarm. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
@@ -61,13 +57,6 @@
                 <data android:mimeType="application/vnd.apple.mpegurl" />
                 <data android:mimeType="text/csv" />
                 <data android:mimeType="text/comma-separated-values" />
-            </intent-filter>
-            <!-- Photos from the gallery: into a chat. -->
-            <intent-filter android:label="Send to a friend">
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
         <!-- The app on the home screen: pink, or blue (one of them is on, see HomeIcon). The first has the name the app always had there, so it stays where it was put. -->
@@ -133,6 +122,10 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_picks" />
         </receiver>
+        <receiver android:name=".DanceWidget" android:exported="false" android:label="The one that sings">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_dance" />
+        </receiver>
         <!-- Widgets.kt turns it on, only for the two it's made for. -->
         <receiver android:name=".TwoWidget" android:enabled="false" android:exported="false" android:label="You two">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
@@ -156,17 +149,6 @@
         <receiver android:name="androidx.media3.session.MediaButtonReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
-            </intent-filter>
-        </receiver>
-        <service android:name=".cloud.BellJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
-        <service android:name=".cloud.BellService" android:exported="false" android:foregroundServiceType="specialUse">
-            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Waits for messages from friends, because there is no push server" />
-        </service>
-        <receiver android:name=".cloud.BellReceiver" android:exported="false" />
-        <receiver android:name=".cloud.BellAgain" android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
         <service android:name=".cloud.SaveService" android:exported="false" android:foregroundServiceType="dataSync" />

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What was said is gone, further away. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:interpolator="@android:interpolator/decelerate_quad">
+    <scale android:duration="260" android:fromXScale="1" android:fromYScale="1" android:pivotX="60%" android:pivotY="20%" android:toXScale="1.12" android:toYScale="1.12" />
+    <alpha android:duration="200" android:fromAlpha="1" android:toAlpha="0" />
+</set>

@@ -46,32 +46,3 @@ fun spread(text: String, length: Long): List<com.nortch.app.lyrics.LLine> {
     return lines.filterIndexed { i, l -> l.text.isNotEmpty() || lines.getOrNull(i - 1)?.text?.isNotEmpty() == true }
 }
 private val NUMBERS = setOf(Character.LETTER_NUMBER.toInt(), Character.OTHER_NUMBER.toInt())
-
-/** Where a song's chorus begins: the lines that come again most, as long as possible. (Windows: chat.js.) */
-fun chorus(lines: List<String>): Int {
-    val keys = lines.map(::plain)
-    var best = 0
-    var most = 0
-    for (i in keys.indices) {
-        if (keys[i].isEmpty()) continue
-        var sum = 0
-        for (j in i + 1 until keys.size) {
-            if (keys[j] != keys[i]) continue
-            var n = 0
-            while (n < 4 && i + n < j && j + n < keys.size && keys[i + n] == keys[j + n]) n++
-            sum += n
-        }
-        if (sum > most) { most = sum; best = i }
-    }
-    return if (most > 1) best else (lines.size * 0.3f).toInt().coerceAtMost((lines.size - 1).coerceAtLeast(0))
-}
-private val LOOKS = Regex("[\\uFE0E\\uFE0F\\u200D\\u20E3]")
-/** Only a few pictures (emoji), nothing else: they're shown large. */
-fun onlyFaces(text: String): Boolean {
-    val t = LOOKS.replace(text.filterNot { it.isWhitespace() }, "")
-    val all = t.codePoints().toArray().filterNot { it in 0x1F3FB..0x1F3FF }
-    return all.isNotEmpty() && all.size <= 6 && all.all { it in 0x1F000..0x1FAFF || it in 0x2600..0x27BF || it in 0x2B00..0x2BFF || it in 0x2300..0x23FF }
-}
-private val SWEET_WORDS = Regex("(?<![\\p{L}\\p{N}])(love|luv|miss|missed|adore)\\s*(y+o+u+|y+a+|u+)(?![\\p{L}\\p{N}])|\\b(ily|ilysm)\\b|[\\u2665\\u2661\\u2764\\uFE0F]*[\\u2665\\u2661\\u2764]|\\x{1F495}|\\x{1F496}|\\x{1F497}|\\x{1F498}|\\x{1F49D}|\\x{1F49E}|\\x{1F60D}|\\x{1F618}|\\x{1F970}", RegexOption.IGNORE_CASE)
-/** Sweet words, or hearts: then hearts fly. */
-fun loving(text: String) = SWEET_WORDS.containsMatchIn(text)

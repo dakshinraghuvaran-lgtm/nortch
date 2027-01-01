@@ -6,9 +6,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+/** Where the emulators are, if it's them (-PtestCloud for a phone on this computer, -PtestCloud=127.0.0.1 for the tests). */
+val test = if (project.hasProperty("testCloud")) "${project.property("testCloud")}".ifEmpty { "10.0.2.2" } else ""
 /** Which cloud: music/cloud/config.json, or the emulators on this computer (-PtestCloud). */
 @Suppress("UNCHECKED_CAST")
-val cloud = if (project.hasProperty("testCloud")) mapOf("apiKey" to "test", "projectId" to "demo-nortch", "appId" to "1:1:android:1", "files" to "http://10.0.2.2:8791")
+val cloud = if (project.hasProperty("testCloud")) mapOf("apiKey" to "test", "projectId" to "demo-nortch", "appId" to "1:1:android:1", "files" to "http://$test:8791")
 else JsonSlurper().parse(rootProject.file("../cloud/config.json")) as Map<String, String>
 
 android {
@@ -24,7 +26,7 @@ android {
         cloud.forEach { (k, v) -> buildConfigField("String", k.uppercase(), "\"$v\"") }
         // (The test cloud on this computer has no https.)
         manifestPlaceholders["clear"] = "${project.hasProperty("testCloud")}"
-        buildConfigField("boolean", "TEST_CLOUD", "${project.hasProperty("testCloud")}")
+        buildConfigField("String", "TEST_CLOUD", "\"$test\"")
     }
 
     signingConfigs {

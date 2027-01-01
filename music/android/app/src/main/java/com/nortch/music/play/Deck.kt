@@ -399,7 +399,7 @@ object Deck {
     /* ---------------- a few seconds of a song (the guessing game) ---------------- */
 
     private var clip: ExoPlayer? = null
-    fun clip(s: Song, from: Long, ready: () -> Unit, loud: Float = 0.6f, bad: () -> Unit) {
+    fun clip(s: Song, from: Long, ready: () -> Unit, bad: () -> Unit) {
         clipOff()
         if (player.playWhenReady) player.pause()
         clip = maker(com.nortch.music.app, C.USAGE_MEDIA, true) { "none" }.build().apply {
@@ -409,13 +409,11 @@ object Deck {
                 override fun onIsPlayingChanged(on: Boolean) { if (on && !told) { told = true; ready() } }
                 override fun onPlayerError(e: PlaybackException) { if (!told) { told = true; bad() } }
             })
-            volume = loud
+            volume = 0.6f
             prepare()
             play()
         }
     }
-    fun clipAt(): Long = clip?.currentPosition ?: 0
-    fun clipLoud(v: Float) { clip?.volume = v }
     fun clipOff() { clip?.release(); clip = null }
 
     /* ---------------- what goes wrong ---------------- */

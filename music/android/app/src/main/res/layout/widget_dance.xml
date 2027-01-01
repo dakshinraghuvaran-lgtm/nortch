@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The figure that dances, and its words (Stage.kt draws them). It moves by itself: four pictures of
+     one move, one after the other. The words grow out of its mouth, to the right or up. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/plate" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="fitXY" android:src="@drawable/widget_back" />
+    <FrameLayout android:id="@+id/stage" android:layout_width="match_parent" android:layout_height="match_parent">
+        <ImageView android:id="@+id/stands" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="fitXY" />
+        <ViewFlipper android:id="@+id/dancer" android:layout_width="match_parent" android:layout_height="match_parent" android:autoStart="true" android:flipInterval="260" android:visibility="gone">
+            <ImageView android:id="@+id/d0" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="fitXY" />
+            <ImageView android:id="@+id/d1" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="fitXY" />
+            <ImageView android:id="@+id/d2" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="fitXY" />
+            <ImageView android:id="@+id/d3" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="fitXY" />
+        </ViewFlipper>
+    </FrameLayout>
+    <FrameLayout android:id="@+id/sung" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false">
+        <ViewFlipper android:id="@+id/flip" android:layout_width="match_parent" android:layout_height="match_parent" android:clipChildren="false" android:inAnimation="@anim/said_in" android:outAnimation="@anim/said_out">
+            <ImageView android:id="@+id/one" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="fitXY" />
+            <ImageView android:id="@+id/two" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="fitXY" />
+        </ViewFlipper>
+        <ViewFlipper android:id="@+id/rise" android:layout_width="match_parent" android:layout_height="match_parent" android:clipChildren="false" android:inAnimation="@anim/rise_in" android:outAnimation="@anim/said_out" android:visibility="gone">
+            <ImageView android:id="@+id/three" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="fitXY" />
+            <ImageView android:id="@+id/four" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="fitXY" />
+        </ViewFlipper>
+    </FrameLayout>
+    <FrameLayout android:id="@+id/play_at" android:layout_width="match_parent" android:layout_height="match_parent">
+        <ImageButton android:id="@+id/play" android:layout_width="match_parent" android:layout_height="match_parent" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@null" android:scaleType="fitCenter" />
+    </FrameLayout>
+</FrameLayout>

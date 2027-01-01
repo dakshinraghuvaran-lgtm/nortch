@@ -273,12 +273,6 @@ object Files {
     // The covers of the songs on this phone: they come from the songs themselves ([Phone]).
     fun heres(): Set<String> = covers.list()?.filterTo(HashSet()) { it.startsWith("${HERE}_") }.orEmpty()
     fun keep(path: String, b: Bitmap) { val f = File(covers, path.replace('/', '_')); val part = File(covers, f.name + ".part"); part.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 86, it) }; part.renameTo(f) }
-    /** A photo that's about to be sent: it's here already. */
-    fun put(path: String, b: ByteArray) { val f = File(covers, path.replace('/', '_')); val part = File(covers, f.name + ".part"); part.writeBytes(b); part.renameTo(f) }
-    fun has(path: String) = path.isNotEmpty() && File(covers, path.replace('/', '_')).exists()
-    fun bytes(path: String): ByteArray = File(covers, path.replace('/', '_')).readBytes()
-    /** Fetched if it isn't here. */
-    suspend fun fileOf(path: String): File = coverFile(path)
     /** The ones no song has any more. */
     fun sweep(used: Set<String>) { val names = used.mapTo(HashSet()) { it.replace('/', '_') }; covers.listFiles { f -> f.name.startsWith("${HERE}_") && f.name !in names }?.forEach { it.delete() } }
 

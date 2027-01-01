@@ -202,9 +202,9 @@ object Cloud {
     val files = BuildConfig.FILES.trimEnd('/')
 
     private lateinit var auth: FirebaseAuth
-    internal lateinit var db: FirebaseFirestore
+    private lateinit var db: FirebaseFirestore
     /** Sorting thousands of songs isn't for the screen's thread. */
-    internal val side = Executors.newSingleThreadExecutor()
+    private val side = Executors.newSingleThreadExecutor()
 
     val uid get() = auth.currentUser?.uid
 
@@ -226,9 +226,9 @@ object Cloud {
         val fire = FirebaseApp.initializeApp(c, FirebaseOptions.Builder().setApiKey(BuildConfig.APIKEY).setProjectId(BuildConfig.PROJECTID).setApplicationId(BuildConfig.APPID).build())
         auth = FirebaseAuth.getInstance(fire)
         db = FirebaseFirestore.getInstance(fire)
-        if (BuildConfig.TEST_CLOUD) {
-            auth.useEmulator("10.0.2.2", 9099)
-            db.useEmulator("10.0.2.2", 8090)
+        if (BuildConfig.TEST_CLOUD.isNotEmpty()) {
+            auth.useEmulator(BuildConfig.TEST_CLOUD, 9099)
+            db.useEmulator(BuildConfig.TEST_CLOUD, 8090)
         }
         db.firestoreSettings = FirebaseFirestoreSettings.Builder(db.firestoreSettings)
             .setLocalCacheSettings(PersistentCacheSettings.newBuilder().setSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED).build()).build()
@@ -246,7 +246,7 @@ object Cloud {
     private fun doc(c: String, id: String) = db.collection(c).document(id)
     fun newId() = db.collection("songs").document().id
     /** Writes are saved on the phone at once; only a refusal is worth telling. */
-    internal fun send(t: Task<*>) {
+    private fun send(t: Task<*>) {
         t.addOnFailureListener {
             android.util.Log.w("NortchMusic", it)
             if ((it as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) say("The cloud didn't accept that change.")
@@ -330,7 +330,7 @@ object Cloud {
         stops.forEach { it.remove() }
         stops.clear()
         came = false
-        side.execute { given = null; made = emptyMap(); all = emptyList(); Chat.follow(null) }
+        side.execute { given = null; made = emptyMap(); all = emptyList() }
         if (user == null) { _state.value = CloudState(Phase.Out); return }
         val me = user.uid
         var member = false
@@ -368,14 +368,12 @@ object Cloud {
         stops += db.collection("lists").whereEqualTo("together", true).addSnapshotListener(side) { s, _ -> if (s != null) { ours = s.documents.map(::listOf); lists() } }
         stops += doc("likes", me).addSnapshotListener(side) { d, _ -> _state.update { it.copy(liked = longs(d?.get("songs"))) } }
         stops += doc("mine", me).addSnapshotListener(side) { d, _ -> _state.update { it.copy(mine = nowOf(d?.get("now"))) } }
-        // (What they say in the chat is among them, and is asked for by itself: see [Chat].)
-        side.execute { Chat.follow(me) }
         var got = emptyList<Note>()
         var sent = emptyList<Note>()
         fun notes() = _state.update { it.copy(notes = (got + sent).sortedByDescending { n -> n.at }) }
         fun noteOf(d: DocumentSnapshot) = Note(d.id, d.s("from"), d.s("to"), d.s("song"), d.s("text"), d.n("at"), d.n("seen") > 0, d.s("kind"))
-        stops += db.collection("notes").whereEqualTo("to", me).orderBy(com.google.firebase.firestore.FieldPath.documentId()).endBefore("~").addSnapshotListener(side) { s, _ -> if (s != null) { got = s.documents.map(::noteOf); notes() } }
-        stops += db.collection("notes").whereEqualTo("from", me).orderBy(com.google.firebase.firestore.FieldPath.documentId()).endBefore("~").addSnapshotListener(side) { s, _ -> if (s != null) { sent = s.documents.map(::noteOf); notes() } }
+        stops += db.collection("notes").whereEqualTo("to", me).addSnapshotListener(side) { s, _ -> if (s != null) { got = s.documents.map(::noteOf); notes() } }
+        stops += db.collection("notes").whereEqualTo("from", me).addSnapshotListener(side) { s, _ -> if (s != null) { sent = s.documents.map(::noteOf); notes() } }
         stops += doc("gifts", me).addSnapshotListener(side) { d, _ -> if (d != null) { given = if (d.exists()) giftOf(d) else null; theirs(true) } }
         stops += db.collection("gifts").whereEqualTo("from", me).addSnapshotListener(side) { s, _ -> if (s != null) { made = s.documents.associate { d -> d.id to giftOf(d) }; theirs(now.told); arrived() } }
         var a = emptyList<Play>()
@@ -606,7 +604,6 @@ object Cloud {
 
     fun watchLyrics(song: String, f: (String?) -> Unit): ListenerRegistration = doc("lyrics", song).addSnapshotListener { d, _ -> f(d?.getString("body")) }
     fun saveLyrics(song: String, body: String) = send(doc("lyrics", song).set(mapOf("by" to uid, "body" to body.take(60000), "at" to System.currentTimeMillis())))
-    suspend fun pastedOf(song: String): String? = doc("lyrics", song).get().await().getString("body")
     /** Everyone's pasted lyrics, for finding a song by a line. */
     suspend fun pasted(): Map<String, String> = db.collection("lyrics").get().await().documents.associate { it.id to it.s("body") }
     fun dropLyrics(song: String) = send(doc("lyrics", song).delete())

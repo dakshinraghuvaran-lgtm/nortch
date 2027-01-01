@@ -256,13 +256,6 @@ internal fun LazyListScope.songs(all: List<Song>, from: String, list: Playlist? 
                 Go("Playlists from Spotify", "Paste a link, and it's here with the same name.") { Nav.open { FromLink() } }
                 Go("Your ${Clock.year} Wrapped", "The year in music, so far.") { Nav.go(View.Wrapped(Clock.year)) }
                 Go("Your widgets", "Player, lyrics and covers for your home screen, in your color.") { Nav.go(View.Widgets) }
-                if (c.people.size > 1) {
-                    Title("Messages", Modifier.padding(top = 14.dp), 19.sp)
-                    val bell by Prefs.bell.collectAsStateWithLifecycle()
-                    val way = remember(bell, c.gift, c.gifts) { com.nortch.music.cloud.Bell.way() }
-                    Tabs(listOf("now" to "Right away", "often" to "Now and then", "off" to "Only in here"), way) { Prefs.bell(it) }
-                    Small(when (way) { "now" -> "The app stays awake for them, with a small quiet line in your notifications."; "often" -> "When the app is closed, it looks about every 15 minutes."; else -> "You see them when you open the app, or while music plays." }, lines = 2)
-                }
                 Title("How it sounds and looks", Modifier.padding(top = 14.dp), 19.sp)
                 Go("Sound", "Slowed, sped up, 8D, sing along, speed, equalizer.") { Nav.open { Sound() } }
                 Switched("Music that never ends", "When a list is over, songs like it go on.", Prefs.endless.collectAsStateWithLifecycle().value) { Prefs.endless(it) }

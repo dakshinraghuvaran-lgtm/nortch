@@ -69,6 +69,8 @@ class WidgetTest {
         val f = Widget.face(o.c, o.s, o.cover?.let(::cover), o.color, o.thick, o.on)
         if (o.kind == "picks") return More.makePicks(o.c, f, picks, picks.indices.map { i -> if (i % 4 == 2) null else cover(i % 2) }, o.w, o.h, Widget.hello(o.c), if (o.on) "l1" else null).apply(app, parent)
         if (o.kind == "two") return More.makeTwo(o.c, f, o.w, o.h, "Duckkie", if (o.on) 1284 else 0, o.text ?: Widget.hello(o.c), if (o.on) "Duckkie hears Red Bicycle" else "").apply(app, parent)
+        // (love, fire ...: and which of its moves.)
+        if (o.kind.startsWith("dance")) { val (_, how, move) = o.kind.split(':'); return Dancing.make(o.c, Dancing.floor(o.c, o.w, o.h), f, how, o.on, o.text, 0, move).apply(app, parent) }
         val x = Widget.plan(o.c, o.w, o.h, o.text != null, o.kind == "words")
         return Widget.make(o.c, x, f, o.s?.id, o.on, o.text).apply(app, parent)
     }
@@ -99,9 +101,22 @@ class WidgetTest {
     @Test fun words() = sheet("widget-words", 0, listOf(One(344, 236, state(), song, "art", sung, kind = "words"), One(344, 160, state(), long, "art", tamil, cover = 1, kind = "words"), One(250, 200, state(true), song, "#ff8fb1", "and rode it past the river, all the way down the hill until the morning" to "", kind = "words"), One(344, 180, state(), song, "clear", null, on = false, kind = "words")))
     @Test fun picks() = sheet("widget-picks", 0, listOf(One(344, 152, state(), song, "art", kind = "picks"), One(344, 250, state(true), song, "#ff8fb1", kind = "picks"), One(344, 84, state(), long, "clear", cover = 1, on = false, kind = "picks"), One(170, 170, state(), long, "night", kind = "picks")))
     @Test fun two() = sheet("widget-two", 0, listOf(One(344, 158, state(true), song, "#ff8fb1", kind = "two"), One(344, 72, state(true), song, "#ff8fb1", kind = "two"), One(344, 230, state(true), song, "art", kind = "two"), One(170, 170, state(true), song, "clear", kind = "two"), One(344, 130, state(his = true), null, "#ff8fb1", on = false, cover = null, kind = "two")))
+    @Test fun dance() = sheet("widget-dance", 0, listOf(One(344, 176, state(), song, "art", sung, kind = "dance:party:wave"), One(344, 200, state(), long, "song", "Nobody asked us where we'd been" to "", kind = "dance:fire:fold"), One(344, 120, state(), song, "clear", tamil, kind = "dance:calm:sway"), One(344, 72, state(), song, "night", sung, kind = "dance:fire:rock")))
+    @Test fun dance2() = sheet("widget-dance2", 0, listOf(One(344, 176, state(true), song, "#ff8fb1", sung, kind = "dance:love:one heart"), One(344, 176, state(true), song, "#ff8fb1", on = false, kind = "dance:love:sway"), One(344, 300, state(true), song, "art", "you and only you" to "", kind = "dance:love:heart"), One(170, 200, state(true), song, "#ff8fb1", sung, kind = "dance:love:cheeks")))
+    @Test fun dance3() = sheet("widget-dance3", 1, listOf(One(170, 170, state(), song, "milk", "down the hill" to "", kind = "dance:party:raise"), One(344, 176, state(), song, "milk", kind = "dance:sad:held"), One(344, 72, state(), long, "art", on = false, kind = "dance:calm:sway"), One(300, 130, state(), song, "#ffc857", "Oh" to "", kind = "dance:party:disco")))
+    /** Every size: the figure is on the glass, the words have room, and nothing is too much for a home screen. */
+    @Test fun danceFits() {
+        for (w in 100..420 step 20) for (h in 50..420 step 15) for (two in listOf(false, true)) {
+            val x = Floor(w, h, 3f, two && w >= 300 && h >= 100)
+            assertTrue("$w x $h: its words have ${x.room.width() / 3} x ${x.room.height() / 3}", x.room.width() > 34 * 3 && x.room.height() > 20 * 3)
+            assertTrue("$w x $h", x.stage.width() > 30 && x.stage.height() > 60 && x.glass.contains(x.stage) && x.glass.contains(x.room))
+            assertTrue("$w x $h: words on the button", !x.foot || x.room.bottom <= x.play.top)
+            assertTrue("$w x $h: the name", !x.foot || x.name.width() > 26 * 3)
+        }
+    }
     /** What the list of widgets shows of each: the pictures go into the app (res/drawable-nodpi/look_*). */
     @Test fun looks() {
-        for ((n, o) in listOf("player" to One(320, 172, state(), song, "art", sung), "words" to One(320, 236, state(), song, "art", sung, kind = "words"), "picks" to One(320, 152, state(), song, "art", kind = "picks"), "two" to One(320, 158, state(true), song, "#ff8fb1", "You and only youuu \u2661" to "", thick = 0.8f, kind = "two"))) {
+        for ((n, o) in listOf("player" to One(320, 172, state(), song, "art", sung), "words" to One(320, 236, state(), song, "art", sung, kind = "words"), "picks" to One(320, 152, state(), song, "art", kind = "picks"), "dance" to One(320, 176, state(), song, "art", sung, kind = "dance:party:wave"), "two" to One(320, 158, state(true), song, "#ff8fb1", "You and only youuu \u2661" to "", thick = 0.8f, kind = "two"))) {
             val page = FrameLayout(RuntimeEnvironment.getApplication()); val w = (o.w * u).toInt(); val h = (o.h * u).toInt()
             page.addView(put(page, o), FrameLayout.LayoutParams(w, h))
             page.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); page.layout(0, 0, w, h)
