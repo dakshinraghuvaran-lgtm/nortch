@@ -1,21 +1,23 @@
 /* Something special for one person: made by a friend, seen only by the two of them. */
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Heart, Lock, Mail, MailOpen, Play, Plus, Trash2, X } from "lucide-react";
-import { cloud, dropGift, openedGift, saveGift } from "../lib/cloud.js";
+import { cloud, mayAdd, dropGift, openedGift, saveGift } from "../lib/cloud.js";
 import { playList, queue } from "../lib/player.js";
 import { daysSince, nextDay } from "../lib/next.js";
 import { dayName } from "../lib/mix.js";
 import { kept, toast } from "../lib/store.js";
 import { many, num } from "../lib/words.js";
-import { LETTER, SWEET, SWEET_DAYS } from "../lib/faces.js";
+import { LETTER, PET, SWEET, SWEET_DAYS } from "../lib/faces.js";
 import { lookOf, LOOKS } from "../lib/looks.js";
 import { ask, Cover, Empty, go, shut, sure, Tap } from "./bits.jsx";
 import { Face, hearts, rain } from "./Hello.jsx";
 import { Person } from "./Friends.jsx";
 
 export const COLORS = ["", "#ff8fb1", "#ff6f8f", "#c79bff", "#8fb4ff", "#6fd3c1", "#ffc857", "#ff9b6a"];
+/** Only for the two of them. */
+export const PINKS = ["#ff8fb1", "#ff6f8f"];
 /** What the app looks like: chips in the look's own colors. */
-export const LookChips = ({ on, set }) => <div className="row lookchips">{LOOKS.map(([id, name, ink, hot, top]) => <button key={id} aria-pressed={on === id} className={on === id ? "on" : ""} style={{ background: `linear-gradient(${top}, ${ink})` }} onClick={() => set(id)}><i style={{ background: hot }} />{name}</button>)}</div>;
+export const LookChips = ({ on, set, pink = true }) => <div className="row lookchips">{LOOKS.filter((l) => pink || l[0] !== "pink").map(([id, name, ink, hot, top]) => <button key={id} aria-pressed={on === id} className={on === id ? "on" : ""} style={{ background: `linear-gradient(${top}, ${ink})` }} onClick={() => set(id)}><i style={{ background: hot }} />{name}</button>)}</div>;
 /** Their username, for somebody who isn't here yet. */
 const clean = (t) => t.toLowerCase().replace(/^@/, "").replace(/[^a-z0-9._]/g, "").slice(0, 20);
 const blank = { nick: "", hellos: [], color: "", letter: "", days: [], ours: [], name: "", since: "", opens: [], look: "" };
@@ -42,6 +44,7 @@ export function GiftMaker({ id }) {
   // Songs added from a song's menu meanwhile.
   useEffect(() => { if (saved && !dirty) { set({ ...blank, ...saved }); setLine((saved.hellos || []).join("\n")); } }, [saved]);
   const put = (part) => { set((v) => ({ ...v, ...part })); setDirty(true); };
+  if (!mayAdd()) return <Empty title="This isn't here">It's made by who brings the songs.</Empty>;
   if (!id) return (
     <div className="page set"><h1>Something special</h1><p className="soft">Their own greetings, a letter, special days and a hidden playlist. Only the two of you can see it.</p>
       <div className="choose tall">{members.filter((m) => m.id !== me.id).map((m) => <button key={m.id} onClick={() => go({ at: "gift", id: m.id })}><Person m={m} size={44} /><span className="who"><b>{gifts[m.id]?.nick || m.name}</b><small>{gifts[m.id] ? (gifts[m.id].opened ? "Opened" : "Made, not opened yet") : m.user ? "@" + m.user : ""}</small></span></button>)}</div>
@@ -60,6 +63,8 @@ export function GiftMaker({ id }) {
       <p className="soft">Only you and {to.name} can see this.</p>
       <h2>What you call them</h2>
       <input value={g.nick} maxLength={40} aria-label="What you call them" placeholder={to.name.split(" ")[0]} onChange={(e) => put({ nick: e.target.value })} />
+      <h2>What they call you</h2><p className="soft">That's your name in their app. Everyone else sees {me.name.split(" ")[0]}.</p>
+      <input aria-label="What they call you" value={g.call ?? PET} maxLength={40} placeholder={PET} onChange={(e) => put({ call: e.target.value })} />
       <h2>How their app looks</h2><LookChips on={lookOf(g.look)} set={(look) => put({ look })} />
       <h2>Their greetings</h2><p className="soft">One a line. The app picks a different one each time. {"{name}"} becomes {who}.</p>
       <textarea rows={8} aria-label="Greetings" value={line} placeholder={"Hi {name} ♡\nDid you eat, {name}?\nThis app is for you"} onChange={(e) => { setLine(e.target.value); setDirty(true); }} />
@@ -77,7 +82,7 @@ export function GiftMaker({ id }) {
       <button className="btn" onClick={() => put({ opens: [...(g.opens || []), { id: Math.random().toString(36).slice(2, 10), w: "", t: "", d: "", s: "" }] })}><Plus />Add a letter</button>
       <h2>The hidden playlist</h2><p className="soft">They find it by tapping the face in the greeting five times. Add songs from a song's menu: "Hide for {who}".</p>
       <input value={g.name} maxLength={60} aria-label="Playlist name" placeholder="Our songs" onChange={(e) => put({ name: e.target.value })} />
-      {g.ours.map((x, i) => song[x.s] && <div key={x.s} className="row our"><Cover path={song[x.s].cover} size={48} /><span className="who"><b>{song[x.s].title}</b><input value={x.n} maxLength={300} aria-label={`Words for ${song[x.s].title}`} placeholder="A few words about this one" onChange={(e) => ours(i, { n: e.target.value })} /></span><Tap label="Up" disabled={!i} onClick={() => move(i, -1)}><ArrowUp /></Tap><Tap label="Down" disabled={i === g.ours.length - 1} onClick={() => move(i, 1)}><ArrowDown /></Tap><Tap label="Remove" onClick={() => put({ ours: g.ours.filter((_, n) => n !== i) })}><Trash2 /></Tap></div>)}
+      {g.ours.map((x, i) => song[x.s] && <div key={x.s} className="row our"><Cover s={song[x.s]} size={48} /><span className="who"><b>{song[x.s].title}</b><input value={x.n} maxLength={300} aria-label={`Words for ${song[x.s].title}`} placeholder="A few words about this one" onChange={(e) => ours(i, { n: e.target.value })} /></span><Tap label="Up" disabled={!i} onClick={() => move(i, -1)}><ArrowUp /></Tap><Tap label="Down" disabled={i === g.ours.length - 1} onClick={() => move(i, 1)}><ArrowDown /></Tap><Tap label="Remove" onClick={() => put({ ours: g.ours.filter((_, n) => n !== i) })}><Trash2 /></Tap></div>)}
       <div className="row end"><>{saved && <button className="btn" onClick={() => sure("Take it all away?", `${who}'s greetings, letter and hidden playlist are deleted.`, "Delete", () => { dropGift(id); go({ at: "settings" }); })}>Delete</button>}</><button className="btn main" onClick={save}><Heart fill="currentColor" />Save</button></div>
     </div>
   );
@@ -107,7 +112,7 @@ function openOne(x) {
   if (locked(x)) return toast(`This one opens on ${day(x.d)}.`);
   read.set({ [x.id]: Date.now() });
   const s = cloud.get().song[x.s];
-  ask(<div className="openone"><Face name="love" /><h2>Open when {x.w}</h2><article><Words text={x.t} /></article>{s && <button className="chip" onClick={() => playList([s.id], s.id, { label: `Open when ${x.w}`, view: { at: "ours" } })}><Cover path={s.cover} size={44} /><span className="who"><b>{s.title}</b><small>{s.artist}</small></span><Play fill="currentColor" /></button>}<div className="row end"><button className="btn main" onClick={shut}>Close</button></div></div>);
+  ask(<div className="openone"><Face name="love" /><h2>Open when {x.w}</h2><article><Words text={x.t} /></article>{s && <button className="chip" onClick={() => playList([s.id], s.id, { label: `Open when ${x.w}`, view: { at: "ours" } })}><Cover s={s} size={44} /><span className="who"><b>{s.title}</b><small>{s.artist}</small></span><Play fill="currentColor" /></button>}<div className="row end"><button className="btn main" onClick={shut}>Close</button></div></div>);
 }
 function Opens({ list }) {
   const seen = read.use();
@@ -149,7 +154,7 @@ export function Ours() {
         <div className="row">{ids.length > 0 && <button className="btn main" onClick={() => playList(ids, null, from)}><Play fill="currentColor" />Play</button>}{gift.letter && <button className="btn" onClick={() => setReading(!reading)}>{reading ? "Close the letter" : "Read the letter"}</button>}</div></header>
       <Opens list={gift.opens} />
       {reading && <article className="again"><Words text={named(gift)} /></article>}
-      {list.map((x) => <button key={x.s} className={`ourrow ${now === x.s ? "now" : ""}`} onClick={() => playList(ids, x.s, from)}><Cover path={song[x.s].cover} size={92} /><span className="who"><b>{song[x.s].title}</b><small>{song[x.s].artist}</small>{x.n && <p>{x.n}</p>}</span></button>)}
+      {list.map((x) => <button key={x.s} className={`ourrow ${now === x.s ? "now" : ""}`} onClick={() => playList(ids, x.s, from)}><Cover s={song[x.s]} size={92} /><span className="who"><b>{song[x.s].title}</b><small>{song[x.s].artist}</small>{x.n && <p>{x.n}</p>}</span></button>)}
     </div>
   );
 }

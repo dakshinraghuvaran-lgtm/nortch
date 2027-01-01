@@ -75,7 +75,7 @@ export function Queue() {
     return (
       <div key={keys[k]} data-k={keys[k]} className={`qrow ${drag?.k === k ? "up" : ""}`} style={drag ? { transform: `translateY(${room(k)}px)` } : undefined} onPointerDown={(e) => grab(e, k)} onContextMenu={(e) => openMenu(e, songMenu(s, [[<X />, "Take out of the queue", () => dropNext(k)]]))}
         onClickCapture={(e) => { if (held.current) { e.preventDefault(); e.stopPropagation(); } }}>
-        <button onClick={() => jumpTo(k)}><Cover path={s.cover} size={44} /><span className="who"><b>{s.title}</b><small>{s.artist}</small></span></button>
+        <button onClick={() => jumpTo(k)}><Cover s={s} size={44} /><span className="who"><b>{s.title}</b><small>{s.artist}</small></span></button>
         <Tap label={`Take ${s.title} out`} onClick={() => dropNext(k)}><X /></Tap>
         <Tap label={`Move ${s.title}. Use the up and down keys`} className="grip" onKeyDown={(e) => { const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!d || !(k + d in all)) return; e.preventDefault(); e.stopPropagation(); focus.current = keys[k]; moveNext(k, k + d); }}><GripVertical /></Tap>
       </div>

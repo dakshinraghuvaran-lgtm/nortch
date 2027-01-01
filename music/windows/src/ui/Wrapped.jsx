@@ -29,7 +29,9 @@ export function Wrapped({ id }) {
   }, [cards.length]);
   if (!y) return <div className="page"><p className="lnote">Adding up your year…</p></div>;
   const over = Date.now() >= +new Date(year + 1, 0, 1);
-  if (!cards.length) return <Empty title={`Your ${year} starts now`}>Play some music and this fills up: your top songs, your singers, the hours you listen.<br /><button className="btn" onClick={() => go({ at: "library" })}>Open the library</button></Empty>;
+  // (The year before, when there was music in it.)
+  const before = plays.some((p) => p.at < +new Date(year, 0, 1)) && <button className="btn" onClick={() => go({ at: "wrapped", id: year - 1 })}>{year - 1}</button>;
+  if (!cards.length) return <Empty title={`Your ${year} starts now`}>Play some music and this fills up: your top songs, your singers, the hours you listen.<br /><button className="btn" onClick={() => go({ at: "library" })}>Open the library</button> {before}</Empty>;
   const c = cards[Math.min(i, cards.length - 1)];
   return (
     <div className="wrapped" style={{ "--w": c.color }}>
@@ -37,7 +39,7 @@ export function Wrapped({ id }) {
       <article key={c.id} className={"wcard " + c.id}>{c.body}</article>
       <div className="wnav">
         <button className="btn" disabled={!i} onClick={() => setI(i - 1)}><ChevronLeft />Back</button>
-        <small className="soft">{over ? year : `${year} so far`}</small>
+        <small className="soft">{over ? year : `${year} so far`} {!over && before}</small>
         {i < cards.length - 1 ? <button className="btn main" onClick={() => setI(i + 1)}>Next<ChevronRight /></button> : <button className="btn main" onClick={() => picture(y, song, me, year)}><Download />Save as picture</button>}
       </div>
     </div>
@@ -51,19 +53,19 @@ function build(y, song, me, friends, year, gift, gifts) {
   const out = [];
   const add = (id, color, body) => out.push({ id, color, body });
   add("w-min", "#ff7a59", <><Face name="cool" className="bigface" /><p>{me.name}, in {year} you listened for</p><strong className="huge">{min(y.ms)}</strong><p>minutes. {y.ms > 864e5 ? `That's ${(y.ms / 864e5).toFixed(1)} whole days of music.` : `On ${many(y.days, "day")}, to ${many(y.songs, "different song")}.`}</p></>);
-  if (y.first && song[y.first.song]) add("w-first", "#7db4ff", <><p>It started on {day(y.first.at + 19800000)} with</p><Cover path={s(y.first.song).cover} className="art" /><h1>{s(y.first.song).title}</h1><p>{s(y.first.song).artist}</p></>);
-  if (artist) add("w-artist", "#ffc15e", <><p>The voice of your year</p><Cover path={s(artist.song).cover} round className="art" /><h1>{artist.key}</h1><p>{min(artist.ms)} minutes, {many(artist.songs, "song")}</p><ol className="also">{y.topArtists.slice(1, 5).map((a, n) => <li key={a.key}><i>{n + 2}</i>{a.key}<small>{min(a.ms)} min</small></li>)}</ol></>);
-  if (top) add("w-song", s(top.key).color || "#e76f9a", <><p>The song you couldn't stop playing</p><Cover path={s(top.key).cover} className="art" /><h1>{s(top.key).title}</h1><p>{s(top.key).artist}, played {many(top.plays, "time")}</p></>);
-  if (y.topSongs.length > 2) add("w-songs", "#7fd6a4", <><h1>Your top songs</h1><ol className="tops">{y.topSongs.slice(0, 5).map((x, n) => <li key={x.key}><i>{n + 1}</i><Cover path={s(x.key).cover} size={56} /><span className="who"><b>{s(x.key).title}</b><small>{s(x.key).artist}</small></span><small>{many(x.plays, "play")}</small></li>)}</ol><button className="btn" onClick={() => playList(y.topSongs.map((x) => x.key), null, { label: `Top songs of ${year}`, view: { at: "wrapped", id: year } })}>Play them</button></>);
+  if (y.first && song[y.first.song]) add("w-first", "#7db4ff", <><p>It started on {day(y.first.at + 19800000)} with</p><Cover s={s(y.first.song)} className="art" /><h1>{s(y.first.song).title}</h1><p>{s(y.first.song).artist}</p></>);
+  if (artist) add("w-artist", "#ffc15e", <><p>The voice of your year</p><Cover s={s(artist.song)} round className="art" /><h1>{artist.key}</h1><p>{min(artist.ms)} minutes, {many(artist.songs, "song")}</p><ol className="also">{y.topArtists.slice(1, 5).map((a, n) => <li key={a.key}><i>{n + 2}</i>{a.key}<small>{min(a.ms)} min</small></li>)}</ol></>);
+  if (top) add("w-song", s(top.key).color || "#e76f9a", <><p>The song you couldn't stop playing</p><Cover s={s(top.key)} className="art" /><h1>{s(top.key).title}</h1><p>{s(top.key).artist}, played {many(top.plays, "time")}</p></>);
+  if (y.topSongs.length > 2) add("w-songs", "#7fd6a4", <><h1>Your top songs</h1><ol className="tops">{y.topSongs.slice(0, 5).map((x, n) => <li key={x.key}><i>{n + 1}</i><Cover s={s(x.key)} size={56} /><span className="who"><b>{s(x.key).title}</b><small>{s(x.key).artist}</small></span><small>{many(x.plays, "play")}</small></li>)}</ol><button className="btn" onClick={() => playList(y.topSongs.map((x) => x.key), null, { label: `Top songs of ${year}`, view: { at: "wrapped", id: year } })}>Play them</button></>);
   if (y.genres.length > 1) add("w-genres", "#4fb3d9", <><p>You went everywhere</p><h1>Your top {y.genres.length === 5 ? "five" : ""} genres</h1><div className="genres">{y.genres.map(([g, ms], n) => <div key={g} style={{ animationDelay: `${0.3 + n * 0.12}s` }}><i style={{ width: `${Math.max(12, (ms / y.genres[0][1]) * 100)}%` }} /><b>{g}</b><small>{min(ms)} min</small></div>)}</div></>);
   if (y.age) add("w-age", "#e8b04a", <><p>Your listening age is</p><strong className="huge">{y.age}</strong><p>{y.age < 25 ? "You live in the newest songs." : y.age < 40 ? "Your songs are from when people your listening age were 20." : "An old soul with good taste."} Half of what you played is from {year - y.age + 20} or before.</p></>);
-  if (y.chapters.filter(Boolean).length > 1) add("w-book", "#c98b6b", <><p>Your year, as a book</p><h1>The chapters</h1><ol className="book">{y.chapters.map((id, m) => id && <li key={m}><small>{MONTHS[m]}</small><Cover path={s(id).cover} size={38} /><b>{s(id).title}</b></li>)}</ol></>);
+  if (y.chapters.filter(Boolean).length > 1) add("w-book", "#c98b6b", <><p>Your year, as a book</p><h1>The chapters</h1><ol className="book">{y.chapters.map((id, m) => id && <li key={m}><small>{MONTHS[m]}</small><Cover s={s(id)} size={38} /><b>{s(id).title}</b></li>)}</ol></>);
   add("w-hours", "#a78bfa", <><p>You're a</p><h1>{mood(y.hours)}</h1><div className="clockbars" role="img" aria-label={`Most at ${hour(peak)}`}>{y.hours.map((v, h) => <i key={h} className={h === peak ? "peak" : ""} style={{ height: `${Math.max(3, (v / most) * 100)}%` }} title={`${hour(h)}: ${min(v)} min`} />)}</div><div className="clocklab"><span>12 am</span><span>6 am</span><span>12 pm</span><span>6 pm</span><span>11 pm</span></div><p>Mostly around {hour(peak)}.{y.streak.days > 2 ? ` And ${y.streak.days} days in a row without missing one.` : ""}</p></>);
   if (y.bigDay && y.days > 2) add("w-day", "#ff9d6c", <><p>Your biggest day was</p><h1>{day(y.bigDay.day)}</h1><p>{min(y.bigDay.ms)} minutes of music{y.topAlbum ? <>, and the album of your year is <b>{y.topAlbum.key}</b></> : ""}.</p></>);
   for (const f of friends) {
     const c = compare(y.share, f), dear = gift?.from === f.member.id || gifts[f.member.id];
-    if (dear) { add("w-ours", "#ff7fa8", <><Face name="love" className="bigface" /><p>Our {year}</p><h1>You and {gifts[f.member.id]?.nick || f.member.name}</h1>{song[c.song] && <><Cover path={s(c.song).cover} className="art" /><p>The song you both kept playing: <b>{s(c.song).title}</b></p></>}<p>{min(y.ms + f.ms)} minutes of music between the two of you, {c.match}% the same taste.</p></>); continue; }
-    add("w-friend" + f.member.id, "#5fd0d6", <><p>You and {f.member.name}</p><strong className="huge">{c.match}%</strong><p>the same taste.</p>{song[c.song] && <><Cover path={s(c.song).cover} className="art small" /><p>You both played <b>{s(c.song).title}</b>.</p></>}<p className="soft">{f.member.name}: {min(f.ms)} minutes. You: {min(y.ms)}.</p></>);
+    if (dear) { add("w-ours", "#ff7fa8", <><Face name="love" className="bigface" /><p>Our {year}</p><h1>You and {gifts[f.member.id]?.nick || f.member.name}</h1>{song[c.song] && <><Cover s={s(c.song)} className="art" /><p>The song you both kept playing: <b>{s(c.song).title}</b></p></>}<p>{min(y.ms + f.ms)} minutes of music between the two of you, {c.match}% the same taste.</p></>); continue; }
+    add("w-friend" + f.member.id, "#5fd0d6", <><p>You and {f.member.name}</p><strong className="huge">{c.match}%</strong><p>the same taste.</p>{song[c.song] && <><Cover s={s(c.song)} className="art small" /><p>You both played <b>{s(c.song).title}</b>.</p></>}<p className="soft">{f.member.name}: {min(f.ms)} minutes. You: {min(y.ms)}.</p></>);
   }
   add("w-all", "#ff7a59", <div className="sum"><header><Mark size={24} /><b>{year}</b></header><div className="cols"><div><small>Top singers</small>{y.topArtists.slice(0, 5).map((a, n) => <p key={a.key}><i>{n + 1}</i>{a.key}</p>)}</div><div><small>Top songs</small>{y.topSongs.slice(0, 5).map((x, n) => <p key={x.key}><i>{n + 1}</i>{s(x.key).title}</p>)}</div></div><div className="cols"><div><small>Minutes</small><h1>{min(y.ms)}</h1></div><div><small>You are a</small><h1>{mood(y.hours)}</h1></div></div></div>);
   return out;

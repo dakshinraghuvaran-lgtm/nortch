@@ -82,6 +82,29 @@ export function badges(plays, song) {
 
 /* ---------- tidying up ---------- */
 
+// What makes a song with the same name another recording: "(Karaoke)", "- Lofi Remix", "(Hindi)", "Part 2".
+const OTHER = /remix|mash-?up|lo-?fi|slow(?:ed)?|reverb|sped|speed|nightcore|\blive\b|acoustic|unplugged|instrumental|karaoke|reprise|\bcover\b|\bbgm\b|theme|\b(?:8|16)d\b|\b(?:fe)?male\b|duet|\bsad\b|\bhappy\b|\bmix\b|piano|violin|flute|tamil|telugu|hindi|malayalam|kannada|\b(?:part|pt|vol|chapter)\W*\d+/gi;
+const WHOSE = /\b(?:from|feat|ft|featuring|with|prod|by)\b[^)\]]*/gi;
+export function kind(title) {
+  const cut = title.search(/[([]|\s[-\u2013]\s/);
+  return cut < 0 ? "" : [...new Set((title.slice(cut).replace(WHOSE, " ").toLowerCase().match(OTHER) || []).map((m) => m.replace(/[^\p{L}\p{N}]/gu, "")))].sort().join(" ");
+}
+const who = (s) => singers(s.artist).map(plain);
+/** Two files of one song: their names sound the same, the same people sing (or nobody says who), and they're as long. */
+export function same(a, b) {
+  const t = sound(a.title), off = Math.abs(a.ms - b.ms);
+  if (!t || t !== sound(b.title) || off > 6000) return false;
+  const x = new Set(who(a)), y = who(b), known = x.size > 0 && y.length > 0;
+  return off <= (known && y.some((n) => x.has(n)) ? 6000 : known ? 1200 : 2500) && kind(a.title) === kind(b.title);
+}
+/** The one of `songs` that `s` is already, perhaps under a longer name ("Hukum Thalaivar Alappara"), or null. */
+export function already(s, songs) {
+  const [one] = songs.filter((x) => same(x, s)).sort((a, b) => Math.abs(a.ms - s.ms) - Math.abs(b.ms - s.ms));
+  if (one) return one;
+  const by = new Set(who(s)), t = sound(s.title);
+  return (by.size && songs.find((x) => { const u = sound(x.title); return Math.abs(x.ms - s.ms) <= 2500 && Math.min(u.length, t.length) >= 5 && (u.startsWith(t) || t.startsWith(u)) && who(x).some((n) => by.has(n)) && kind(x.title) === kind(s.title); })) || null;
+}
+
 /** The same song more than once: [[the best copy, …the others]]. Other versions (much longer, shorter) aren't doubles. */
 export function doubles(songs) {
   const by = new Map();
@@ -91,7 +114,7 @@ export function doubles(songs) {
     const left = [...all].sort((a, b) => b.bytes - a.bytes || (a.id < b.id ? -1 : 1));
     while (left.length) {
       const s = left.shift(), who = new Set(singers(s.artist).map(plain));
-      const same = left.filter((x) => Math.abs(x.ms - s.ms) <= 4000 && (!x.artist || !s.artist || singers(x.artist).some((a) => who.has(plain(a)))));
+      const same = left.filter((x) => Math.abs(x.ms - s.ms) <= 4000 && kind(x.title) === kind(s.title) && (!x.artist || !s.artist || singers(x.artist).some((a) => who.has(plain(a)))));
       if (same.length) out.push([s, ...same]);
       for (const x of same) left.splice(left.indexOf(x), 1);
     }

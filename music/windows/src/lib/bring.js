@@ -58,7 +58,10 @@ export function finder(songs) {
     const sure = all.filter((x) => share(who, x[1]));
     // The same name by someone else is another song, unless nobody says who sings it.
     const maybe = all.filter((x) => x[2] === exact && (x[3] || !plain(t.artist)));
-    return ((sure.find((x) => x[2] === exact) || sure[0] || (maybe.length === 1 ? maybe[0] : null)) || [null])[0];
+    // (Films' songs are often under the composer there, and under the singer here: then it's the length that says so.)
+    const off = (x) => Math.abs(x[0].ms - t.ms), near = (l) => (t.ms > 0 ? [...l].sort((a, b) => off(a) - off(b))[0] : l[0]);
+    const long = t.ms > 0 ? near(all.filter((x) => x[0].ms > 0 && off(x) <= 4000)) : null;
+    return ((near(sure.filter((x) => x[2] === exact)) || sure[0] || (maybe.length === 1 ? maybe[0] : null) || long) || [null])[0];
   };
 }
 export const wish = (t) => `${t.title}|${t.artist}`.slice(0, 200);
@@ -82,4 +85,13 @@ export async function readFile(file) {
     try { out.push(...readLists(name, text)); } catch (e) { console.warn(name, e); }
   }
   return out;
+}
+
+/** Songs somebody asked for ("Singer - Song", "Song - Singer" or only the song): { open: [note], here: [[note, song]] }. */
+export function wantedOf(notes, songs) {
+  if (!notes.length) return { open: [], here: [] };
+  const find = finder(songs);
+  const of = (n) => { const m = n.text.match(/^(.*?)\s+(?:-|\u2013|by)\s+(.*)$/s), [a, b] = m ? [m[1].trim(), m[2].trim()] : []; return m ? find({ title: a, artist: b }) || find({ title: b, artist: a }) : find({ title: n.text, artist: "" }); };
+  const got = notes.map((n) => [n, of(n)]);
+  return { open: got.filter((x) => !x[1]).map((x) => x[0]), here: got.filter((x) => x[1]) };
 }

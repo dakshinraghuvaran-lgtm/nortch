@@ -8,6 +8,8 @@ export const FACES = {
   hug: ["(づ ◕‿◕)づ ♥", "(づ -‿-)づ ♥"], kiss: ["(ᵔ ᵕ ᵔ)~♥", "(- ᵕ -)~♥"], cute: ["(˶•ω•˶)♡", "(˶-ω-˶)♡"], hearts: ["♡(♥‿♥)♡", "♥(-‿-)♥"],
   happy: ["♡(≧◡≦)♡", "♥(≧◡≦)♥"], shy: ["(˶♡ω♡˶)", "(˶-ω-˶)"], sings: ["♪(♡◡♡)♪", "♪(-◡-)♪"],
 };
+/** What whoever brings the songs is called in the app of the one they made something special for, until they pick another name. */
+export const PET = "Duckkie";
 /** Tapping goes through these. */
 export const TAPS = [">.<", "(˶˃ ᵕ ˂˶)", "(♡‿♡)", "(≧◡≦)", "><"];
 /** For whoever somebody made something special for: more, and with hearts. */

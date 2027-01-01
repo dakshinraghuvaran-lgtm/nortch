@@ -43,7 +43,7 @@ export const byWho = (songs, n = 2) => [...new Set(songs.flatMap((s) => singers(
 
 /* ---------- pictures ---------- */
 
-export const ListArt = ({ l, className }) => (l.cover ? <Cover path={l.cover} className={className} /> : <Mosaic songs={l.all} className={className} />);
+export const ListArt = ({ l, className }) => (l.cover ? <Cover path={l.cover} className={className} /> : <Mosaic songs={l.all} name={l.name} className={className} />);
 export const LikedArt = ({ className = "" }) => <span className={`cover liked ${className}`}><Heart fill="currentColor" /></span>;
 
 /** Is this playing? A list by its name, a song by itself. */
@@ -61,18 +61,18 @@ export function Card({ title, sub, songs, view, round, art, menu, order = (x) =>
   const [mine] = usePlaying(title);
   return (
     <div className={`card ${mine ? "now" : ""}`} onClick={() => go(view)} onContextMenu={menu}>
-      <div className="pic">{art || (round ? <Cover path={faceOf(title, songs)} round /> : <Mosaic songs={songs} />)}<PlayOn songs={order(songs)} from={{ label: title, view }} /></div>
+      <div className="pic">{art || (round ? <Cover path={faceOf(title, songs)} name={title} round /> : <Mosaic songs={songs} name={title} by={view.at === "album" ? byWho(songs) : ""} />)}<PlayOn songs={order(songs)} from={{ label: title, view }} /></div>
       <button className="t">{title}</button><small>{sub}</small>
     </div>
   );
 }
 export function SongCard({ s, all, label, view }) {
   const [mine] = usePlaying(null, s.id);
-  return <div className={`card ${mine ? "now" : ""}`} onClick={() => (mine ? toggle() : playList(all.map((x) => x.id), s.id, { label, view }))}><div className="pic"><Cover path={s.cover} /><PlayOn songs={all} id={s.id} from={{ label, view }} /></div><span className="t">{s.title}</span><small>{s.artist}</small></div>;
+  return <div className={`card ${mine ? "now" : ""}`} onClick={() => (mine ? toggle() : playList(all.map((x) => x.id), s.id, { label, view }))}><div className="pic"><Cover s={s} /><PlayOn songs={all} id={s.id} from={{ label, view }} /></div><span className="t">{s.title}</span><small>{s.artist}</small></div>;
 }
 export const albumCard = (a) => <Card key={a.name} title={a.name} sub={byWho(a.songs)} songs={a.songs} order={byTrack} view={{ at: "album", id: a.name }} />;
 export const artistCard = (a) => <Card key={a.name} title={a.name} sub={many(a.songs.length, "song")} songs={a.songs} round view={{ at: "artist", id: a.name }} />;
-export const listCard = (l) => <Card key={l.id} title={l.name} sub={`${many(l.all.length, "song")}${l.rule ? ", fills itself" : ""}${l.together ? " · together" : ""}`} songs={l.all} art={l.cover && <Cover path={l.cover} />} view={{ at: "list", id: l.id }} />;
+export const listCard = (l) => <Card key={l.id} title={l.name} sub={`${many(l.all.length, "song")}${l.rule ? ", fills itself" : ""}${l.together ? " · together" : ""}`} songs={l.all} art={<ListArt l={l} />} view={{ at: "list", id: l.id }} />;
 export const LikedCard = ({ songs }) => <Card title="Liked songs" sub={many(songs.length, "song")} songs={songs} art={<LikedArt />} view={{ at: "liked" }} />;
 
 /** A row that goes on to the side. The arrows are there when there's more. */

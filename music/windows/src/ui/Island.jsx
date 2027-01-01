@@ -12,7 +12,7 @@ import { useGlass } from "./glass.js";
 import { openSound, Reactions } from "./Sound.jsx";
 import { singing } from "./Sing.jsx";
 import { mini } from "./Mini.jsx";
-import { Lyrics } from "./Words.jsx";
+import { Lyrics, NoWords, useBare } from "./Words.jsx";
 import { Queue } from "./Queue.jsx";
 import { Art, Colors, lift, openLooks, useMoving } from "./art.jsx";
 
@@ -69,7 +69,7 @@ function Bar({ s }) {
   return (
     <div className="island glass" ref={glass} inert={open}>
       <button className="what" onClick={() => show()} aria-label="Open the player" title="Open the player">
-        <span className="lid"><Cover path={s.cover} size={52} /><ChevronUp /></span>
+        <span className="lid"><Cover s={s} size={52} /><ChevronUp /></span>
         <span className="who"><b>{s.title}</b><small>{s.artist}</small></span>
       </button>
       <LikeButton id={s.id} />
@@ -113,7 +113,7 @@ function useIdle(on, after = 5000) {
 }
 
 function Full({ s, open, gone }) {
-  const panel = nav.use((v) => v.panel), look = prefs.use((p) => p.look), moving = useMoving();
+  const open1 = nav.use((v) => v.panel), none = useBare(s), bare = open1 === "lyrics" && none, panel = bare ? null : open1, look = prefs.use((p) => p.look), moving = useMoving();
   const from = queue.use((q) => q.from), like = queue.use((q) => q.like && q.i >= q.order.indexOf(q.like)), mood = prefs.use((p) => p.mood !== "none" || p.speed !== 1), sleep = deck.use((d) => d.sleep), on = deck.use((d) => d.on);
   const idle = useIdle(open && on);
   const box = useRef(), flight = useRef(null);
@@ -144,7 +144,7 @@ function Full({ s, open, gone }) {
     if (!flight.current && !calm()) for (const e of spot()) { const d = (was.current[e.className.split(" ")[0]] ?? NaN) - x[e.className.split(" ")[0]]; if (Math.abs(d) > 1) e.animate([{ translate: `${d}px 0` }, { translate: "0 0" }], spring(10, 0.9, 800)); }
     was.current = x;
   }, [!panel]);
-  const tab = (id, name) => <button className={panel === id ? "on" : ""} aria-pressed={panel === id} onClick={() => nav.set({ panel: panel === id ? null : id })}>{name}</button>;
+  const tab = (id, name) => <button className={open1 === id ? "on" : ""} aria-pressed={open1 === id} onClick={() => nav.set({ panel: open1 === id ? null : id })}>{name}</button>;
   return (
     <section className={`full ${look} ${panel ? "" : "alone"} ${idle ? "idle" : ""}`} ref={box} aria-label="Now playing" inert={!open}>
       <Colors path={s.cover} moving={moving} />
@@ -166,7 +166,7 @@ function Full({ s, open, gone }) {
           <Seek big />
           <Buttons big />
           <Volume />
-          <Reactions />
+          {bare ? <NoWords s={s} why={bare} /> : <Reactions />}
         </div>
         {panel === "queue" ? <Queue /> : panel ? <Lyrics s={s} /> : null}
       </div>

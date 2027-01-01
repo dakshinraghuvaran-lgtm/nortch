@@ -1,13 +1,12 @@
 /* The lyrics in the big player: the lines spring up one after the other, the words light up as they're sung. (Android: ui/LyricsView.kt.) */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { MicVocal, MoreHorizontal } from "lucide-react";
+import { MicVocal, MoreHorizontal, RotateCcw } from "lucide-react";
 import { dropLyrics, saveLyrics } from "../lib/cloud.js";
 import { deck, pace, seek, toggle, where } from "../lib/player.js";
 import { another, lookAgain, lyrics } from "../lib/lyrics.js";
 import { lineAt, openLyrics, singable, toLrc } from "../lib/lrc.js";
 import { prefs, toast } from "../lib/store.js";
 import { ask, calm, openMenu, shut, spring, sure, Tap } from "./bits.jsx";
-import { Face } from "./Hello.jsx";
 import { openCard, singing } from "./Sing.jsx";
 
 const LETTERS = { auto: "Letters: automatic", latin: "Letters: English", mixed: "Letters: Tamil + English words", native: "Letters: as written", both: "Letters: both" };
@@ -33,16 +32,18 @@ export function Lyrics({ s }) {
   return (
     <div className="lyrics" style={{ "--ls": size }}>
       <div className="ltools">{l.shown?.synced && <Tap label="Sing along" onClick={() => singing.set({ on: true })}><MicVocal /></Tap>}<Tap label="Lyrics options" onClick={tools}><MoreHorizontal /></Tap></div>
-      {l.state === "load" ? <p className="lnote">Looking for the lyrics…</p>
-        : !l.shown ? (
-          <div className="lnote">
-            {l.state === "instrumental" ? <p>No words in this one. Just the music.</p>
-              : l.state === "offline" ? <p>Lyrics need internet the first time. They'll show here once you're online.</p>
-              : <><Face name="nolyrics" className="bigface" /><p>Lyrics aren't available right now. We'll update them once they're available.</p></>}
-            <button className="btn" onClick={paste}>Paste lyrics</button>
-          </div>
-        ) : l.shown.synced ? <Timed key={s.id} lines={l.shown.lines} length={s.ms} size={size} /> : <div className="words">{l.shown.plain.split("\n").map((x, i) => <p key={i}>{x || "\u00a0"}</p>)}</div>}
+      {!l.shown ? <p className="lnote">Looking for the lyrics…</p>
+        : l.shown.synced ? <Timed key={s.id} lines={l.shown.lines} length={s.ms} size={size} /> : <div className="words">{l.shown.plain.split("\n").map((x, i) => <p key={i}>{x || "\u00a0"}</p>)}</div>}
     </div>
+  );
+}
+
+/** Nothing to read: then the cover is in the middle, as large as there's room for, and this under it. */
+export const useBare = (s) => lyrics.use((l) => l.song === s.id && !l.shown && l.state !== "load" && l.state);
+export function NoWords({ s, why }) {
+  return (
+    <div className="nowords"><p><b>{why === "instrumental" ? "No words in this one" : why === "offline" ? "Can't reach the lyrics" : "Lyrics aren't available right now"}</b>{why === "instrumental" ? "Just listen." : why === "offline" ? "They stay on this PC once they've been found." : "We'll update them once they're available."}</p>
+      {why !== "instrumental" && <Tap label="Look again" onClick={lookAgain}><RotateCcw /></Tap>}<button className="btn" onClick={() => ask(<Paste s={s} />)}>Paste lyrics</button></div>
   );
 }
 

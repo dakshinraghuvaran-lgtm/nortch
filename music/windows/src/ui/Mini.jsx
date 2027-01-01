@@ -22,7 +22,7 @@ export function Mini() {
   if (!s) return <div className="mini"><p>Nothing is playing.</p><Tap label="Back to the big window" onClick={() => mini(false)}><Maximize2 /></Tap></div>;
   return (
     <div className="mini" data-tauri-drag-region>
-      <Cover path={s.cover} size={104} />
+      <Cover s={s} size={104} />
       <div data-tauri-drag-region>
         <b data-tauri-drag-region>{s.title}</b><small data-tauri-drag-region>{s.artist}</small>
         <p key={line} data-tauri-drag-region>{line || "\u00a0"}</p>

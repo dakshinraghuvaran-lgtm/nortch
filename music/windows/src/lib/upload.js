@@ -3,9 +3,12 @@
  * are (or smaller, as Opus, when that's chosen).
  */
 import { store, prefs, toast } from "./store.js";
-import { cloud, newId, addSong, putAway } from "./cloud.js";
+import { cloud, mayAdd, newId, addSong, putAway } from "./cloud.js";
 import { sendFile, keepCopy } from "./files.js";
-import { cleanTag, fromFileName } from "./words.js";
+import { cleanTag, fromFileName, nameless, properly, star } from "./names.js";
+import { already } from "./next.js";
+import { singers } from "./wrapped.js";
+import { plain } from "./words.js";
 
 const RATE = { small: 96000, good: 144000 };
 const KINDS = { mp3: "audio/mpeg", m4a: "audio/mp4", mp4: "audio/mp4", aac: "audio/aac", ogg: "audio/ogg", opus: "audio/ogg", oga: "audio/ogg", flac: "audio/flac", wav: "audio/wav", weba: "audio/webm", webm: "audio/webm" };
@@ -18,6 +21,7 @@ const set = (id, part) => uploads.set((v) => ({ items: v.items.map((x) => (x.id 
 const files = new Map();
 
 export function addFiles(list) {
+  if (!mayAdd()) return toast(`${cloud.get().members.find((m) => m.id === cloud.get().keeper)?.name || "Somebody else"} brings the songs here.`);
   const items = [];
   for (const f of list) {
     if (!kind(f)) continue;
@@ -61,6 +65,8 @@ async function work() {
 
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const hashes = new Set();
+/** On their way right now: chosen twice at once, the second one finds the first. */
+const going = new Map();
 
 async function one(id, file) {
   const data = await file.arrayBuffer();
@@ -70,7 +76,9 @@ async function one(id, file) {
   if (hashes.has(hash) || cloud.get().songs.some((s) => s.hash === hash)) return set(id, { step: "have" });
   hashes.add(hash);
   try {
-    const info = await tags(file);
+    const info = await tags(file), twin = already(info, [...cloud.get().songs, ...going.values()]);
+    if (twin) { hashes.delete(hash); return set(id, { step: "have", song: twin, name: info.title }); }
+    going.set(id, { id, ...info });
     set(id, { song: info, name: info.title });
     let blob = new Blob([data], { type: kind(file) });
     const want = RATE[prefs.get().quality];
@@ -90,10 +98,12 @@ async function one(id, file) {
     const path = await sendFile(blob, `${id}.${ext}`, (p) => set(id, { part: p }));
     await keepCopy(id, blob, blob.type).catch(() => {});
     const { picture, ...rest } = info;
+    setTimeout(() => going.delete(id), 30000); // (by then it's in the cloud's own list)
     addSong(id, { ...rest, file: path, mime: blob.type, bytes: blob.size, cover, color, hash, loud });
     set(id, { step: "done", part: 1 });
   } catch (e) {
     hashes.delete(hash);
+    going.delete(id);
     throw e;
   }
 }
@@ -120,17 +130,25 @@ export function level(x, block) {
   return m > 0 ? 10 * Math.log10(m) : 0;
 }
 
+/** Is that one a singer? The well-known ones, and who's in the cloud already. */
+let names = null, namesOf = null;
+function singer(name) {
+  const { songs } = cloud.get();
+  if (namesOf !== songs) { namesOf = songs; names = new Set(songs.flatMap((s) => singers(s.artist)).map(plain).filter((n) => n.length > 2)); }
+  return star(name) || names.has(plain(name));
+}
 async function tags(file) {
   const { parseBlob, selectCover } = await import("music-metadata");
   const m = await parseBlob(file, { duration: true }).catch(() => null);
-  const guess = fromFileName(file.name);
+  const guess = fromFileName(file.name, singer);
   const t = m?.common || {};
   let ms = Math.round((m?.format?.duration || 0) * 1000);
   if (!ms) ms = await lengthOf(file);
-  const title = cleanTag(t.title) || guess.title;
+  const said = nameless(t.title) ? "" : t.title, sung = cleanTag((t.artists?.length > 1 ? t.artists.join(", ") : t.artist) || "");
+  const { title, artist } = said ? properly(said, sung || guess.artist, singer) : { title: guess.title, artist: sung || guess.artist };
   const pic = t.picture?.length ? selectCover(t.picture) : null;
   return {
-    title: title.slice(0, 300), artist: (cleanTag((t.artists?.length > 1 ? t.artists.join(", ") : t.artist) || "") || guess.artist).slice(0, 300), album: cleanTag(t.album).slice(0, 300),
+    title: title.slice(0, 300), artist: artist.slice(0, 300), album: cleanTag(t.album).slice(0, 300),
     track: t.track?.no || null, year: t.year || null, genre: (t.genre?.[0] || "").slice(0, 60), ms,
     picture: pic ? new Blob([pic.data], { type: pic.format?.includes("/") ? pic.format : "image/jpeg" }) : null,
   };

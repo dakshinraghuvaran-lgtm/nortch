@@ -1,7 +1,7 @@
 /* Guess the song: a few seconds, four names. The sooner you know it, the more points. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AudioLines, Check, Play, RotateCcw, Trophy, X } from "lucide-react";
-import { cloud, editMe } from "../lib/cloud.js";
+import { cloud, editMe, mayAdd } from "../lib/cloud.js";
 import { clip } from "../lib/player.js";
 import { points, quiz } from "../lib/next.js";
 import { num } from "../lib/words.js";
@@ -17,7 +17,7 @@ export function Guess() {
   const known = useMemo(() => { const ids = new Set([...plays.map((p) => p.song), ...Object.keys(liked)]); return songs.filter((s) => ids.has(s.id)); }, [songs, plays, liked]);
   const pool = from === "known" ? known : songs;
   const board = [...members].filter((m) => m.best > 0).sort((a, b) => b.best - a.best);
-  if (songs.length < 4) return <div className="page"><h1>Guess the song</h1><Empty title="A few more songs first">The game needs at least four songs in your cloud.<br /><button className="btn" onClick={() => go({ at: "upload" })}>Add songs</button></Empty></div>;
+  if (songs.length < 4) return <div className="page"><h1>Guess the song</h1><Empty title="A few more songs first">The game needs at least four songs in your cloud.{mayAdd() && <><br /><button className="btn" onClick={() => go({ at: "upload" })}>Add songs</button></>}</Empty></div>;
   if (game) return <Game key={game.key} rounds={game.rounds} me={me} again={() => start()} stop={() => setGame(null)} />;
   function start() { const key = "q" + Date.now(), rounds = quiz(pool, songs, key); if (rounds.length) setGame({ key, rounds }); else toast("Play or like a few songs first, or pick all songs."); }
   return (
@@ -59,7 +59,7 @@ function Game({ rounds, me, again, stop }) {
   return (
     <div className="page guess play1">
       <div className="steps">{rounds.map((_, n) => <span key={n} className={n < i ? "on" : n === i ? "at" : ""} />)}</div>
-      <div className="disc">{state === "told" ? <Cover path={r.song.cover} size={200} /> : <span className={`cover ${state}`}><AudioLines /></span>}</div>
+      <div className="disc">{state === "told" ? <Cover s={r.song} size={200} /> : <span className={`cover ${state}`}><AudioLines /></span>}</div>
       <div className="clock">{state === "on" && <i style={{ animationDuration: `${TIME}ms` }} />}</div>
       <p className="soft">{state === "load" ? "Getting the song…" : state === "on" ? "Which one is it?" : said.id === r.song.id ? "Yes!" : said.id ? `No, it's ${r.song.title}` : `Too late. It's ${r.song.title}`}</p>
       <div className="answers">{r.choices.map((s, n) => <button key={s.id} disabled={state === "load"} className={state === "told" ? (s.id === r.song.id ? "yes" : s.id === said.id ? "no" : "off") : ""} onClick={(e) => answer(s, e)}><i>{n + 1}</i><span className="who"><b>{s.title}</b><small>{s.artist}</small></span>{state === "told" && s.id === r.song.id && <Check />}{state === "told" && s.id === said.id && s.id !== r.song.id && <X />}</button>)}</div>

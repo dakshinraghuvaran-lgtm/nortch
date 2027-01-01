@@ -133,7 +133,7 @@ function Arm({ on }) {
 }
 function Record({ s, on }) {
   const el = useSpin(on);
-  return <div className="vinyl"><span className="turn" ref={el}><Cover path={s.cover} round data-cover="" /></span><i /></div>;
+  return <div className="vinyl"><span className="turn" ref={el}><Cover s={s} round data-cover="" /></span><i /></div>;
 }
 
 /** The cover as it's chosen in the settings. When the song changes, the old one leaves and the new one comes from the side it's on. */
@@ -144,7 +144,7 @@ export function Art({ s, look }) {
   useEffect(() => { if (two.length < 2) return; const t = setTimeout(() => setTwo((v) => v.slice(-1)), 700); return () => clearTimeout(t); }, [two]);
   return (
     <div className={`sleeve ${look} ${on ? "" : "still"}`}>
-      {two.map((x) => <div key={x.s.id} style={{ "--way": x.gone || x.way }} className={x.gone ? "gone" : x.way ? "new" : ""}>{look === "record" ? <Record s={x.s} on={on && !x.gone} /> : <Cover path={x.s.cover} data-cover="" />}</div>)}
+      {two.map((x) => <div key={x.s.id} style={{ "--way": x.gone || x.way }} className={x.gone ? "gone" : x.way ? "new" : ""}>{look === "record" ? <Record s={x.s} on={on && !x.gone} /> : <Cover s={x.s} data-cover="" />}</div>)}
       {look === "record" && <Arm on={on && two.length < 2} />}
     </div>
   );
@@ -161,7 +161,7 @@ export function LookPicker({ s }) {
         <button key={id} className={look === id ? "on" : ""} aria-pressed={look === id} onClick={() => prefs.set({ look: id })}>
           <span className={`shot ${id}`}>
             <Colors path={s?.cover} />
-            <span>{id === "record" ? <span className="vinyl"><Cover path={s?.cover} round /><i /></span> : <Cover path={s?.cover} />}<b /><b /><em /></span>
+            <span>{id === "record" ? <span className="vinyl"><Cover s={s} round /><i /></span> : <Cover s={s} />}<b /><b /><em /></span>
             <span className="shotwords"><b /><b /><b /><b /></span>
           </span>
           {name}

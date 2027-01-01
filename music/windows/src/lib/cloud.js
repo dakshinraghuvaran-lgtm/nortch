@@ -17,6 +17,8 @@ import { store, toast, prefs } from "./store.js";
 import { openPlay, packPlay } from "./wrapped.js";
 import { daysOf, lastDays, tasteOf } from "./mix.js";
 import { finder, unwish, wish } from "./bring.js";
+import { PET } from "./faces.js";
+import { shade } from "./letters.js";
 
 const test = import.meta.env.VITE_TEST_CLOUD; // the emulators
 const conf = test ? { apiKey: "test", projectId: "demo-nortch", appId: "1:1:web:1", files: "http://127.0.0.1:8791" } : config;
@@ -38,9 +40,9 @@ if (test) {
  * phase: loading | out (not signed in) | code (signed in, invite code still needed) | in
  * songs: all of them, newest first; song: by id; liked: id -> when; plays: this month's and last's;
  * left: what was playing last, on any device; notes: songs sent with a few words, to me and from me;
- * gift: what someone made for me; gifts: what I made for others (by their id).
+ * gift: what someone made for me; gifts: what I made for others (by their id); keeper: who brings the songs (their id).
  */
-const nothing = { me: null, members: [], songs: [], song: {}, lists: [], liked: {}, plays: [], loaded: false, mine: null, notes: [], gift: null, gifts: {} };
+const nothing = { me: null, members: [], keeper: null, songs: [], song: {}, lists: [], liked: {}, plays: [], loaded: false, mine: null, notes: [], gift: null, gifts: {} };
 export const cloud = store({ phase: ready ? "loading" : "setup", online: navigator.onLine, ...nothing });
 addEventListener("online", () => cloud.set({ online: true }));
 addEventListener("offline", () => cloud.set({ online: false }));
@@ -50,6 +52,37 @@ export const token = () => auth.currentUser?.getIdToken();
 export const newId = () => doc(collection(db, "songs")).id;
 
 const ref = (c, id) => doc(db, c, id);
+
+/* ---------- who sees what ---------- */
+
+/**
+ * One of us brings the songs, and everyone hears them. (The code is public: their @name isn't in here,
+ * only what it turns into when it's scrambled.) As long as nobody here has that name, everyone may.
+ */
+const KEEPER = import.meta.env.VITE_TEST_KEEPER || "cd012fe99c34dc080cd6d32c8cedee3bdee608237fa0329b11699efb2aad6207";
+export const studio = (v = cloud.get()) => !!v.keeper && v.keeper === v.me?.id;
+export const mayAdd = (v = cloud.get()) => !v.keeper || studio(v);
+/** The two of them: who made something special, and whom it's for. The pink look and the hearts are only theirs. */
+export const both = (v = cloud.get()) => studio(v) || !!v.gift || Object.keys(v.gifts).length > 0;
+export const useBoth = () => cloud.use((v) => both(v));
+export const useMayAdd = () => cloud.use((v) => mayAdd(v));
+
+let raw = { all: [], given: null, made: {} };
+const keeps = new Map();
+/**
+ * What I get to see of everyone. Something special comes from who brings the songs, and from nobody else
+ * (while nobody has their name, from anyone). And whoever it's for knows them by the name they use.
+ */
+async function see(part) {
+  raw = { ...raw, ...part };
+  const me = uid();
+  for (const { user } of raw.all) if (user && !keeps.has(user)) keeps.set(user, [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(user)))].map((x) => x.toString(16).padStart(2, "0")).join("") === KEEPER);
+  if (!me || me !== uid()) return;
+  const { all, given, made } = raw, keeper = all.find((m) => keeps.get(m.user))?.id || null;
+  const gift = all.length && given && (!keeper || given.from === keeper) ? given : null;
+  cloud.set({ keeper, gift, gifts: !keeper || keeper === me ? made : {}, members: gift ? all.map((m) => (m.id === gift.from ? { ...m, name: gift.call?.trim() || PET } : m)) : all });
+  if (part.all || part.made) arrived();
+}
 /** Writes are saved on the PC at once; only a refusal is worth telling. */
 const send = (p) => p.catch((e) => { console.error(e); if (e.code === "permission-denied") toast("The cloud didn't accept that change."); });
 
@@ -124,6 +157,7 @@ const page = (d) => `${uid()}_${d.getFullYear()}-${String(d.getMonth() + 1).padS
 function start(user) {
   stops.forEach((f) => f());
   stops = [];
+  raw = { all: [], given: null, made: {} };
   if (!user) return cloud.set({ phase: "out", ...nothing });
   const me = user.uid;
   const on = (q, f) => stops.push(onSnapshot(q, f, (e) => console.warn("sync", e.code)));
@@ -141,7 +175,7 @@ function start(user) {
 
 function everything(me, on) {
   const rows = (s) => s.docs.map((d) => ({ id: d.id, ...d.data() }));
-  on(collection(db, "members"), (s) => { cloud.set({ members: rows(s) }); arrived(); });
+  on(collection(db, "members"), (s) => see({ all: rows(s) }));
   on(collection(db, "songs"), (s) => {
     shelves = Object.fromEntries(s.docs.map((d) => [d.id, d.data()]));
     const old = cloud.get().song, songs = [];
@@ -160,8 +194,8 @@ function everything(me, on) {
   const post = () => cloud.set({ notes: [...notes.a, ...notes.b].sort((a, b) => b.at - a.at) });
   on(query(collection(db, "notes"), where("to", "==", me)), (s) => { notes.a = rows(s); post(); });
   on(query(collection(db, "notes"), where("from", "==", me)), (s) => { notes.b = rows(s); post(); });
-  on(ref("gifts", me), (d) => cloud.set({ gift: d.data() || null }));
-  on(query(collection(db, "gifts"), where("from", "==", me)), (s) => { cloud.set({ gifts: Object.fromEntries(rows(s).map((g) => [g.id, g])) }); arrived(); });
+  on(ref("gifts", me), (d) => see({ given: d.data() || null }));
+  on(query(collection(db, "gifts"), where("from", "==", me)), (s) => see({ made: Object.fromEntries(rows(s).map((g) => [g.id, g])) }));
   const now = new Date();
   const months = { now: [], last: [] };
   const plays = () => cloud.set({ plays: [...months.last, ...months.now].map(openPlay).filter(Boolean).sort((a, b) => b.at - a.at) });
@@ -181,7 +215,7 @@ export function like(song, on) {
 
 const ROOM = 200; // songs a shelf
 let shelves = {};
-const KEYS = { title: "t", artist: "a", album: "l", track: "k", year: "y", genre: "g", ms: "m", mime: "u", bytes: "b", cover: "c", color: "o", hash: "h", loud: "v", at: "d" };
+const KEYS = { title: "t", artist: "a", album: "l", track: "k", year: "y", genre: "g", ms: "m", mime: "u", bytes: "b", cover: "c", color: "o", hash: "h", loud: "v", at: "d", late: "w" };
 export function packSong(s) {
   const o = { f: s.file.split("/").pop() };
   for (const [k, p] of Object.entries(KEYS)) if (s[k]) o[p] = s[k];
@@ -189,7 +223,7 @@ export function packSong(s) {
 }
 export function openSong(id, raw, by, shelf) {
   const o = JSON.parse(raw);
-  return { id, raw, by, shelf, file: `${by}/${o.f}`, title: o.t || "Song", artist: o.a || "", album: o.l || "", track: o.k || 0, year: o.y || 0, genre: o.g || "", ms: o.m || 0, mime: o.u || "", bytes: o.b || 0, cover: o.c || null, color: o.o || null, hash: o.h || "", loud: o.v || 0, at: o.d || 0 };
+  return { id, raw, by, shelf, file: `${by}/${o.f}`, title: o.t || "Song", artist: o.a || "", album: o.l || "", track: o.k || 0, year: o.y || 0, genre: o.g || "", ms: o.m || 0, mime: o.u || "", bytes: o.b || 0, cover: o.c || null, color: o.o || shade(o.t || "Song"), hash: o.h || "", loud: o.v || 0, late: o.w || 0, at: o.d || 0 };
 }
 let fresh = {}, soon = null;
 /** Added a few at a time, so everyone's app isn't told about every single song. */
@@ -229,6 +263,13 @@ export function newList(name, songs = [], together = false, want = [], more = {}
   send(setDoc(ref("lists", id), { owner: uid(), name: name.trim().slice(0, 120) || "New playlist", about: "", together, songs, want: want.slice(0, 1500), at: Date.now(), ...more }));
   return id;
 }
+/** A playlist from somewhere else: what's here of it, and what's still missing. `id`: it came before, and gets what's new. */
+export function bring(name, b, here, want, id) {
+  const more = { from: b.from || "", secs: Object.fromEntries(want.slice(0, 1500).filter((t) => t.ms > 0).map((t) => [wish(t), Math.floor(t.ms / 1000)])) };
+  if (!id) return newList(name.trim() || b.name, here, false, want.map(wish), more);
+  editList(id, { name: name.trim().slice(0, 120) || b.name, want: want.map(wish).slice(0, 1500), ...more, ...(here.length ? { songs: arrayUnion(...here) } : {}) });
+  return id;
+}
 export const editList = (id, part) => send(updateDoc(ref("lists", id), { ...part, at: Date.now() }));
 export const removeList = (id) => send(deleteDoc(ref("lists", id)));
 export const addToList = (id, songs) => send(updateDoc(ref("lists", id), { songs: arrayUnion(...songs), at: Date.now() }));
@@ -243,7 +284,7 @@ function grant() {
     if (!open.length || !songs.length) return;
     const find = finder(songs);
     for (const l of open) {
-      const got = l.want.map((w) => [w, find(unwish(w))]).filter((x) => x[1]);
+      const got = l.want.map((w) => [w, find({ ...unwish(w), ms: (l.secs?.[w] || 0) * 1000 })]).filter((x) => x[1]);
       if (!got.length) continue;
       send(updateDoc(ref("lists", l.id), { want: arrayRemove(...got.map((x) => x[0])), songs: arrayUnion(...got.map((x) => x[1].id)) }));
       toast(got.length === 1 ? `${got[0][1].title} joined ${l.name}.` : `${got.length} songs joined ${l.name}.`);
@@ -315,6 +356,13 @@ async function firstName(name) {
 /* ---------- songs sent with a few words, and something special for one person ---------- */
 
 export const sendNote = (to, song, text) => send(setDoc(ref("notes", newId()), { from: uid(), to, song, text: text.trim().slice(0, 1000), at: Date.now(), seen: 0 }));
+/** Asks who brings the songs for one that isn't here yet. */
+export function askSong(text) {
+  const { keeper, members } = cloud.get();
+  if (!keeper) return;
+  send(setDoc(ref("notes", newId()), { from: uid(), to: keeper, song: "", kind: "ask", text: text.trim().slice(0, 200), at: Date.now(), seen: 0 }));
+  toast(`Asked ${members.find((m) => m.id === keeper)?.name.split(" ")[0]} for it.`);
+}
 /** A wish, for only the two of them. */
 export const sendWish = (to, text) => send(setDoc(ref("notes", newId()), { from: uid(), to, song: "", kind: "wish", text: text.trim().slice(0, 1000), at: Date.now(), seen: 0 }));
 export const seeNote = (id) => send(updateDoc(ref("notes", id), { seen: Date.now() }));

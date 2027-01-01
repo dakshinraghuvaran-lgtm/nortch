@@ -52,7 +52,7 @@ export function LiveCard({ m }) {
   if (!s) return null;
   return (
     <div className="livecard" onClick={() => follow(m.id)} title={`Listen together with ${m.name}`}>
-      <span className="lid"><Cover path={s.cover} size={58} /><Person m={m} size={24} /></span>
+      <span className="lid"><Cover s={s} size={58} /><Person m={m} size={24} /></span>
       <span className="who"><small><span className="bars"><i /><i /><i /></span>{first(m)} is listening</small><b>{s.title}</b><small>{s.artist}</small></span>
       <LoveButton m={m} /><Tap label="Listen together" onClick={(e) => { e.stopPropagation(); follow(m.id); }}><Headphones /></Tap>
     </div>

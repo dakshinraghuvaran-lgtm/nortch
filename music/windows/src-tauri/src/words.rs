@@ -2,9 +2,11 @@
 //! what to show (letters) and keeps it.
 
 use serde::Serialize;
+use tauri::Emitter;
 
 use crate::lrc::{script_of, Line};
-use crate::{lyric_find, romanize};
+use crate::lyric_find::{Hit, Song};
+use crate::{crowd, lyric_find, romanize};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -16,7 +18,7 @@ pub struct Found {
 }
 
 /// One set of lyrics, in the shape Nortch's page code knows (src/lib/lyricsPick.js).
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct Variant {
     script: &'static str,
@@ -45,20 +47,36 @@ fn variant(mut lines: Vec<Line>, plain: String, source: &str) -> Variant {
     Variant { script: script_of(&all), synced, lines, plain, plain_en, source: source.into() }
 }
 
+/// Everyone is asked, and what they say is compared (crowd.rs). The first good answer is sent at once
+/// (`lyrics-early`), so the words are there before the slowest service is.
 #[tauri::command(async)]
-pub fn find_lyrics(title: String, artist: String, album: String, seconds: f64) -> Found {
+pub fn find_lyrics(app: tauri::AppHandle, id: Option<String>, title: String, artist: String, album: String, seconds: f64) -> Found {
     let song = lyric_find::song_of(&title, &artist, &album, seconds);
+    let early = |song: &Song, hits: &[Hit]| {
+        if let Some(id) = &id {
+            let _ = app.emit("lyrics-early", Early { id: id.clone(), hits: variants(song, hits) });
+        }
+    };
     // A mistake in one service's answer is no reason to show nothing.
-    let Ok(got) = std::panic::catch_unwind(|| lyric_find::find(&song, &|_| {})) else {
+    let Ok(got) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crowd::compare(&song, &early))) else {
         return Found { online: true, instrumental: false, hits: Vec::new() };
     };
-    let mut fit: Vec<_> = got.hits.into_iter().filter(|h| lyric_find::cost(&song, h).is_some()).collect();
-    lyric_find::sort(&song, &mut fit);
-    let instrumental = fit.iter().any(|h| h.instrumental);
-    let hits = fit
-        .iter()
+    let song = got.who.as_ref().unwrap_or(&song);
+    Found { online: got.online, instrumental: got.hits.iter().any(|h| h.instrumental), hits: variants(song, &got.hits) }
+}
+
+#[derive(Serialize, Clone)]
+struct Early {
+    id: String,
+    hits: Vec<Variant>,
+}
+
+/// The ones that are this song, in the order they came.
+fn variants(song: &Song, hits: &[Hit]) -> Vec<Variant> {
+    hits.iter()
+        .filter(|h| lyric_find::cost(song, h).is_some())
         .filter_map(|h| {
-            if h.synced() && lyric_find::timing_fits(&song, h) {
+            if h.synced() && lyric_find::timing_fits(song, h) {
                 Some(variant(h.lines.clone(), String::new(), h.source()))
             } else if h.synced() {
                 // Another recording: the words are right, the timings aren't.
@@ -67,7 +85,6 @@ pub fn find_lyrics(title: String, artist: String, album: String, seconds: f64) -
                 (!h.plain.is_empty()).then(|| variant(Vec::new(), h.plain.clone(), h.source()))
             }
         })
-        .take(8)
-        .collect();
-    Found { online: got.online, instrumental, hits }
+        .take(12)
+        .collect()
 }

@@ -13,6 +13,8 @@ const call = (cmd, args) => (window.__TAURI_INTERNALS__ ? import("@tauri-apps/ap
 const box = () => caches.open("nm-lyrics");
 const at = (id) => `https://nortch.local/lyrics/${id}`;
 const DAY = 864e5;
+/** How they were found. Ones from before (only one service asked) are looked up again when the song plays. */
+const WAY = 2;
 
 /** song, state: load | found | none | offline | instrumental, shown: { synced, lines, plain, source }, mine, others, modes */
 export const lyrics = store({ song: null, state: "none", shown: null });
@@ -37,24 +39,31 @@ async function look(song, t, fresh) {
   // Found with timings: that's it. Else look again: nothing found after an hour, words only after 3 days.
   const good = old?.hits?.some((h) => h.synced);
   const wait = old?.hits?.length ? 3 * DAY : DAY / 24;
-  if (old && (good || Date.now() - old.at < wait)) return;
+  if (old?.way === WAY && (good || Date.now() - old.at < wait)) return;
   if (!navigator.onLine) { if (!old) { found = { hits: [], offline: true }; put(); } return; }
   try {
     const now = await find(song, old, fresh);
     if (t === turn) { found = now; put(); }
   } catch (e) {
     console.warn("lyrics", e);
-    if (t === turn && !old) { found = { hits: [], offline: true }; put(); }
+    if (t === turn && !found?.hits?.length) { found = { hits: [], offline: true }; put(); }
   }
 }
 async function find(song, old, fresh) {
-  const got = await call("find_lyrics", { title: song.title, artist: song.artist, album: song.album, seconds: (song.ms || 0) / 1000 });
+  const got = await call("find_lyrics", { id: song.id, title: song.title, artist: song.artist, album: song.album, seconds: (song.ms || 0) / 1000 });
   if (!got.hits.length && !got.online) throw new Error("offline");
-  const now = { hits: got.hits.length || !old ? got.hits : old.hits, instrumental: got.instrumental, skip: fresh ? 0 : old?.skip || 0, at: Date.now() };
+  const now = { hits: got.hits.length || !old ? got.hits : old.hits, instrumental: got.instrumental, skip: fresh || old?.way !== WAY ? 0 : old.skip || 0, way: WAY, at: Date.now() };
   await (await box()).put(at(song.id), new Response(JSON.stringify(now)));
   forgetBook();
   return now;
 }
+
+// The first good ones are shown while the slower services are still asked.
+if (window.__TAURI_INTERNALS__) import("@tauri-apps/api/event").then(({ listen }) => listen("lyrics-early", ({ payload: { id, hits } }) => {
+  if (lyrics.get().song !== id || found?.hits?.length || !hits.some((h) => h.synced)) return;
+  found = { hits };
+  put();
+})).catch((e) => console.warn("lyrics", e));
 
 // Downloaded songs get their lyrics too, so they're there without internet: one by one, without a rush.
 let busy = false;
@@ -82,17 +91,21 @@ function put() {
     const guess = l.synced ? [] : spread(l.plain, song()?.ms);
     if (guess.length) l = { ...l, synced: true, lines: guess, guess: true };
     const pasted = { ...l, source: "you", script: /[\u0B80-\u0BFF]/.test(mine.body) ? "native" : "latin" };
-    return lyrics.set({ state: "found", shown: pasted, mine: true, others: 0, modes: [] });
+    return lyrics.set({ state: "found", shown: late(pasted), mine: true, others: 0, modes: [] });
   }
   if (!found) return;
   const hits = found.hits.slice(found.skip || 0);
   const { shown, modes } = pickLyrics(found.skip ? hits.slice(0, 1) : hits, prefs.get().letters);
-  lyrics.set({ state: shown ? "found" : found.instrumental ? "instrumental" : found.offline ? "offline" : "none", shown, mine: false, others: found.hits.length - 1, modes });
+  lyrics.set({ state: shown ? "found" : found.instrumental ? "instrumental" : found.offline ? "offline" : "none", shown: late(shown), mine: false, others: found.hits.length - 1, modes });
 }
 let letters = prefs.get().letters;
 prefs.sub(() => { if (prefs.get().letters !== letters) { letters = prefs.get().letters; put(); } });
 
 const song = () => cloud.get().song[lyrics.get().song];
+/** This file begins earlier or later than everybody else's: somebody put it right (Android: "Lyrics too early?"). */
+const late = (l) => { const by = song()?.late, to = (t) => Math.max(0, t + by); return !by || !l?.synced || l.guess ? l : { ...l, lines: l.lines.map((x) => ({ ...x, t: to(x.t), ...(x.ws ? { ws: x.ws.map(to) } : {}) })) }; };
+let was = 0;
+cloud.sub(() => { const by = song()?.late || 0; if (by !== was) { was = by; put(); } });
 /** Not the right ones: the next that was found. */
 export async function another() {
   if (!found?.hits?.length) return;

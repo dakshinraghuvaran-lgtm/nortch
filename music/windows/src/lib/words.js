@@ -28,14 +28,3 @@ export function search(songs, text) {
   }
   return found.sort((a, b) => a[0] - b[0] || a[1].title.localeCompare(b[1].title)).map((x) => x[1]);
 }
-
-/** "03 - Anirudh - Hukum (Official Audio) [320kbps].mp3" -> { title, artist } for files without tags. */
-export function fromFileName(name) {
-  let s = name.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/_/g, " ").replace(/\s+/g, " ").trim();
-  s = s.replace(/\s*[([][^)\]]*(?:kbps|official|lyric|audio|video|www\.|\.com|\.net|\.in|masstamilan|isaimini|starmusiq|download)[^)\]]*[)\]]/gi, "");
-  s = s.replace(/\s*-?\s*(?:masstamilan|isaimini|starmusiq|pagalworld)\S*/gi, "").replace(/^\d{1,3}[\s.)-]+(?=\D)/, "").trim();
-  const parts = s.split(/\s+-\s+/);
-  return parts.length > 1 ? { artist: parts[0].trim(), title: parts.slice(1).join(" - ").trim() } : { artist: "", title: s || name };
-}
-/** Sites put their address in tags: that's not the album. */
-export const cleanTag = (s) => (s || "").toString().replace(/\s*[-|[(]?\s*(?:www\.)?[a-z0-9-]+\.(?:com|net|in|dev|io|org|fm|cc|info|biz)\b[)\]]?/gi, "").replace(/\s+/g, " ").trim();

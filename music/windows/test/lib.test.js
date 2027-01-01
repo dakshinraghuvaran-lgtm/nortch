@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import * as Q from "../src/lib/queue.js";
 import { yearOf, compare, singers, packPlay, openPlay, mood } from "../src/lib/wrapped.js";
 import { openLyrics, toLrc, lineAt, singable } from "../src/lib/lrc.js";
-import { clock, search, fromFileName, cleanTag, plain } from "../src/lib/words.js";
+import { clock, search, plain } from "../src/lib/words.js";
+import { wantedOf } from "../src/lib/bring.js";
+import { first, shade } from "../src/lib/letters.js";
+import { cleanTag, cleanTitle, fromFileName, properly } from "../src/lib/names.js";
 import { readFileSync } from "node:fs";
 
 test("queue: in order, by hand first, back", () => {
@@ -89,7 +92,6 @@ test("words", () => {
   assert.equal(clock(65000), "1:05"); assert.equal(clock(3661000), "1:01:01");
   assert.deepEqual(fromFileName("03 - Some One - A_Song (Official Audio) [320kbps].mp3"), { artist: "Some One", title: "A Song" });
   assert.deepEqual(fromFileName("Title-MassTamilan.dev.mp3"), { artist: "", title: "Title" });
-  assert.deepEqual(fromFileName("99 Luft.mp3").title, "Luft");
   assert.equal(cleanTag("My Album - SomeSite.com"), "My Album");
   assert.equal(plain("Déjà Vu!"), "deja vu");
   const songs = [{ title: "Vaathi Coming", artist: "Ani" }, { title: "Coming Home", artist: "X" }, { title: "பாடல்", artist: "Ani" }];
@@ -121,6 +123,43 @@ test("bringing playlists: the shared example", async () => {
   assert.deepEqual((await readFile(new File([Buffer.concat([...parts, ...heads, end])], "my_spotify_data.zip"))).map((l) => l.name), ["Trip", "Liked on Spotify"]);
   const { spread } = await import("../src/lib/lrc.js");
   assert.deepEqual(spread(c.spread.text, c.spread.length).map((l) => [l.t, l.text]), c.spread.lines);
+});
+test("names: the shared example", () => {
+  const c = JSON.parse(readFileSync(new URL("../../cloud/name-check.json", import.meta.url)));
+  for (const [file, title, artist] of c.files) assert.deepEqual(fromFileName(file), { title, artist }, file);
+  for (const [a, b] of c.titles) assert.equal(cleanTitle(a), b, a);
+  for (const [a, b] of c.tags) assert.equal(cleanTag(a), b, a);
+  assert.deepEqual(properly("Ed Sheeran - Perfect", ""), { title: "Perfect", artist: "Ed Sheeran" });
+  assert.deepEqual(properly("Hukum - Thalaivar Alappara", "Anirudh Ravichander"), { title: "Hukum - Thalaivar Alappara", artist: "Anirudh Ravichander" });
+});
+test("the same song isn't added twice", async () => {
+  const { already, doubles } = await import("../src/lib/next.js");
+  const s = (title, artist, ms) => ({ id: "x" + title + ms, title, artist, ms, bytes: 1 });
+  const there = [s("Hukum - Thalaivar Alappara", "Anirudh Ravichander", 207000), s("Kaavaalaa", "Shilpa Rao, Anirudh Ravichander", 190000), s("Blinding Lights", "The Weeknd", 200040), s("Ordinary Person", "", 180000), s("Rowdy Baby", "Dhanush, Dhee", 283000)];
+  const twin = (...x) => already(s(...x), there)?.title;
+  assert.equal(twin("Hukum", "Anirudh Ravichander", 207400), "Hukum - Thalaivar Alappara");
+  assert.equal(twin("Hukkum (From \"Jailer\")", "Anirudh Ravichander", 204000), "Hukum - Thalaivar Alappara");
+  assert.equal(twin("Kavaala", "Shilpa Rao", 189000), "Kaavaalaa");
+  assert.equal(twin("Ordinary Person", "", 181000), "Ordinary Person");
+  for (const [t, a, ms] of [["Blinding Lights (Slowed + Reverb)", "The Weeknd", 201000], ["Blinding Lights", "Somebody Else", 230000], ["Rowdy Baby", "Dhanush, Dhee", 210000], ["Rowdy Baby (Hindi)", "Dhanush", 283000]]) assert.equal(twin(t, a, ms), undefined, t);
+  assert.equal(doubles([...there, s("Blinding Lights (Official Audio)", "The Weeknd", 199000), s("Blinding Lights (Slowed + Reverb)", "The Weeknd", 201000)]).length, 1);
+});
+test("links from Spotify", async () => {
+  const { isLink, links, readPage } = await import("../src/lib/link.js"), { finder } = await import("../src/lib/bring.js");
+  const id = "0123456789abcdefghijAB", two = "ZZ23456789abcdefghijAB", l = { kind: "playlist", id };
+  for (const t of [`https://open.spotify.com/playlist/${id}?si=secret&pt=more`, `Listen to this: https://open.spotify.com/intl-de/playlist/${id}`, `spotify:playlist:${id}`, `http://open.spotify.com/user/somebody/playlist/${id}`, `x https://open.spotify.com/playlist/${id}\nhttps://open.spotify.com/playlist/${id} y`]) assert.deepEqual(links(t), [l], t);
+  assert.deepEqual(links(`https://open.spotify.com/track/${id}\nhttps://open.spotify.com/track/${two}`).map((x) => x.id), [id, two]);
+  for (const t of ["", "road trip", "https://open.spotify.com/", `https://open.spotify.com/artist/${id}`, `https://example.com/playlist/${id}`]) assert.equal(isLink(t), false, t);
+  assert.equal(isLink("https://spotify.link/aBcD12"), true);
+  const page = (p) => `<html><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: p } })}</script></html>`;
+  const b = readPage(l, page({ state: { data: { entity: { name: "Rainy", trackList: [{ title: "Home", subtitle: "Late Trams,\u00a0Ravi", duration: 181000 }, { title: "", subtitle: "gone" }] } } } }));
+  assert.deepEqual([b.name, b.tracks, b.from], ["Rainy", [{ title: "Home", artist: "Late Trams, Ravi", ms: 181000 }], "playlist:" + id]);
+  assert.deepEqual(readPage({ kind: "track", id }, page({ state: { data: { entity: { name: "Home", artists: [{ name: "Late Trams" }, { name: "Ravi" }], duration: 181000 } } } })).tracks, [{ title: "Home", artist: "Late Trams, Ravi", ms: 181000 }]);
+  assert.equal(readPage(l, page({ status: 404 })).tracks.length, 0);
+  assert.equal(readPage(l, "<html>something else</html>"), null);
+  const s = (i, artist, ms) => ({ id: i, title: "Home", artist, album: "", ms }), find = finder([s("2", "Late Trams", 181000), s("3", "The Paper Cups", 230000)]);
+  assert.deepEqual([229000, 300000].map((ms) => find({ title: "Home", artist: "Somebody Else", ms })?.id), ["3", undefined]);
+  assert.equal(find({ title: "Home", artist: "Late Trams", ms: 300000 })?.id, "2");
 });
 test("mixes and blend", async () => {
   const { blend, mixes, tasteOf, daysOf, lastDays, dayName } = await import("../src/lib/mix.js");
@@ -203,4 +242,21 @@ test("one singer, however it's written", () => {
   assert.notEqual(who("\u0b87\u0bb3\u0bc8\u0baf\u0bb0\u0bbe\u0b9c\u0bbe"), who("\u0b87\u0bb3\u0bc8"));
   assert.equal(who("!!!"), "!!!");
   assert.ok(hearty("\u2665\u2665") && !hearty("") && !hearty("\u2665 hi"));
+});
+
+test("songs somebody asked for", () => {
+  const songs = [{ id: "1", title: "Paper Boats", artist: "Lina Rao" }, { id: "2", title: "Night by Night", artist: "Kavi" }], note = (id, text) => ({ id, text });
+  const w = wantedOf([note("a", "Lina Rao - Paper Boats"), note("b", "Paper Boats by Lina Rao"), note("c", "paper boats"), note("d", "Nila - Glass Rivers")], songs);
+  assert.deepEqual(w.here.map(([n, s]) => n.id + s.id), ["a1", "b1", "c1"]);
+  assert.deepEqual(w.open.map((n) => n.id), ["d"]);
+  assert.deepEqual(wantedOf([], songs), { open: [], here: [] });
+});
+
+test("the letters on a cover without a picture", () => {
+  assert.equal(first("Red Bicycle"), "RB");
+  assert.equal(first("(Slowed) paper-boats"), "SP");
+  assert.equal(first("மழை நேரம்"), "மநே");
+  assert.deepEqual(["Morning Lamp (live)", "(Home)", "- -", "\u0bae\u0bb4\u0bc8 \u0baa\u0bbe\u0b9f\u0bb2\u0bcd"].map(first), ["ML", "H", "\u266a", "\u0bae\u0baa\u0bbe"]); // (as on the phone)
+  assert.match(shade("Red Bicycle"), /^#[0-9a-f]{6}$/);
+  assert.equal(shade(" red bicycle "), shade("Red Bicycle"));
 });

@@ -125,7 +125,7 @@ export function Note({ n, big }) {
   const play = () => { if (!mine && !n.seen) seeNote(n.id); playList([s.id], s.id, { label: `From ${mine ? "you" : other?.name}`, view: { at: "friends" } }); };
   return (
     <div className={`note ${big ? "bignote" : ""} ${dear ? "dear" : ""}`}>
-      <button className="pic" aria-label={`Play ${s.title}`} onClick={play}><Cover path={s.cover} size={big ? 84 : 56} /><Play fill="currentColor" /></button>
+      <button className="pic" aria-label={`Play ${s.title}`} onClick={play}><Cover s={s} size={big ? 84 : 56} /><Play fill="currentColor" /></button>
       <span className="who"><small>{mine ? `You sent ${other?.name || "a friend"}` : `${other?.name || "A friend"} sent you${dear ? " ♡" : ""}`}</small><b>{s.title}</b>{n.text && <p>{n.text}</p>}</span>
       {big ? <Tap label="Close" onClick={() => seeNote(n.id)}><X /></Tap> : <Tap label="Remove" onClick={(e) => openMenu(e, [[<Trash2 />, "Remove this message", () => dropNote(n.id), "bad"]])}><Trash2 /></Tap>}
     </div>

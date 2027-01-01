@@ -121,7 +121,7 @@ function Row({ s, i, ids, from, list, plays, album, tag }) {
         {picking ? <span className="box">{picked && <Check />}</span> : <><span className="n">{on ? <span className="bars"><i /><i /><i /></span> : i + 1}</span>
         <span className="p">{on ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</span></>}
       </button>
-      {!album && <Cover path={s.cover} size={42} />}
+      {!album && <Cover s={s} size={42} />}
       <span className="who"><b>{s.title}</b><Artists of={s.artist} /></span>
       <span className="alb">{tag ? tag(s) : plays ? `${plays} plays` : s.album && <button onClick={() => go({ at: "album", id: s.album })}>{s.album}</button>}</span>
       <span className="state">{part !== undefined ? <span className="ring" style={{ "--p": part }} title="Downloading" /> : kept ? <CircleCheck className="here" aria-label="Downloaded" /> : null}</span>

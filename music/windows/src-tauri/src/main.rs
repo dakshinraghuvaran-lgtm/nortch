@@ -14,7 +14,9 @@ use tauri::{
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
+mod crowd;
 mod google;
+mod links;
 mod words;
 
 // Nortch's lyrics finder, the same files.
@@ -116,7 +118,7 @@ fn main() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![QUIET])))
         .manage(Stay(AtomicBool::new(true)))
         .manage(Before::default())
-        .invoke_handler(tauri::generate_handler![set_tray, autostart, mini, words::find_lyrics, google::sign_in])
+        .invoke_handler(tauri::generate_handler![set_tray, autostart, mini, words::find_lyrics, google::sign_in, links::spotify])
         .setup(|app| {
             let h = app.handle();
             let item = |id: &str, name: &str| MenuItem::with_id(h, id, name, true, None::<&str>);

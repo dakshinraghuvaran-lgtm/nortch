@@ -33,10 +33,10 @@ export function Artist({ id }) {
   return (
     <div className="page">
       <Colors path={face} className="glow" />
-      <header className="head"><Cover path={face} round className="xl" /><div><small>Artist</small><h1 className={title.length > 24 ? "long" : ""}>{title}</h1><p>{[many(x.all.length, "song"), x.albums.length && many(x.albums.length, "album"), x.heard > 60000 && `you listened ${long(x.heard)}`].filter(Boolean).join(" · ")}</p></div></header>
+      <header className="head"><Cover path={face} name={title} round className="xl" /><div><small>Artist</small><h1 className={title.length > 24 ? "long" : ""}>{title}</h1><p>{[many(x.all.length, "song"), x.albums.length && many(x.albums.length, "album"), x.heard > 60000 && `you listened ${long(x.heard)}`].filter(Boolean).join(" · ")}</p></div></header>
       <Actions songs={x.top} from={from} color={deep(x.all[0].color, 0.1)} />
       <div className={x.all.length > 2 ? "artisttop" : ""}>
-        {x.all.length > 2 && <section><h2>Newest here</h2><div className="latest" onClick={() => playList(x.top.map((s) => s.id), x.latest.id, from)}><span className="lid"><Cover path={x.latest.cover} /><PlayOn songs={x.top} id={x.latest.id} from={from} /></span><b>{x.latest.title}</b><small>{x.latest.album || "Single"} · added {dayTitle(x.latest.at || 0).replace(/^(Today|Yesterday)$/, (d) => d.toLowerCase())}</small></div></section>}
+        {x.all.length > 2 && <section><h2>Newest here</h2><div className="latest" onClick={() => playList(x.top.map((s) => s.id), x.latest.id, from)}><span className="lid"><Cover s={x.latest} /><PlayOn songs={x.top} id={x.latest.id} from={from} /></span><b>{x.latest.title}</b><small>{x.latest.album || "Single"} · added {dayTitle(x.latest.at || 0).replace(/^(Today|Yesterday)$/, (d) => d.toLowerCase())}</small></div></section>}
         <section><h2>Top songs</h2><Songs songs={more ? x.top : x.top.slice(0, 5)} from={from} />{x.top.length > 5 && <button className="link showall" onClick={() => setMore(!more)}>{more ? "Show less" : `Show all ${x.top.length}`}</button>}</section>
       </div>
       {x.albums.length > 0 && <Shelf title="Albums">{x.albums.map((a) => <Card key={a.name} title={a.name} sub={[a.year || null, many(a.songs.length, "song")].filter(Boolean).join(" · ")} songs={a.songs} view={{ at: "album", id: a.name }} />)}</Shelf>}

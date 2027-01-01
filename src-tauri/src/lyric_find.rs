@@ -410,7 +410,7 @@ fn find_ci(hay: &str, needle: &str) -> Option<usize> {
 /* ---------------- is this the same song? ---------------- */
 
 /// Letters and digits only, lower case, accents dropped ("Beyoncé" = "Beyonce").
-fn norm(s: &str) -> String {
+pub fn norm(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars().filter(|c| c.is_alphanumeric() || is_mark(*c)) {
         if ('\u{C0}'..='\u{24F}').contains(&c) {
@@ -433,7 +433,7 @@ fn words(s: &str) -> Vec<String> {
 
 /// How a name sounds, roughly: consonants only, close ones the same. Matches spellings
 /// ("Kadhal" = "Kaadhal") and scripts ("மோனிகா" = "Monica").
-fn sound(s: &str) -> String {
+pub fn sound(s: &str) -> String {
     let ascii: String = s.chars().flat_map(|c| any_ascii::any_ascii_char(c).chars()).flat_map(|c| c.to_lowercase()).filter(|c| c.is_ascii_alphanumeric()).collect();
     let ascii = ascii.replace("zh", "l").replace("ck", "k").replace("ph", "p").replace("sh", "s").replace("ch", "s").replace('x', "ks");
     let mut out = String::new();
@@ -454,7 +454,7 @@ fn sound(s: &str) -> String {
     out
 }
 
-fn distance(a: &str, b: &str) -> usize {
+pub fn distance(a: &str, b: &str) -> usize {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for i in 1..=a.len() {
@@ -470,7 +470,7 @@ fn distance(a: &str, b: &str) -> usize {
 }
 
 /// How alike two names are, 0 to 1.
-fn alike(a: &str, b: &str) -> f64 {
+pub fn alike(a: &str, b: &str) -> f64 {
     let (na, nb) = (norm(a), norm(b));
     if na.is_empty() || nb.is_empty() {
         return 0.0;
@@ -506,7 +506,7 @@ fn same_person(a: &str, b: &str) -> bool {
 }
 
 /// How far off the lengths are, when both are known.
-fn off(song: &Song, hit: &Hit) -> Option<f64> {
+pub fn off(song: &Song, hit: &Hit) -> Option<f64> {
     (song.dur > 1.0 && hit.dur > 1.0).then(|| (song.dur - hit.dur).abs())
 }
 
@@ -545,7 +545,8 @@ pub fn cost(song: &Song, hit: &Hit) -> Option<f64> {
     // The film, composer or singer named in the video's title.
     let film = |x: &str| same_person(x, &hit.album) || theirs.tags.iter().any(|b| same_person(x, b));
     let mut tags = song.tags.iter().filter(|t| norm(t) != norm(which));
-    let hint = tags.any(|a| film(a) || them.iter().any(|b| same_person(a, b)));
+    // (In "Maari 2 - Rowdy Baby" the film is where the singer should be.)
+    let hint = tags.any(|a| film(a) || them.iter().any(|b| same_person(a, b))) || !singer && song.artists.iter().any(|a| norm(a) != norm(which) && film(a));
     let who = singer || hint;
     let d = off(song, hit);
 
@@ -603,7 +604,7 @@ pub struct Answer {
     pub online: bool,
 }
 
-type Job = Box<dyn FnOnce() -> Option<Vec<Hit>> + Send>;
+pub type Job = Box<dyn FnOnce() -> Option<Vec<Hit>> + Send>;
 
 /// Looks `song` up everywhere. `early` gets what LRCLIB has when the others still have to be asked.
 pub fn find(song: &Song, early: &dyn Fn(&[Hit])) -> Answer {
@@ -680,7 +681,7 @@ pub fn sort(song: &Song, hits: &mut [Hit]) {
 }
 
 /// "song singer" searches, best first.
-fn searches(song: &Song, max: usize) -> Vec<String> {
+pub fn searches(song: &Song, max: usize) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut add = |q: String| {
         let q = q.trim().to_string();
@@ -737,7 +738,7 @@ fn unescape(s: &str) -> String {
 
 /* LRCLIB */
 
-fn lrclib_jobs(song: &Song) -> Vec<Job> {
+pub fn lrclib_jobs(song: &Song) -> Vec<Job> {
     const API: &str = "https://lrclib.net/api";
     let mut urls: Vec<String> = Vec::new();
     let title = song.titles[0].clone();
@@ -817,7 +818,7 @@ fn youtube(path: &str, client: &str, version: &str, body: Value) -> Option<Value
 }
 
 /// Songs called `q`. (It often answers with an empty page: ask again, a little later, up to 6 times.)
-fn youtube_search(q: &str) -> Option<Vec<Hit>> {
+pub fn youtube_search(q: &str) -> Option<Vec<Hit>> {
     let mut answered = false;
     for i in 0..6u64 {
         std::thread::sleep(Duration::from_millis(150 * i));
@@ -834,7 +835,7 @@ fn youtube_search(q: &str) -> Option<Vec<Hit>> {
 
 const YT_WEB: &str = "1.20261201.01.00";
 
-fn youtube_job(song: &Song) -> Job {
+pub fn youtube_job(song: &Song) -> Job {
     let song = song.clone();
     Box::new(move || {
         let mut answered = false;
@@ -967,7 +968,7 @@ fn collect<'a>(v: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
 
 /* KuGou */
 
-fn kugou_job(song: &Song) -> Job {
+pub fn kugou_job(song: &Song) -> Job {
     let song = song.clone();
     Box::new(move || {
         let mut answered = false;
@@ -1011,7 +1012,7 @@ fn kugou_job(song: &Song) -> Job {
 
 /* NetEase */
 
-fn netease_job(song: &Song) -> Job {
+pub fn netease_job(song: &Song) -> Job {
     let song = song.clone();
     Box::new(move || {
         let mut answered = false;
@@ -1090,7 +1091,7 @@ fn credit(s: &str) -> bool {
 
 /* JioSaavn */
 
-fn saavn_job(song: &Song) -> Job {
+pub fn saavn_job(song: &Song) -> Job {
     const API: &str = "https://www.jiosaavn.com/api.php?_format=json&_marker=0&api_version=4&ctx=web6dot0";
     let song = song.clone();
     Box::new(move || {

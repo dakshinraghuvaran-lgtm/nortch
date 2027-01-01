@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Music2 } from "lucide-react";
+import mark from "../mark.webp";
 import { coverUrl } from "../lib/files.js";
+import { first, shade } from "../lib/letters.js";
 import { store, toasts } from "../lib/store.js";
 
 /* ---------- how things move ---------- */
@@ -27,28 +29,29 @@ export const step = (d) => nav.set((v) => ({ i: Math.max(0, Math.min(v.stack.len
 
 /* ---------- pictures ---------- */
 
-export function Cover({ path, size, round, className = "", alt = "", ...p }) {
+/** `s`: whose cover it is. Without a picture its name is there: the first letters, or all of it where there's room. */
+export function Cover({ s, path = s?.cover, name = s?.title, by = s?.artist, size, round, className = "", alt = "", ...p }) {
   const [url, setUrl] = useState(null);
   const el = useRef();
   useEffect(() => {
     setUrl(null);
     if (!path) return;
     let on = true;
-    const get = () => coverUrl(path).then((u) => on && setUrl(u)).catch(() => {});
+    const get = () => coverUrl(path).then((u) => on && setUrl(u)).catch(() => on && setUrl(false));
     const seen = new IntersectionObserver(([e]) => { if (e.isIntersecting) { seen.disconnect(); get(); } }, { rootMargin: "300px" });
     seen.observe(el.current);
     return () => { on = false; seen.disconnect(); };
   }, [path]);
   return (
     <span ref={el} className={`cover ${round ? "round" : ""} ${className}`} style={size ? { width: size, height: size } : undefined} {...p}>
-      {url ? <img src={url} alt={alt} draggable={false} /> : <Music2 aria-hidden />}
+      {url ? <img src={url} alt={alt} draggable={false} /> : name && (!path || url === false) ? <span className={`letters ${[...name].length > 22 ? "long" : ""}`} style={{ "--c": shade(name) }} aria-hidden><i>{first(name)}</i><b>{name}</b>{by && <small>{by}</small>}</span> : <Music2 aria-hidden />}
     </span>
   );
 }
 /** Four covers for a playlist; one when it has fewer. */
-export function Mosaic({ songs, className = "" }) {
+export function Mosaic({ songs, name = songs[0]?.title, by, className = "" }) {
   const covers = [...new Set(songs.map((s) => s.cover).filter(Boolean))];
-  if (covers.length < 4) return <Cover path={covers[0]} className={className} />;
+  if (covers.length < 4) return <Cover path={covers[0]} name={name} by={by} className={className} />;
   return <span className={`cover mosaic ${className}`}>{covers.slice(0, 4).map((c) => <Cover key={c} path={c} />)}</span>;
 }
 
@@ -143,12 +146,6 @@ export function Slider({ value, max, label, text, onChange, onCommit, step = 5 }
 }
 
 /** The mark: a switch, on, with music in it. */
-export const Mark = ({ size = 30 }) => (
-  <svg width={size * 1.6} height={size} viewBox="0 0 48 30" aria-hidden>
-    <rect y="1.5" width="48" height="27" rx="13.5" fill="currentColor" />
-    {[[11, 7], [16.5, 14], [22, 9]].map(([x, h], i) => <rect key={x} x={x - 1.5} y={15 - h / 2} width="3" height={h} rx="1.5" fill={["#ffc15e", "#7fd6a4", "#7db4ff"][i]} />)}
-    <circle cx="34.6" cy="15" r="9.8" fill="#ff7a59" />
-  </svg>
-);
+export const Mark = ({ size = 30 }) => <img className="mark" src={mark} width={size} height={size} alt="" draggable={false} />;
 
 export const Empty = ({ title, children, icon }) => <div className="empty">{icon}<h2>{title}</h2><p>{children}</p></div>;

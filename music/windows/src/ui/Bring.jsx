@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, Copy, FileUp } from "lucide-react";
-import { cloud, newList, wish } from "../lib/cloud.js";
+import { Check, ChevronDown, Copy, FileUp, Link2 } from "lucide-react";
+import { bring, cloud } from "../lib/cloud.js";
 import { finder, readFile, readLists } from "../lib/bring.js";
 import { many } from "../lib/words.js";
 import { toast } from "../lib/store.js";
 import { ask, go, shut } from "./bits.jsx";
+import { askLink } from "./Link.jsx";
 
 /** Playlists from Spotify: their song names, matched with the songs in our cloud. */
 export function Bring() {
@@ -18,13 +19,14 @@ export function Bring() {
     if (got.length) { setLists(got); setMade({}); } else toast("No playlists in that file. Choose the ZIP from Spotify, or a CSV list.");
   };
   const shown = lists.map((l) => { const seen = new Set(), here = [], want = []; for (const t of l.tracks) { const s = find(t); if (s) { if (!seen.has(s.id)) { seen.add(s.id); here.push(s); } } else want.push(t); } return { ...l, here, want }; });
-  const make = (l, i) => { const id = newList(l.name, l.here.map((s) => s.id), false, l.want.map(wish)); setMade((m) => ({ ...m, [i]: id })); };
+  const make = (l, i) => { const id = bring(l.name, l, l.here.map((s) => s.id), l.want); setMade((m) => ({ ...m, [i]: id })); };
   return (
     <div className="page bring">
       <h1>Bring your playlists</h1>
+      <div className="well linkwell"><Link2 /><b>Paste a link from Spotify</b><span>In Spotify: open the playlist, press Share, then Copy link. The playlist has to be public.</span><div className="row"><button className="btn main" onClick={() => askLink("", (l) => { setLists(l); setMade({}); })}>Paste the link</button></div></div>
       <div className="well" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); read([...e.dataTransfer.files]); }}>
-        <FileUp /><b>Choose the file from Spotify</b><span>The ZIP, a Playlist1.json, or a CSV list. Only the names of songs are in it; the music comes from your cloud.</span>
-        <div className="row"><button className="btn main" onClick={() => pick.current.click()}>Choose the file</button><button className="btn" onClick={() => ask(<PasteList done={(l) => { setLists(l); setMade({}); }} />)}>Paste a list of songs</button></div>
+        <FileUp /><b>Or all of them at once, from a file</b><span>The ZIP, a Playlist1.json, or a CSV list. Only the names of songs are in it; the music comes from your cloud.</span>
+        <div className="row"><button className="btn" onClick={() => pick.current.click()}>Choose the file</button><button className="btn" onClick={() => ask(<PasteList done={(l) => { setLists(l); setMade({}); }} />)}>Paste a list of songs</button></div>
         <input ref={pick} id="lists" type="file" multiple hidden accept=".zip,.json,.csv,.txt" onChange={(e) => { read([...e.target.files]); e.target.value = ""; }} />
       </div>
       {!lists.length && <details className="how"><summary>How do I get that file?<ChevronDown /></summary><ol><li>Open spotify.com/account/privacy in a browser and sign in.</li><li>Under "Download your data", choose <b>Account data</b> and press the button.</li><li>Spotify emails you a link in a few days. Download the ZIP and choose it here.</li></ol></details>}

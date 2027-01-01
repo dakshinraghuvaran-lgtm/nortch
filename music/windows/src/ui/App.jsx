@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { Wishes } from "./Wish.jsx";
 import { wear } from "../lib/looks.js";
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ChartNoAxesColumn, House, LibraryBig, Plus, Search as Glass, Users, Settings as Gear, Sparkles, Upload as Up, WifiOff } from "lucide-react";
-import { cloud, forgot, google, googleReady, join, leave, myName, signIn, useCode, why } from "../lib/cloud.js";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ChartNoAxesColumn, Heart, House, LibraryBig, Plus, Search as Glass, Users, Settings as Gear, Sparkles, Upload as Up, WifiOff } from "lucide-react";
+import { cloud, useBoth, useMayAdd, forgot, google, googleReady, join, leave, myName, signIn, useCode, why } from "../lib/cloud.js";
 import { deck, leftover, previous, seek, setVolume, skip, toggle } from "../lib/player.js";
 import { tidy, waiting } from "../lib/files.js";
 import { prefs } from "../lib/store.js";
 import { addFiles, uploads } from "../lib/upload.js";
+import { isLink } from "../lib/link.js";
+import { askLink } from "./Link.jsx";
+import { NewYear } from "./NewYear.jsx";
 import { Dialog, go, Mark, Menu, nav, step, Tap, Toasts } from "./bits.jsx";
 import { Home } from "./Home.jsx";
 import { Search } from "./Find.jsx";
@@ -21,7 +24,7 @@ import { Settings, Uploads } from "./More.jsx";
 import { Wrapped } from "./Wrapped.jsx";
 import { Blend, Friends } from "./Friends.jsx";
 import { Bring } from "./Bring.jsx";
-import { GiftMaker, Letter, Ours } from "./Gift.jsx";
+import { GiftMaker, Letter, Ours, PINKS } from "./Gift.jsx";
 import { Stats } from "./Stats.jsx";
 import { Guess } from "./Guess.jsx";
 import { Several, Tidy, unchoose } from "./Tidy.jsx";
@@ -101,9 +104,12 @@ function Main() {
   useEffect(() => { leftover(); const t = setTimeout(tidy, 20000); return () => clearTimeout(t); }, []);
   useEffect(() => { document.documentElement.style.setProperty("--song", s?.color || "#5a4a78"); }, [s?.color]);
   // The color: picked in Settings, else her own if someone gave her one. ("song": the cover's.)
-  const hot = accent === "song" ? "color-mix(in oklab, var(--song) 62%, #fff)" : accent || gift?.color;
+  const two = useBoth(), may = useMayAdd();
+  const hot = accent && !two && PINKS.includes(accent) ? "" : accent === "song" ? "color-mix(in oklab, var(--song) 62%, #fff)" : accent || gift?.color;
   useEffect(() => { const e = document.documentElement.style; if (hot) e.setProperty("--hot", hot); else e.removeProperty("--hot"); return () => e.removeProperty("--hot"); }, [hot]);
-  useEffect(() => wear(look || gift?.look), [look, gift?.look]);
+  // (The pink one is only for the two of them.)
+  const worn = (!two && look === "pink" ? "" : look) || gift?.look;
+  useEffect(() => wear(worn), [worn]);
   useEffect(() => { document.documentElement.classList.toggle("black", black); return () => document.documentElement.classList.remove("black"); }, [black]);
   useEffect(unchoose, [view]);
   useEffect(() => { document.documentElement.classList.toggle("noglass", !glassy); }, [glassy]);
@@ -126,21 +132,24 @@ function Main() {
     };
     const mouse = (e) => { if (e.button === 3) step(-1); if (e.button === 4) step(1); };
     addEventListener("keydown", k);
+    // A link from Spotify, pasted anywhere.
+    const paste = (e) => { const t = e.clipboardData?.getData("text"); if (!e.target.closest?.("input, textarea") && !document.querySelector(".veil") && isLink(t)) askLink(t); };
+    addEventListener("paste", paste);
     addEventListener("mouseup", mouse);
-    return () => { removeEventListener("keydown", k); removeEventListener("mouseup", mouse); };
+    return () => { removeEventListener("keydown", k); removeEventListener("paste", paste); removeEventListener("mouseup", mouse); };
   }, []);
   const View = VIEWS[view.at] || Collection;
   if (mini) return <Mini />;
   return (
-    <div className="app" onDragEnter={(e) => e.dataTransfer.types.includes("Files") && setDrop(true)} onDragOver={(e) => e.preventDefault()} onDrop={async (e) => { e.preventDefault(); setDrop(false); const f = await dropped(e.dataTransfer); if (f.length) { addFiles(f); go({ at: "upload" }); } }}>
+    <div className="app" onDragEnter={(e) => may && e.dataTransfer.types.includes("Files") && setDrop(true)} onDragOver={(e) => e.preventDefault()} onDrop={async (e) => { e.preventDefault(); setDrop(false); const t = e.dataTransfer.getData("text"); if (isLink(t)) return askLink(t); if (!may) return; const f = await dropped(e.dataTransfer); if (f.length) { addFiles(f); go({ at: "upload" }); } }}>
       <nav className="rail" inert={open}>
         <div className="brand"><Mark size={26} /><b>Toggle</b></div>
         <Link to={{ at: "home" }} icon={<House />}>Home</Link>
         <Link to={{ at: "search" }} icon={<Glass />}>Search</Link>
         <Link to={{ at: "library" }} icon={<LibraryBig />}>Library</Link>
         <Link to={{ at: "friends" }} icon={<Users />} n={seen}>Friends</Link>
-        <Link to={{ at: "upload" }} icon={<Up />} n={busy}>Add songs</Link>
-        <Link to={{ at: "wrapped", id: new Date().getMonth() === 0 ? new Date().getFullYear() - 1 : new Date().getFullYear() }} icon={<Sparkles />}>Wrapped</Link>
+        <Link to={{ at: "upload" }} icon={may ? <Up /> : <Heart />} n={busy}>{may ? "Add songs" : "Ask for a song"}</Link>
+        <Link to={{ at: "wrapped", id: new Date().getFullYear() }} icon={<Sparkles />}>Wrapped</Link>
         <Link to={{ at: "stats" }} icon={<ChartNoAxesColumn />}>Stats</Link>
         <h2>Playlists <Tap label="New playlist" onClick={makeList}><Plus /></Tap></h2>
         <div className="mine">
@@ -165,6 +174,7 @@ function Main() {
       <Dialog />
       <Letter />
       <LoveComes />
+      <NewYear />
       {drop && <div className="dropzone" onDragLeave={() => setDrop(false)}><Up /><b>Drop your songs</b><span>Folders work too</span></div>}
     </div>
   );
