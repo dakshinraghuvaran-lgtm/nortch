@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
@@ -361,6 +362,7 @@ private fun DrawScope.light(t: TextLayoutResult, text: String, words: List<IntRa
         Line(onClick = { val at = if (w.synced) w.lines.indexOfLast { it.t <= Deck.player.currentPosition }.coerceAtLeast(0) else 0; Nav.open { LyricsCard(s, words, at) } }) { Icon(Icons.Rounded.FormatQuote, null, Modifier.size(23.dp), Hot); Column { Name("Make a picture"); Small("The lines you love, to send or post.") } }
     }
     if (w.synced && !w.guess && w.song == s.id) InTime(s, w)
+    if (w.heard || Lyrics.asFound(s)) Choice(Icons.Rounded.Hearing, if (w.heard) "Use the times as they were found" else "Put them on the voice again") { Lyrics.asFound(s, w.heard) }
     if (w.guess || w.plain.isNotEmpty()) Line(onClick = { Nav.shut(); Nav.timing = s to w.plain }) { Icon(Icons.Rounded.TouchApp, null, Modifier.size(23.dp), Hot); Column { Name("Tap along to time them"); Small(if (w.guess) "They move by a guess now." else "Then they move with the song.") } }
     else if (w.mine && w.synced) Choice(Icons.Rounded.TouchApp, "Time them again") { Nav.shut(); Nav.timing = s to w.lines.joinToString("\n") { it.text } }
     Choice(Icons.Rounded.ContentPaste, if (w.mine) "Edit the pasted lyrics" else "Paste lyrics") { Nav.open { Paste(s) } }
@@ -375,9 +377,9 @@ private fun DrawScope.light(t: TextLayoutResult, text: String, words: List<IntRa
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Name("Not in time with the song?")
-            Small(if (w.late == 0) (if (s.here.isEmpty() && com.nortch.music.cloud.mayAdd(c)) "Put it right once, for everyone." else "Put it right once, on this phone.") else "They come ${"%.1f".format(java.util.Locale.US, abs(w.late) / 1000f)} s ${if (w.late > 0) "later" else "earlier"} now.", lines = 2)
+            Small(if (w.heard && Lyrics.lateOf(s) == 0) "They're put on the voice in this song's file." else if (w.late == 0) (if (s.here.isEmpty() && com.nortch.music.cloud.mayAdd(c)) "Put it right once, for everyone." else "Put it right once, on this phone.") else "They come ${"%.1f".format(java.util.Locale.US, abs(w.late) / 1000f)} s ${if (w.late > 0) "later" else "earlier"} now.", lines = 2)
         }
-        if (w.late != 0) Tap(Icons.Rounded.Refresh, "As they were", tint = Soft, size = 21.dp) { Lyrics.move(s, 0) }
+        if (Lyrics.lateOf(s) != 0) Tap(Icons.Rounded.Refresh, "As they were", tint = Soft, size = 21.dp) { Lyrics.move(s, 0) }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Pill("Too early", Modifier.weight(1f)) { Lyrics.move(s, w.late + 200) }

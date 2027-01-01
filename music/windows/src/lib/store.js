@@ -33,6 +33,7 @@ export const prefs = kept("prefs", {
   fade: 0, // seconds songs overlap
   letters: "auto", // lyrics
   lyricSize: 1,
+  found: {}, // songs whose lyrics keep the times they were found with: { song: 1 }
   device: "",
   tray: true,
   mood: "none", // see sound.js

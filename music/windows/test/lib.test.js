@@ -298,3 +298,40 @@ test("the beats of a song", async () => {
   assert.equal(n, at.length);
   e(b, 1000); assert.ok(e(b, 9100).hit <= 1); assert.equal(e(null, 9200).there, false);
 });
+
+/* ---------- lyrics on the voice ---------- */
+const same = JSON.parse(readFileSync(new URL("../../cloud/ears-check.json", import.meta.url)));
+const bytes = (t) => { const b = Buffer.from(t, "base64"); return new Int8Array(b.buffer, b.byteOffset, b.length); };
+test("lyrics on the voice: the shared example", async () => {
+  const { fit, ready, sounds } = await import("../src/lib/hear.js");
+  for (const [w, want] of same.words) assert.equal(sounds(w).join(""), want, w);
+  const h = ready(bytes(same.heard));
+  for (const a of same.asks) {
+    const r = fit(h, a.lines, a.how, a.longer, a.late);
+    assert.deepEqual({ by: r.by, sure: Math.round(r.sure * 1e6) / 1e6, how: r.how, t: r.lines.map((l) => l.t), ws: r.lines.map((l) => l.ws || []) }, a.want);
+  }
+});
+test("lyrics on the voice: right where they're sung, or left alone", async () => {
+  const { fit, ready } = await import("../src/lib/hear.js"), h = ready(bytes(same.heard)), [first] = same.asks, off = (r) => Math.max(...r.lines.map((l, i) => Math.abs(l.t - same.sung[i][0])));
+  // A little off, or the file begins 4 seconds later: all on the voice, and every word, too.
+  assert.ok(off(fit(h, first.lines)) <= 20);
+  assert.ok(off(fit(h, first.lines.map((l) => ({ ...l, t: l.t - 3000 })), "timed", 3200)) <= 20);
+  assert.ok(Math.max(...fit(h, first.lines).lines.flatMap((l, i) => l.ws.map((t, k) => Math.abs(t - same.sung[i][k])))) <= 60);
+  // Moved by hand: every line by that much.
+  const on = fit(h, first.lines), set = fit(h, first.lines, "set", 0, on.by + 200);
+  assert.deepEqual(set.lines.map((l) => [l.t, ...l.ws]), on.lines.map((l) => [l.t + 200, ...l.ws.map((t) => t + 200)]));
+  assert.equal(set.by, on.by + 200);
+  // Another song's words, or hardly any: not sure, or nothing.
+  assert.ok(fit(h, first.lines.map((l, i) => ({ t: 0, text: ["zu", "you", "mmm la", "to do", "fa", "hi ho"][i % 6] })), "free").sure < 0.25);
+  assert.equal(fit(h, first.lines.slice(0, 3)), null);
+});
+test("the listener itself: the shared sound", async () => {
+  const { even, features, learned, listen } = await import("../src/lib/hear.js"), net = learned(readFileSync(new URL("../src/lib/hear.bin", import.meta.url)));
+  for (const { rate, want } of same.ears) {
+    const n = rate * 3, l = new Float32Array(n), r = new Float32Array(n), w = 2 * Math.PI;
+    for (let i = 0; i < n; i++) { const s = i / rate, a = (0.3 * Math.sin(w * 220 * s) * (1 + Math.sin(w * 3 * s))) / 2; l[i] = a + 0.1 * Math.sin(w * 1310 * s); r[i] = a + 0.05 * Math.sin(w * 523 * s * (1 + s / 9)); }
+    const got = listen(even(features(l, r, rate)), net), is = bytes(want);
+    assert.equal(got.length, is.length);
+    assert.ok(got.every((v, i) => Math.abs(v - is[i]) <= 1));
+  }
+});

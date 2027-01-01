@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MicVocal, MoreHorizontal, RotateCcw } from "lucide-react";
 import { dropLyrics, saveLyrics } from "../lib/cloud.js";
 import { deck, pace, seek, toggle, where } from "../lib/player.js";
-import { another, lookAgain, lyrics } from "../lib/lyrics.js";
+import { another, asFound, lookAgain, lyrics } from "../lib/lyrics.js";
 import { lineAt, openLyrics, singable, toLrc } from "../lib/lrc.js";
 import { prefs, toast } from "../lib/store.js";
 import { ask, calm, openMenu, shut, spring, sure, Tap } from "./bits.jsx";
@@ -12,7 +12,7 @@ import { openCard, singing } from "./Sing.jsx";
 const LETTERS = { auto: "Letters: automatic", latin: "Letters: English", mixed: "Letters: Tamil + English words", native: "Letters: as written", both: "Letters: both" };
 export function Lyrics({ s }) {
   const l = lyrics.use();
-  const size = prefs.use((p) => p.lyricSize), mode = prefs.use((p) => p.letters);
+  const size = prefs.use((p) => p.lyricSize), mode = prefs.use((p) => p.letters), raw = prefs.use((p) => !!p.found[s.id]);
   const paste = () => ask(<Paste s={s} />);
   const text = l.shown && (l.shown.synced ? l.shown.lines.map((x) => x.text).join("\n") : l.shown.plain);
   const lines = l.shown ? (l.shown.synced ? l.shown.lines.map((x) => x.text) : l.shown.plain.split("\n")) : [];
@@ -24,6 +24,7 @@ export function Lyrics({ s }) {
     ...(l.mine ? [["", "Remove my lyrics", () => sure("Remove these lyrics?", "They go away for everyone in your cloud. The app then looks online for others.", "Remove", () => dropLyrics(s.id))]] : []),
     ...(!l.mine && l.others > 0 ? [["", "Not right, try another", another]] : []),
     ...(!l.mine ? [["", "Look online again", lookAgain]] : []),
+    ...(l.shown?.heard || raw ? [["", raw ? "Put them on the voice again" : "Not in time? Use the times as found", () => asFound(s, !raw)]] : []),
     ...(l.modes?.length ? [null, ...l.modes.map((m) => ["", `${m === mode ? "\u2713 " : ""}${LETTERS[m]}`, () => prefs.set({ letters: m })])] : []),
     null,
     ["", "Bigger", () => prefs.set({ lyricSize: Math.min(1.6, size + 0.15) })],

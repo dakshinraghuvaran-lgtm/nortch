@@ -115,7 +115,7 @@ async function ready() {
   const id = Q.peek(queue.get(), true);
   if (!id || id === B.id || id === preparing || id === queue.get().now) return;
   preparing = id;
-  try { await load(B, id); } catch { /* asked again when it's its turn */ }
+  try { await load(B, id); import("./lyrics.js").then((l) => l.soon(songOf(id))); } catch { /* asked again when it's its turn */ }
   preparing = null;
 }
 

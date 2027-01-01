@@ -435,6 +435,7 @@ abstract class Shots {
     @Test fun lyricsMiddle() = shot("lyrics-middle", full = true, wait = 1500) { words(); at(9500); Nav.side = "lyrics" }
     @Test fun lyricsWords() = shot("lyrics-words", full = true, wait = 1500) { words(true); at(9900); Nav.side = "lyrics" }
     /** Too early or too late: put right by hand. */
+    @Test fun lyricsHeard() = sheet("lyrics-heard") { remember { words(); Lyrics.state.value = Lyrics.state.value.copy(heard = true, late = 320); Deck.state.value = DeckState("s4", true, false, listOf("s4"), 0, "Road trip"); at(9500) }; LyricsMenu(demo().song.getValue("s4")) }
     @Test fun lyricsTime() = sheet("lyrics-time") { remember { words(); Deck.state.value = DeckState("s4", true, false, listOf("s4"), 0, "Road trip"); at(9500) }; LyricsMenu(demo().song.getValue("s4")) }
     @Test fun lyricsDots() = shot("lyrics-dots", full = true, wait = 1500) { words(); at(22300); Nav.side = "lyrics" }
     /** The lines right after the song moved on: each one a little later than the one above. */

@@ -1,5 +1,6 @@
 package com.nortch.music.words
 
+import android.util.Log
 import androidx.compose.runtime.Immutable
 import com.google.firebase.firestore.ListenerRegistration
 import com.nortch.app.lyrics.Hit
@@ -11,13 +12,19 @@ import com.nortch.app.lyrics.Translit
 import com.nortch.music.Prefs
 import com.nortch.music.app
 import com.nortch.music.cloud.Cloud
+import com.nortch.music.cloud.Files
 import com.nortch.music.cloud.Song
+import com.nortch.music.play.Hear
+import com.nortch.music.play.Hear.How
 import com.nortch.music.work
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -27,7 +34,8 @@ import org.json.JSONObject
     val song: String? = null, val state: String = "none", val lines: List<LLine> = emptyList(), val plain: String = "", val source: String = "",
     val mine: Boolean = false, val others: Int = 0, val modes: List<String> = emptyList(),
     /** Timed by a guess: nobody tapped along yet. */ val guess: Boolean = false,
-    /** How much later somebody put them (ms); [lines] have it already. */ val late: Int = 0,
+    /** How much later they come than they were found (ms): put there by hand, or heard; [lines] have it already. */ val late: Int = 0,
+    /** They were put on the voice of this very file ([Ears]). */ val heard: Boolean = false,
 ) { val synced get() = lines.isNotEmpty() }
 
 private const val DAY = 86_400_000L
@@ -95,7 +103,7 @@ object Lyrics {
                 val got = runCatching { find(s) }.getOrNull() ?: continue
                 keep(s, got)
                 // (Gently: these are other people's servers.)
-                kotlinx.coroutines.delay(2500)
+                delay(2500)
             }
         }
     }
@@ -160,9 +168,15 @@ object Lyrics {
         if (song?.id == s.id) { found = new; put() }
     }
 
-    private class Kind(val script: String, val lines: List<LLine>, val plain: String, val plainEn: String, val source: String) {
+    private class Kind(val script: String, val lines: List<LLine>, val plain: String, val plainEn: String, val source: String, /** The timed lines of another recording: these are its words. */ val far: List<LLine> = emptyList(), /** How long their song is (seconds; 0: nobody knows). */ val dur: Double = 0.0) {
         val all by lazy { if (lines.isNotEmpty()) lines.joinToString(" ") { it.text } else plain }
         val foreign get() = plainEn.isNotEmpty() || lines.any { it.en.isNotEmpty() }
+    }
+    private fun kind(h: Hit, fits: Boolean): Kind {
+        if (!h.synced) return kind(emptyList(), h.plain, h.source)
+        if (fits) return kind(h.lines, "", h.source).let { Kind(it.script, it.lines, "", "", it.source, dur = h.dur) }
+        // Another recording: the words are right, the timings aren't (unless they turn out to be: Ears).
+        return kind(emptyList(), h.lines.joinToString("\n") { it.text }, h.source).let { Kind(it.script, emptyList(), it.plain, it.plainEn, it.source, h.lines, h.dur) }
     }
     private fun kind(lines: List<LLine>, plain: String, source: String): Kind {
         val all = if (lines.isNotEmpty()) lines.joinToString(" ") { it.text } else plain
@@ -178,7 +192,7 @@ object Lyrics {
             val l = openLyrics(m)
             // Only words: they move by a guess, until someone taps along.
             val guess = if (l.isEmpty()) spread(m, s.ms) else emptyList()
-            state.value = Words(s.id, "found", late(s, l.ifEmpty { guess }), if (l.isEmpty()) m.trim() else "", "you", mine = true, guess = guess.isNotEmpty(), late = lateOf(s))
+            give(s, Words(s.id, "found", l.ifEmpty { guess }, if (l.isEmpty()) m.trim() else "", "you", mine = true, guess = guess.isNotEmpty()), guess, if (guess.isEmpty()) How.TIMED else How.FREE, 0.0)
             return
         }
         val f = found ?: return
@@ -186,22 +200,64 @@ object Lyrics {
         val hits = right(s, f)
         val skip = f.skip.coerceIn(0, (hits.size - 1).coerceAtLeast(0))
         val kinds = (if (skip > 0) listOf(hits[skip]) else hits).mapNotNull { h ->
-            when {
-                h.synced && LyricFind.timingFits(q, h) -> kind(h.lines, "", h.source)
-                // Another recording: the words are right, the timings aren't.
-                h.synced -> kind(emptyList(), h.lines.joinToString("\n") { it.text }, h.source)
-                h.plain.isNotEmpty() -> kind(emptyList(), h.plain, h.source)
-                else -> null
-            }
+            if (h.synced || h.plain.isNotEmpty()) kind(h, h.synced && LyricFind.timingFits(q, h)) else null
         }
         val shown = pick(kinds, Prefs.letters.value)
         if (song?.id != s.id) return
-        state.value = shown?.copy(lines = late(s, shown.lines), song = s.id, state = "found", others = hits.size - 1, late = lateOf(s))
-            ?: Words(s.id, if (hits.any { it.instrumental }) "instrumental" else if (f.offline) "offline" else "none")
+        if (shown == null) { ear?.cancel(); state.value = Words(s.id, if (hits.any { it.instrumental }) "instrumental" else if (f.offline) "offline" else "none"); return }
+        val k = shown.of
+        give(s, shown.w.copy(song = s.id, state = "found", others = hits.size - 1), shown.rows, if (k.lines.isNotEmpty()) How.TIMED else if (k.far.isNotEmpty()) How.FAR else How.FREE, if (k.dur > 0 && s.ms > 0) s.ms - k.dur * 1000 else 0.0)
     }
 
+    /* ---------------- on the voice of this file ---------------- */
+
+    private var ear: Job? = null
+    /** Shows them as they were found, and as soon as the song was listened to, where they're sung in it. [rows]: the lines to find in the song, when they have no times of their own. */
+    private fun give(s: Song, found: Words, rows: List<LLine>, how: How, longer: Double) {
+        ear?.cancel()
+        val by = lateOf(s)
+        val w = found.copy(lines = if (found.guess) found.lines else late(s, found.lines), late = by)
+        val lines = if (how == How.TIMED) found.lines else rows
+        val way = if (how == How.TIMED && by != 0) How.SET else how
+        if (asFound(s) || lines.isEmpty()) { state.value = w; return }
+        Ears.known(s, lines, way, longer, by)?.let { state.value = fitted(w, it); return }
+        state.value = w
+        ear = work.launch(Dispatchers.IO) {
+            // (The music comes first: what's played now is on its way, too.)
+            if (!Files.whole(Files.uriOf(s))) delay(6000)
+            val got = try { Ears.place(s, lines, way, longer, by) } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("ears", e.toString()); null } ?: return@launch
+            synchronized(this@Lyrics) { if (isActive && song?.id == s.id && state.value == w) state.value = fitted(w, got) }
+        }
+    }
+    private fun fitted(w: Words, f: Hear.Fit) = when {
+        f.how != How.FREE -> w.copy(lines = f.lines, plain = "", late = f.by, heard = true)
+        // Words nobody timed: they move only when it's rather sure where they're sung.
+        f.sure >= 0.25 -> w.copy(lines = f.lines, guess = true, heard = true, late = 0)
+        else -> w
+    }
+    /** Somebody wants the times as they were found, for a song where listening got it wrong. */
+    fun asFound(s: Song) = Prefs.get("found ${s.id}") != null
+    fun asFound(s: Song, on: Boolean) { Prefs.put("found ${s.id}", if (on) "1" else null); work.launch { put() } }
+
+    private var next: Job? = null
+    /** The song that comes next: its words are looked up and it's listened to now, so they're right from the first line. */
+    fun soon(s: Song?) {
+        next?.cancel()
+        if (s == null || song == null || s.id == song?.id || asFound(s)) return
+        next = work.launch(Dispatchers.IO) {
+            delay(15_000)
+            if (!file(s).exists() && Cloud.online.value) runCatching { find(s) }.getOrNull()?.let { keep(s, it) }
+            // (It's on its way: Files.ahead.)
+            var n = 0
+            while (!Files.whole(Files.uriOf(s))) { if (++n > 20) return@launch; delay(5000) }
+            try { Ears.hear(s) } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("ears", e.toString()) }
+        }
+    }
+
+    /** [rows]: words without times, line by line, as they're shown (those of another recording with its times). */
+    private class Shown(val w: Words, val of: Kind, val rows: List<LLine>)
     /** Which to show, and in which letters. "auto": Tamil in Tamil, other scripts in English letters. */
-    private fun pick(all: List<Kind>, script: String): Words? {
+    private fun pick(all: List<Kind>, script: String): Shown? {
         val native = all.filter { it.script == "native" }
         val text = native.joinToString(" ") { it.all }
         val tamil = Translit.hasTamil(text)
@@ -215,17 +271,18 @@ object Lyrics {
         fun plain(f: (String, String) -> String) = if (c.plain.isEmpty()) "" else c.plain.lines().mapIndexed { i, l -> f(l, en.getOrElse(i) { "" }) }.joinToString("\n")
         val convert = c.script == "native" || Translit.hasIndic(c.all) || c.foreign
         val f = { t: String, e: String -> if (to == "mixed" && Translit.hasTamil(t)) Translit.toMixed(t) else latin(t, e) }
-        val lines = when {
-            !convert || to == "native" -> c.lines
-            to == "both" -> c.lines.map { it.copy(sub = under(it.text, it.en)) }
-            else -> c.lines.map { it.copy(text = f(it.text, it.en)) }
+        fun lines(l: List<LLine>) = when {
+            !convert || to == "native" -> l
+            to == "both" -> l.map { it.copy(sub = under(it.text, it.en)) }
+            else -> l.map { it.copy(text = f(it.text, it.en)) }
         }
+        val rows = if (c.plain.isEmpty()) emptyList() else c.plain.lines().mapIndexed { i, l -> (c.far.getOrNull(i) ?: LLine(0, l)).copy(text = l.trim(), en = en.getOrElse(i) { "" }) }.filter { it.text.isNotEmpty() }
         val words = when {
             !convert || to == "native" -> c.plain
             to == "both" -> plain { l, e -> under(l, e).let { if (it.isEmpty()) l else "$l\n$it" } }
             else -> plain(f)
         }
-        return Words(lines = lines, plain = words, source = c.source, modes = modes)
+        return Shown(Words(lines = lines(c.lines), plain = words, source = c.source, modes = modes), c, lines(rows))
     }
 
     /** Null when nobody could be asked. */

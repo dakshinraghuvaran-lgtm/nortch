@@ -87,7 +87,7 @@ object Deck {
                 if (e.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) Beat.run(p.isPlaying, p.playbackParameters.speed)
                 if (e.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                     main.removeCallbacks(beat)
-                    if (p.isPlaying) { last = SystemClock.elapsedRealtime(); main.post(beat); goOn(); p.nextMediaItemIndex.let { n -> Files.ahead(if (n < 0) emptyList() else (n until minOf(n + 2, p.mediaItemCount)).map { p.getMediaItemAt(it).mediaId }) } } else tick()
+                    if (p.isPlaying) { last = SystemClock.elapsedRealtime(); main.post(beat); goOn(); p.nextMediaItemIndex.let { n -> if (n < 0) emptyList() else (n until minOf(n + 2, p.mediaItemCount)).map { p.getMediaItemAt(it).mediaId } }.let { Files.ahead(it); com.nortch.music.words.Lyrics.soon(Cloud.now.song[it.firstOrNull()]) } } else tick()
                     tell()
                     save()
                 }

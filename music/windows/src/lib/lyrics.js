@@ -7,16 +7,18 @@ import { cloud, watchLyrics } from "./cloud.js";
 import { openLyrics, spread } from "./lrc.js";
 import { getting, saved } from "./files.js";
 import { forgetBook } from "./find.js";
+import { heard, place, placed } from "./ears.js";
 import { pickLyrics } from "../../../../src/lib/lyricsPick.js";
 
 const call = (cmd, args) => (window.__TAURI_INTERNALS__ ? import("@tauri-apps/api/core").then((t) => t.invoke(cmd, args)) : window.__findLyrics ? window.__findLyrics(args) : Promise.reject(new Error("only in the app")));
 const box = () => caches.open("nm-lyrics");
 const at = (id) => `https://nortch.local/lyrics/${id}`;
 const DAY = 864e5;
-/** How they were found. Ones from before (only one service asked) are looked up again when the song plays. */
-const WAY = 2;
+/** How they were found. Ones from before (now with how long their song was) are looked up again when the song plays. */
+const WAY = 3;
 
-/** song, state: load | found | none | offline | instrumental, shown: { synced, lines, plain, source }, mine, others, modes */
+/** (shown.guess: nobody timed them; shown.heard: they were put on the voice of this file.)
+ *  song, state: load | found | none | offline | instrumental, shown: { synced, lines, plain, source }, mine, others, modes */
 export const lyrics = store({ song: null, state: "none", shown: null });
 let stop = null, found = null, mine = null, turn = 0;
 
@@ -91,12 +93,55 @@ function put() {
     const guess = l.synced ? [] : spread(l.plain, song()?.ms);
     if (guess.length) l = { ...l, synced: true, lines: guess, guess: true };
     const pasted = { ...l, source: "you", script: /[\u0B80-\u0BFF]/.test(mine.body) ? "native" : "latin" };
-    return lyrics.set({ state: "found", shown: late(pasted), mine: true, others: 0, modes: [] });
+    return give({ state: "found", mine: true, others: 0, modes: [] }, pasted);
   }
   if (!found) return;
   const hits = found.hits.slice(found.skip || 0);
   const { shown, modes } = pickLyrics(found.skip ? hits.slice(0, 1) : hits, prefs.get().letters);
-  lyrics.set({ state: shown ? "found" : found.instrumental ? "instrumental" : found.offline ? "offline" : "none", shown: late(shown), mine: false, others: found.hits.length - 1, modes });
+  give({ state: shown ? "found" : found.instrumental ? "instrumental" : found.offline ? "offline" : "none", mine: false, others: found.hits.length - 1, modes }, shown);
+}
+
+/* ---------- on the voice of this file ---------- */
+
+let giving = 0;
+/** Shows them as they were found, and as soon as the song was listened to, where they're sung in it. */
+function give(rest, found) {
+  const s = song(), k = ++giving, shown = late(found), how = s && shown && way(s, found);
+  if (!how) return lyrics.set({ ...rest, shown });
+  const now = placed(s, ...how);
+  if (now !== undefined) return lyrics.set({ ...rest, shown: fitted(shown, now) });
+  lyrics.set({ ...rest, shown });
+  place(s, ...how).then((got) => { if (k === giving && lyrics.get().song === s.id) lyrics.set({ shown: fitted(shown, got) }); }, (e) => console.warn("ears", e));
+}
+/** What's known about their times: [lines, how, how much longer (ms) this file is than theirs, how much later somebody put them], for fit() in hear.js. */
+function way(s, l) {
+  if (prefs.get().found[s.id]) return null;
+  const longer = s.ms && l.dur ? s.ms - l.dur * 1000 : 0;
+  if (l.guess) return [l.lines, "free"];
+  if (l.synced) return [l.lines, s.late ? "set" : "timed", longer, s.late || 0];
+  const rows = (l.rows || []).filter((r) => r.text);
+  // (With English letters under each line they're shown as they are.)
+  if (!rows.length || l.script === "both") return null;
+  const far = (l.far || []).filter((x) => x.text.trim());
+  return far.length === rows.length ? [far.map((x, i) => ({ t: x.t, text: rows[i].show })), "far", longer, s.late || 0] : [rows.map((r) => ({ t: 0, text: r.show })), "free"];
+}
+function fitted(l, got) {
+  if (!got) return l;
+  // Words nobody timed: they move only when it's rather sure where they're sung.
+  if (got.how === "free") return got.sure < 0.25 ? l : { ...l, synced: true, lines: got.lines, guess: true, heard: true };
+  return { ...l, synced: true, lines: got.lines, heard: true };
+}
+/** The times as they were found, for a song where listening got it wrong; and back. */
+export function asFound(s, on) {
+  const { [s.id]: _, ...rest } = prefs.get().found;
+  prefs.set({ found: on ? { ...rest, [s.id]: 1 } : rest });
+  put();
+}
+/** The song that comes next: its words are looked up and it's listened to now, so they're right from the first line. */
+export async function soon(s) {
+  if (!s || !lyrics.get().song || prefs.get().found[s.id]) return;
+  try { if (navigator.onLine && !(await (await box()).match(at(s.id)))) await find(s); } catch { /* when it plays */ }
+  await heard(s).catch((e) => console.warn("ears", e));
 }
 let letters = prefs.get().letters;
 prefs.sub(() => { if (prefs.get().letters !== letters) { letters = prefs.get().letters; put(); } });

@@ -176,7 +176,7 @@ object Files {
         // The words too, to have them without internet.
         com.nortch.music.words.Lyrics.fetch(new)
     }
-    private fun may() = Cloud.online.value && (Cloud.free.value || !Prefs.wifi.value)
+    fun may() = Cloud.online.value && (Cloud.free.value || !Prefs.wifi.value)
     /** Every song of the cloud stays on this phone (Settings): the ones that are missing, while there's room. On Wi-Fi. */
     fun keepAll(all: List<Song>) {
         if (!Prefs.all.value || !Cloud.free.value || !Cloud.online.value) return

@@ -29,6 +29,11 @@ struct Variant {
     #[serde(skip_serializing_if = "Option::is_none")]
     plain_en: Option<String>,
     source: String,
+    /// How long the song is that they were timed for (seconds; 0: nobody knows).
+    dur: f64,
+    /// The timed lines of another recording: the page listens whether they fit this file after all (ears.js).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    far: Vec<Line>,
 }
 
 fn variant(mut lines: Vec<Line>, plain: String, source: &str) -> Variant {
@@ -44,7 +49,7 @@ fn variant(mut lines: Vec<Line>, plain: String, source: &str) -> Variant {
             plain_en = Some(plain.lines().map(|l| romanize::line(l, ja).unwrap_or_else(|| l.to_string())).collect::<Vec<_>>().join("\n"));
         }
     }
-    Variant { script: script_of(&all), synced, lines, plain, plain_en, source: source.into() }
+    Variant { script: script_of(&all), synced, lines, plain, plain_en, source: source.into(), dur: 0.0, far: Vec::new() }
 }
 
 /// Everyone is asked, and what they say is compared (crowd.rs). The first good answer is sent at once
@@ -77,10 +82,11 @@ fn variants(song: &Song, hits: &[Hit]) -> Vec<Variant> {
         .filter(|h| lyric_find::cost(song, h).is_some())
         .filter_map(|h| {
             if h.synced() && lyric_find::timing_fits(song, h) {
-                Some(variant(h.lines.clone(), String::new(), h.source()))
+                Some(Variant { dur: h.dur, ..variant(h.lines.clone(), String::new(), h.source()) })
             } else if h.synced() {
                 // Another recording: the words are right, the timings aren't.
-                Some(variant(Vec::new(), h.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n"), h.source()))
+                let words = variant(Vec::new(), h.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n"), h.source());
+                Some(Variant { dur: h.dur, far: h.lines.clone(), ..words })
             } else {
                 (!h.plain.is_empty()).then(|| variant(Vec::new(), h.plain.clone(), h.source()))
             }
