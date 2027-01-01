@@ -18,6 +18,7 @@ import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.View
 import android.widget.RemoteViews
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.media3.session.MediaButtonReceiver
@@ -31,6 +32,7 @@ import com.nortch.music.cloud.both
 import com.nortch.music.play.Deck
 import com.nortch.music.ui.Love
 import com.nortch.music.ui.colorsFor
+import com.nortch.music.ui.melt
 import com.nortch.music.ui.today
 import com.nortch.music.words.FACES
 import com.nortch.music.words.Lyrics
@@ -50,7 +52,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /** The song on the home screen, on glass: its name, the line that's sung, a hello, and the buttons. */
-class Widget : AppWidgetProvider() {
+open class Widget : AppWidgetProvider() {
     override fun onUpdate(c: Context, m: AppWidgetManager, ids: IntArray) = update(true)
     override fun onAppWidgetOptionsChanged(c: Context, m: AppWidgetManager, id: Int, b: Bundle) = update(true)
     override fun onReceive(c: Context, i: Intent) {
@@ -72,22 +74,22 @@ class Widget : AppWidgetProvider() {
     }
 
     companion object {
-        private const val OURS = "com.nortch.music.widget."
+        internal const val OURS = "com.nortch.music.widget."
         /** One thing after the other, in order. */
-        private val lane = Dispatchers.Default.limitedParallelism(1)
+        internal val lane = Dispatchers.Default.limitedParallelism(1)
         /** What's on each of them. (Only on [lane].) */
         private class Shown(val plan: Plan, val face: Face) { var side = 0; var text: String? = null }
         private val shown = HashMap<Int, Shown>()
         private var was = ""
         private var wasKeys = ""
         /** Words that are there for a moment instead of anything else. */
-        private var moment: Pair<String, String>? = null
+        internal var moment: Pair<String, String>? = null
 
         /* ---------------- how it looks ---------------- */
 
-        /** clear | wall | song | night | milk, or "#rrggbb". The pink ones are only for the two. */
-        fun colors(c: Known) = listOfNotNull("song", "clear", "wall".takeIf { Build.VERSION.SDK_INT >= 27 }, "night", "milk") + colorsFor(c).drop(1)
-        fun color(c: Known) = Prefs.get("widget color")?.takeIf { it in colors(c) } ?: if (c.gift?.look == "pink") "#ff8fb1" else "song"
+        /** art (the cover's own colors) | clear | wall | song | night | milk, or "#rrggbb". The pink ones are only for the two. */
+        fun colors(c: Known) = listOfNotNull("art", "song", "clear", "wall".takeIf { Build.VERSION.SDK_INT >= 27 }, "night", "milk") + colorsFor(c).drop(1)
+        fun color(c: Known) = Prefs.get("widget color")?.takeIf { it in colors(c) } ?: if (c.gift?.look == "pink") "#ff8fb1" else "art"
         fun thick() = Prefs.get("widget thick")?.toFloatOrNull() ?: 0.45f
         fun sings() = Prefs.get("widget words") != "no"
         fun set(k: String, v: String) { Prefs.put("widget $k", v); update(true) }
@@ -106,10 +108,11 @@ class Widget : AppWidgetProvider() {
             val (wall, light) = if (color == "clear" || color == "wall") wall() else 0 to false
             return Face(
                 s?.title ?: "Toggle", s?.artist?.ifEmpty { null } ?: if (s == null) "Tap to open" else "", s?.ms ?: 0, cover,
-                if (both(c)) own else hex ?: if (color == "song" && s != null) s.color else own,
-                when (color) { "clear" -> null; "wall" -> wall; "song" -> s?.color ?: own; "night" -> 0xFF14121A.toInt(); "milk" -> 0xFFFFFFFF.toInt(); else -> hex },
+                if (both(c)) own else hex ?: if ((color == "song" || color == "art") && s != null) s.color else own,
+                when (color) { "clear" -> null; "wall" -> wall; "song", "art" -> s?.color ?: own; "night" -> 0xFF14121A.toInt(); "milk" -> 0xFFFFFFFF.toInt(); else -> hex },
                 when (color) { "clear" -> 0.05f + 0.35f * thick; "night" -> 0.35f + 0.6f * thick; "milk" -> 0.4f + 0.55f * thick; else -> 0.25f + 0.7f * thick }, color == "milk" || color == "clear" && light,
                 (if (on) FACES["dance"] else FACES[if (both(c)) "cute" else "hi"])!!.first, if (color == "milk" || color == "clear" && light) 0xFFE5484D.toInt() else own,
+                if (color == "art" && cover != null) melt(cover).asAndroidBitmap() else null,
             )
         }
         /** When nothing is sung: a hello. (Hers are the ones somebody wrote for her.) */
@@ -121,21 +124,22 @@ class Widget : AppWidgetProvider() {
 
         /* ---------------- drawing it ---------------- */
 
-        private fun ids(m: AppWidgetManager) = m.getAppWidgetIds(ComponentName(app, Widget::class.java)) ?: IntArray(0)
+        private fun ids(m: AppWidgetManager, k: Class<*>) = m.getAppWidgetIds(ComponentName(app, k)) ?: IntArray(0)
+        private fun ids(m: AppWidgetManager) = ids(m, Widget::class.java) + ids(m, WordsWidget::class.java)
         /** How large the home screen shows it, in dp. */
-        private fun size(m: AppWidgetManager, id: Int): Pair<Int, Int> = m.getAppWidgetOptions(id).let { o ->
+        internal fun size(m: AppWidgetManager, id: Int): Pair<Int, Int> = m.getAppWidgetOptions(id).let { o ->
             val side = app.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
             val w = o.getInt(if (side) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
             val h = o.getInt(if (side) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
             (if (w > 0) w else 320) to (if (h > 0) h else 72)
         }
-        internal fun plan(c: Known, w: Int, h: Int, sung: Boolean = true): Plan {
+        /** How many pixels a dp has on it: as sharp as the screen, but never more than a home screen takes. */
+        internal fun sharp(w: Int, h: Int): Float {
             val u = app.resources.displayMetrics.density
-            // (As sharp as the screen, but never more than a home screen takes.)
             val max = app.resources.displayMetrics.run { widthPixels.toLong() * heightPixels } * 0.9
-            val z = min(1.0, Math.sqrt(max / (w * u * h * u).toDouble())).toFloat()
-            return Plan((w * u * z).toInt().coerceAtLeast(60), (h * u * z).toInt().coerceAtLeast(40), u * z, sung, both(c))
+            return u * min(1.0, Math.sqrt(max / (w * u * h * u).toDouble())).toFloat()
         }
+        internal fun plan(c: Known, w: Int, h: Int, sung: Boolean = true, words: Boolean = false): Plan = sharp(w, h).let { u -> Plan((w * u).toInt().coerceAtLeast(60), (h * u).toInt().coerceAtLeast(40), u, sung, both(c), words) }
 
         /** Everything on it, for one size. */
         internal fun make(c: Known, x: Plan, f: Face, song: String?, on: Boolean, text: Pair<String, String>?, side: Int = 0): RemoteViews {
@@ -167,7 +171,7 @@ class Widget : AppWidgetProvider() {
                 val k = x.keys.getOrNull(i)
                 v.setViewVisibility(KEYS[i], if (k == null) View.GONE else View.VISIBLE)
                 if (k == null) continue
-                val big = (if (k == "play") x.drop * 1.06f else if (k == "love") x.drop * 0.84f else (if (x.kind == "page") 27 else 24) * x.u) * z
+                val big = (if (k == "play") x.drop * 1.06f else if (k == "love") x.drop * 0.84f else (if (x.kind == "page") 27 else if (x.kind == "words") 23 else 24) * x.u) * z
                 val across = ((cell - big) / 2).toInt().coerceAtLeast(0)
                 val up = ((x.row.height() * z - big) / 2).toInt().coerceAtLeast(0)
                 v.setViewPadding(KEYS[i], across, up, across, up)
@@ -198,13 +202,15 @@ class Widget : AppWidgetProvider() {
 
         /** Whether this phone's home screen lets an app offer its widget (Android 8 and later). */
         fun canAsk() = Build.VERSION.SDK_INT >= 26 && AppWidgetManager.getInstance(app)?.isRequestPinAppWidgetSupported == true
-        fun ask() { if (Build.VERSION.SDK_INT >= 26) AppWidgetManager.getInstance(app)?.requestPinAppWidget(ComponentName(app, Widget::class.java), null, null) }
+        fun ask(k: Class<*> = Widget::class.java) { if (Build.VERSION.SDK_INT >= 26) AppWidgetManager.getInstance(app)?.requestPinAppWidget(ComponentName(app, k), null, null) }
         fun there() = runCatching { ids(AppWidgetManager.getInstance(app)).isNotEmpty() }.getOrDefault(false)
 
         /** Puts on the home screen what's new. [all]: also what should be there already. (On the screen's thread.) */
         fun update(all: Boolean = false) {
             val m = AppWidgetManager.getInstance(app) ?: return
+            More.update(all)
             val ids = runCatching { ids(m) }.getOrDefault(IntArray(0))
+            val words = runCatching { ids(m, WordsWidget::class.java) }.getOrDefault(IntArray(0))
             if (ids.isEmpty()) { was = ""; Singing.stop(); return }
             val c = Cloud.now
             val d = Deck.state.value
@@ -218,12 +224,12 @@ class Widget : AppWidgetProvider() {
             if (all || key != was) {
                 was = key; wasKeys = keys
                 work.launch(lane) {
-                    val cover = s?.cover?.let { p -> withTimeoutOrNull(2500) { runCatching { Files.coverBitmap(p) }.getOrNull() } } ?: s?.takeIf { it.cover == null }?.let { Lettered.picture(it) }
+                    val cover = picture(s)
                     // (It's still coming from the cloud: again when it's there.)
                     if (cover == null && s?.cover != null) work.launch { if (runCatching { Files.coverBitmap(s.cover) }.getOrNull() != null) main.post { if (was == key) update(true) } }
                     shown.keys.retainAll(sizes.keys)
                     for ((id, z) in sizes) runCatching {
-                        val x = plan(c, z.first, z.second, has)
+                        val x = plan(c, z.first, z.second, has, id in words)
                         val f = face(c, s, cover, on = d.on)
                         val side = shown[id]?.side ?: 0
                         m.updateAppWidget(id, make(c, x, f, s?.id, d.on, now, side))
@@ -241,6 +247,13 @@ class Widget : AppWidgetProvider() {
                 }
             }
             Singing.go()
+        }
+
+        /** What a song looks like; the app's own picture when nothing was played yet. null: it's still coming. */
+        internal suspend fun picture(s: Song?): Bitmap? = when {
+            s == null -> android.graphics.BitmapFactory.decodeResource(app.resources, R.drawable.widget_hello)
+            s.cover == null -> Lettered.picture(s)
+            else -> withTimeoutOrNull(2500) { runCatching { Files.coverBitmap(s.cover) }.getOrNull() }
         }
 
         /** The next line slides in. null: nothing is sung. */
@@ -268,7 +281,7 @@ class Widget : AppWidgetProvider() {
         /* ---------------- its buttons ---------------- */
 
         /** The one of the two that isn't me. */
-        private fun other(c: Known): Member? = (c.gift?.from ?: c.gifts.keys.firstOrNull { !it.startsWith("@") }).let { id -> c.people.firstOrNull { it.id == id } }
+        internal fun other(c: Known): Member? = (c.gift?.from ?: c.gifts.keys.firstOrNull { !it.startsWith("@") }).let { id -> c.people.firstOrNull { it.id == id } }
         private fun love() {
             val c = Cloud.now
             val to = other(c) ?: return
@@ -277,10 +290,12 @@ class Widget : AppWidgetProvider() {
             else if (Love.hug(to)) dearly("sent", (0..9).random(), c.gift?.nick.orEmpty(), name) to FACES["hug"]!!.first
             else "$name is still hugginggg" to FACES["cute"]!!.first
             // (Instead of the line, for a moment.)
-            Singing.pause(4200)
-            main.postDelayed({ moment = null; Singing.go() }, 4200)
+            val sings = there()
+            if (sings) Singing.pause(4200)
+            More.update()
+            main.postDelayed({ moment = null; if (sings) Singing.go(); More.update() }, 4200)
         }
-        private fun open(code: Int, side: String): PendingIntent = PendingIntent.getActivity(app, code, Intent(app, MainActivity::class.java).putExtra("now", side.isNotEmpty()).putExtra("side", side), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        internal fun open(code: Int, side: String): PendingIntent = PendingIntent.getActivity(app, code, Intent(app, MainActivity::class.java).putExtra("now", side.isNotEmpty()).putExtra("side", side), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         /** The same as a headset's button: it also starts the music with the app closed. (Only play works this way, Media3 drops the others.) */
         fun play(): PendingIntent = PendingIntent.getBroadcast(app, 5, Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(ComponentName(app, MediaButtonReceiver::class.java)).putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
@@ -288,7 +303,7 @@ class Widget : AppWidgetProvider() {
 
         private var kept: Song? = null
         private fun keep(s: Song) { if (s == kept) return; kept = s; Prefs.put("widget song", JSONObject().put("i", s.id).put("t", s.title).put("a", s.artist).put("c", s.cover).put("o", s.color).put("m", s.ms).toString()) }
-        private fun last(): Song? = kept ?: runCatching { JSONObject(Prefs.get("widget song")!!).run { Song(getString("i"), getString("t"), getString("a"), ms = getLong("m"), cover = optString("c").ifEmpty { null }, color = getInt("o")) } }.getOrNull()?.also { kept = it }
+        internal fun last(): Song? = kept ?: runCatching { JSONObject(Prefs.get("widget song")!!).run { Song(getString("i"), getString("t"), getString("a"), ms = getLong("m"), cover = optString("c").ifEmpty { null }, color = getInt("o")) } }.getOrNull()?.also { kept = it }
     }
 }
 

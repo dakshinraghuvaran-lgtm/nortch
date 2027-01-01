@@ -32,18 +32,19 @@ import kotlin.math.min
 internal class Inks(val main: Int, val soft: Int, /** Text faces. */ val hot: Int, /** Behind the letters, so they can be read on any picture. */ val shade: Int)
 
 /** Where everything is on a widget of this size (in pixels). [u]: pixels in one dp. */
-internal class Plan(val w: Int, val h: Int, val u: Float, /** The song has lines: they get more room than its name. */ val sung: Boolean, two: Boolean) {
+internal class Plan(val w: Int, val h: Int, val u: Float, /** The song has lines: they get more room than its name. */ val sung: Boolean, two: Boolean, /** The one where the lyrics have nearly all of it. */ words: Boolean = false) {
     private val wide = w / u
     private val high = h / u
-    /** bar: one row; low: two small ones; card: two; page: three and more; tile: a small square. */
-    val kind = when { wide < 200 && high >= 100 -> "tile"; high < 98 -> "bar"; high < 156 -> "low"; high < 222 -> "card"; else -> "page" }
+    /** bar: one row; low: two small ones; card: two; page: three and more; tile: a small square; words: lyrics, large. */
+    val kind = when { words && wide >= 190 && high >= 126 -> "words"; wide < 200 && high >= 100 -> "tile"; high < 98 -> "bar"; high < 156 -> "low"; high < 222 -> "card"; else -> "page" }
     /** Its name is one small line while it's sung. */
     val slim = kind == "bar" || kind == "low"
     val glass = RectF(3.5f * u, 2.5f * u, w - 3.5f * u, h - 5.5f * u)
-    val round = min(if (kind == "bar") glass.height() / 2 else 30 * u, glass.height() / 2)
+    val round = min(if (kind == "bar" && glass.height() < 72 * u) 40 * u else 30 * u, glass.height() / 2)
     /** Which buttons, from the left. */
     val keys: List<String> = when {
         kind == "tile" -> listOf("play")
+        kind == "words" -> if (wide < 270) listOf("play", "next") else listOf(if (two) "love" else "like", "play", "next")
         kind == "low" && wide < 300 -> listOf(if (two) "love" else "back", "play", "next")
         kind == "bar" -> if (wide < 250) listOf("play") else if (two && wide > 330) listOf("love", "play", "next") else listOf("play", "next")
         else -> listOf("like", "back", "play", "next", if (two) "love" else "words")
@@ -80,6 +81,15 @@ internal class Plan(val w: Int, val h: Int, val u: Float, /** The song has lines
                 line = RectF(name.left, name.bottom + 0.5f * u, name.right, mid + half + 1.5f * u)
                 bar = null
             }
+            "words" -> {
+                val c = 42 * u
+                cover = RectF(g.left + 12 * u, g.bottom - 12 * u - c, g.left + 12 * u + c, g.bottom - 12 * u)
+                drop = 19 * u
+                row = RectF(g.right - 9 * u - 42 * u * keys.size, cover.top - 3 * u, g.right - 9 * u, cover.bottom + 3 * u)
+                name = RectF(cover.right + 10 * u, cover.top + 2 * u, row.left - 2 * u, cover.bottom - 2 * u)
+                line = RectF(g.left + 18 * u, g.top + 13 * u, g.right - 16 * u, cover.top - 9 * u)
+                bar = null
+            }
             "low" -> {
                 val c = min(g.height() - 22 * u, g.width() * 0.3f)
                 cover = RectF(g.left + 11 * u, g.centerY() - c / 2, g.left + 11 * u + c, g.centerY() + c / 2)
@@ -108,9 +118,9 @@ internal class Plan(val w: Int, val h: Int, val u: Float, /** The song has lines
 }
 
 internal object Plate {
-    private val bold: Typeface? by lazy { runCatching { ResourcesCompat.getFont(app, R.font.bricolage_700) }.getOrNull() }
-    private val half: Typeface? by lazy { runCatching { ResourcesCompat.getFont(app, R.font.figtree_600) }.getOrNull() }
-    private val faces: Typeface? by lazy { runCatching { ResourcesCompat.getFont(app, R.font.faces) }.getOrNull() }
+    val bold: Typeface? by lazy { runCatching { ResourcesCompat.getFont(app, R.font.bricolage_700) }.getOrNull() }
+    val half: Typeface? by lazy { runCatching { ResourcesCompat.getFont(app, R.font.figtree_600) }.getOrNull() }
+    val faces: Typeface? by lazy { runCatching { ResourcesCompat.getFont(app, R.font.faces) }.getOrNull() }
 
     /* ---------------- colors ---------------- */
 
@@ -143,7 +153,7 @@ internal object Plate {
      * A piece of glass. [tint]: its color, null for none. [thick]: 0 lets nearly everything through, 1 nearly
      * nothing. [light]: white glass.
      */
-    fun glass(c: Canvas, r: RectF, round: Float, u: Float, tint: Int?, thick: Float, light: Boolean, shadow: Boolean = true) {
+    fun glass(c: Canvas, r: RectF, round: Float, u: Float, tint: Int?, thick: Float, light: Boolean, shadow: Boolean = true, /** The cover, melted: its colors are in the glass. */ art: Bitmap? = null) {
         val shape = Path().apply { addRoundRect(r, round, round, Path.Direction.CW) }
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         if (shadow) {
@@ -161,6 +171,14 @@ internal object Plate {
         val base = tint?.let { if (light) it else deep(it, 0.31f) } ?: if (light) Color.WHITE else 0xFF17151E.toInt()
         val a = 0.16f + 0.8f * thick
         p.shader = LinearGradient(0f, r.top, 0f, r.bottom, intArrayOf(ColorUtils.blendARGB(base, Color.WHITE, 0.2f).a(a * 0.86f), base.a(a), ColorUtils.blendARGB(base, Color.BLACK, if (light) 0.05f else 0.3f).a(min(1f, a * 1.06f))), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        if (art != null) {
+            val z = max(r.width() / art.width, r.height() / art.height) * 1.12f
+            val q = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply { alpha = ((0.5f + 0.5f * thick) * 255).toInt() }
+            q.shader = android.graphics.BitmapShader(art, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(Matrix().apply { setScale(z, z); postTranslate(r.centerX() - art.width * z / 2, r.centerY() - art.height * z / 2) }) }
+            c.drawRect(r, q)
+            // (So white letters can be read on all of it.)
+            p.shader = LinearGradient(0f, r.top, 0f, r.bottom, Color.BLACK.a(0.1f), Color.BLACK.a(0.34f), Shader.TileMode.CLAMP)
+        }
         c.drawRect(r, p)
         // A lamp up on the left, and the light that gathers below on the right.
         val far = max(r.width(), r.height())
@@ -208,7 +226,7 @@ internal object Plate {
 
     /* ---------------- what's on it ---------------- */
 
-    private fun cover(c: Canvas, b: Bitmap?, r: RectF, round: Float, u: Float, hue: Int) {
+    fun cover(c: Canvas, b: Bitmap?, r: RectF, round: Float, u: Float, hue: Int) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val shape = Path().apply { addRoundRect(r, round, round, Path.Direction.CW) }
         if (b != null) {
@@ -227,8 +245,8 @@ internal object Plate {
         c.drawPath(shape, p)
     }
 
-    private fun pen(f: Typeface?, size: Float, color: Int, k: Inks) = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { typeface = f ?: Typeface.DEFAULT_BOLD; textSize = size; this.color = color; setShadowLayer(size * 0.16f, 0f, size * 0.04f, k.shade) }
-    private fun cut(t: String, p: TextPaint, w: Float): String {
+    fun pen(f: Typeface?, size: Float, color: Int, k: Inks) = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { typeface = f ?: Typeface.DEFAULT_BOLD; textSize = size; this.color = color; setShadowLayer(size * 0.16f, 0f, size * 0.04f, k.shade) }
+    fun cut(t: String, p: TextPaint, w: Float): String {
         if (p.measureText(t) <= w) return t
         val n = p.breakText(t, true, (w - p.measureText("\u2026")).coerceAtLeast(0f), null)
         return t.take(if (n > 0 && t[n - 1].isHighSurrogate()) n - 1 else n).trimEnd() + "\u2026"
@@ -248,8 +266,8 @@ internal object Plate {
             val b = RectF(x.glass.left + 7 * u, x.row.top - 2 * u, x.glass.right - 7 * u, x.row.bottom + 2 * u)
             glass(c, b, 23 * u, u, s.tint ?: 0xFF17151E.toInt(), max(0.5f, s.thick), s.light, false)
         } else {
-            glass(c, x.glass, x.round, u, s.tint, s.thick, s.light)
-            val inner = if (x.kind == "bar") (if (x.cover.height() < 62 * u) x.cover.height() / 2 else 18 * u) else if (x.kind == "low") 20 * u else 17 * u
+            glass(c, x.glass, x.round, u, s.tint, s.thick, s.light, art = s.art)
+            val inner = if (x.kind == "bar") min(x.cover.height() / 2, x.round - 7 * u) else if (x.kind == "low") 20 * u else if (x.kind == "words") 15 * u else 17 * u
             cover(c, s.cover, x.cover, inner, u, s.hue)
         }
         // The name, and the singer where the line below isn't theirs.
@@ -259,7 +277,7 @@ internal object Plate {
                 val p = if (x.sung) pen(half, 11.5f * u, k.soft, k) else pen(bold, 15.5f * u, k.main, k)
                 c.drawText(cut(if (x.sung && s.artist.isNotEmpty()) "${s.title} \u00b7 ${s.artist}" else s.title, p, n.width()), n.left, n.bottom - (if (x.sung) 3.5f else 4.5f) * u, p)
             }
-            "tile" -> {
+            "tile", "words" -> {
                 val p = pen(bold, 13.5f * u, k.main, k); val q = pen(half, 11.5f * u, k.soft, k)
                 c.drawText(cut(s.title, p, n.width()), n.left, n.centerY() - 1.5f * u, p); c.drawText(cut(s.artist, q, n.width()), n.left, n.centerY() + 13.5f * u, q)
             }
@@ -315,8 +333,9 @@ internal object Plate {
             return out
         }
         if (x.kind == "tile") return out
-        val page = x.kind == "page"
-        val large = if (page) 27f else if (x.slim) 16f else 20f
+        val page = x.kind == "page" || x.kind == "words"
+        // (Where the lyrics have nearly everything, as large as the room is.)
+        val large = if (x.kind == "words") (h / u * 0.27f).coerceIn(24f, 40f) else if (page) 27f else if (x.slim) 16f else 20f
         val least = if (page) 15f else if (x.slim) 10.5f else 12.5f
         // (What comes next is only there while the line itself stays large.)
         var more = under.isNotEmpty() && !x.slim
@@ -352,5 +371,5 @@ internal object Plate {
 /** What's on the widget while a song is the same. */
 internal class Face(
     val title: String, val artist: String, val ms: Long, val cover: Bitmap?, /** The accent: text faces and hearts. */ val hue: Int, val tint: Int?, val thick: Float, val light: Boolean,
-    /** A text face, like (^-^). */ val face: String, /** A heart that's on. */ val heart: Int,
+    /** A text face, like (^-^). */ val face: String, /** A heart that's on. */ val heart: Int, /** The cover's colors, for glass made of them. */ val art: Bitmap? = null,
 ) { val inks = Plate.inks(light, hue) }

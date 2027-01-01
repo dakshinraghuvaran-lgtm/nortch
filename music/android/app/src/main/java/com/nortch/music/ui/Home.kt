@@ -89,7 +89,7 @@ internal fun quicks(c: Known, albums: List<Group>): List<Quick> {
     // The color of what's at the bottom of the picture.
     val own = remember(m) { m.songs.distinctBy { it.cover }.filter { it.cover != null }.let { l -> deep((if (l.size > 3) l[2] else l.firstOrNull() ?: m.songs[0]).color, 0.09f) } }
     val color = toned(own, 0.45f)
-    Tall(m.name, m.sub, color, { Nav.go(View.Made(m.id)) }) { Mosaic(m.songs, Modifier.fillMaxSize(), RoundedCornerShape(0.dp), true, m.name); Box(Modifier.fillMaxSize().padding(12.dp), Alignment.TopEnd) { Mark(28.dp) } }
+    Tall(m.name, m.sub, color, { Nav.go(View.Made(m.id)) }) { Mosaic(m.songs, Modifier.fillMaxSize(), RoundedCornerShape(0.dp), true, m.name); Box(Modifier.fillMaxSize().padding(12.dp), Alignment.TopEnd) { Mark(30.dp) } }
 }
 @Composable private fun FaceCard(name: String, sub: String, face: String, a: Color, b: Color, go: () -> Unit) = Tall(name, sub, b, go) { Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(a, b)))); Text(face, color = Color.White, fontSize = 30.sp, fontFamily = Symbols, maxLines = 1, softWrap = false) }
 

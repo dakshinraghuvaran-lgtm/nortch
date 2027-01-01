@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For the two: Widgets.kt draws it, here is only where a tap counts. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/plate" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="fitXY" android:src="@drawable/widget_back" />
+    <FrameLayout android:id="@+id/hug_at" android:layout_width="match_parent" android:layout_height="match_parent">
+        <ImageView android:id="@+id/hug" android:layout_width="match_parent" android:layout_height="match_parent" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@null" />
+    </FrameLayout>
+</FrameLayout>

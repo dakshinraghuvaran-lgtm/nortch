@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="w_player">The song on glass, with its lyrics line by line.</string>
+    <string name="w_words">The lyrics, large, moving with the song.</string>
+    <string name="w_picks">Your songs and playlists. One tap plays.</string>
+    <string name="w_two">Your days together, and a hug.</string>
     <string name="files">Uploads and downloads</string>
     <string name="s_liked">Play my likes</string>
     <string name="s_search">Search</string>

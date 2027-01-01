@@ -162,7 +162,7 @@ class MainActivity : ComponentActivity() {
     LaunchedEffect(life) { life.whileSeen { Clock.run() } }
     Box(Modifier.fillMaxSize().background(Ink)) {
         when (c.phase) {
-            Phase.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { Mark(76.dp) }
+            Phase.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { Mark(104.dp, true) }
             Phase.In -> {
                 LaunchedEffect(Unit) { signedIn(); Cloud.state.first { it.songs.isNotEmpty() }; Deck.restore() }
                 LaunchedEffect(c.songs.size) { delay(2500); Files.warm(c.songs) }
@@ -238,6 +238,7 @@ class MainActivity : ComponentActivity() {
                     View.Recent -> Recent()
                     is View.Artist -> ArtistPage(x.name)
                     View.Wake -> WakePage()
+                    View.Widgets -> WidgetPage()
                     is View.Order -> Order(x.id)
                     else -> Collection(x)
                 }

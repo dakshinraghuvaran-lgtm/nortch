@@ -255,7 +255,7 @@ internal fun LazyListScope.songs(all: List<Song>, from: String, list: Playlist? 
                 if (mayAdd(c)) Go("Something special", "A pink app, greetings, a letter, special days and a hidden playlist for one person.") { Nav.go(View.Special(null)) }
                 Go("Playlists from Spotify", "Paste a link, and it's here with the same name.") { Nav.open { FromLink() } }
                 Go("Your ${Clock.year} Wrapped", "The year in music, so far.") { Nav.go(View.Wrapped(Clock.year)) }
-                if (com.nortch.music.Widget.canAsk()) Go("Put it on your home screen", "A small player with a hello.") { com.nortch.music.Widget.ask() }
+                Go("Your widgets", "Player, lyrics and covers for your home screen, in your color.") { Nav.go(View.Widgets) }
                 Title("How it sounds and looks", Modifier.padding(top = 14.dp), 19.sp)
                 Go("Sound", "Slowed, sped up, 8D, sing along, speed, equalizer.") { Nav.open { Sound() } }
                 Switched("Music that never ends", "When a list is over, songs like it go on.", Prefs.endless.collectAsStateWithLifecycle().value) { Prefs.endless(it) }
@@ -293,5 +293,5 @@ internal fun LazyListScope.songs(all: List<Song>, from: String, list: Playlist? 
         }
     }
 }
-@Composable private fun Switched(name: String, about: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.clickable(null, null) { set(!on) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name(name); Small(about, lines = 2) }; Check(on, set) }
+@Composable internal fun Switched(name: String, about: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.clickable(null, null) { set(!on) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name(name); Small(about, lines = 2) }; Check(on, set) }
 @Composable private fun Go(name: String, about: String, open: () -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).clickable(onClick = open).padding(16.dp, 13.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name(name); Small(about, lines = 2) }; Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(24.dp), Soft) }

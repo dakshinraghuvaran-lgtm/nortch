@@ -1,5 +1,13 @@
 package com.nortch.music.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.res.imageResource
 import com.nortch.music.cloud.studio
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -205,12 +213,21 @@ fun deep(color: Int, most: Float = 0.11f): Color {
 
 /* ---------------- pictures ---------------- */
 
-/** The switch, on, with music in it. */
-@Composable fun Mark(width: Dp, back: Color = Color.Black) = Canvas(Modifier.size(width, width * 0.6f)) {
-    val u = size.width / 48f
-    drawRoundRect(back, Offset(0f, 0.9f * u), Size(48 * u, 27 * u), CornerRadius(13.5f * u))
-    listOf(Triple(11f, 7f, Color(0xFFFFC15E)), Triple(16.5f, 14f, Mint), Triple(22f, 9f, Color(0xFF7DB4FF))).forEach { (x, h, c) -> drawRoundRect(c, Offset((x - 1.5f) * u, (14.4f - h / 2) * u), Size(3f * u, h * u), CornerRadius(1.5f * u)) }
-    drawCircle(Hot, 9.8f * u, Offset(34.6f * u, 14.4f * u))
+private val PINK = Color(0xFFFF96BE)
+/** The app's picture: an open hand in ink, hearts above it. [fly]: they go up and down a little. */
+@Composable fun Mark(width: Dp, fly: Boolean = false) {
+    val hand = androidx.compose.ui.graphics.ImageBitmap.imageResource(com.nortch.music.R.drawable.ink_hand)
+    val hearts = androidx.compose.ui.graphics.ImageBitmap.imageResource(com.nortch.music.R.drawable.ink_hearts)
+    val t = if (fly && !still) rememberInfiniteTransition(label = "hearts").animateFloat(0f, 1f, infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "hearts") else null
+    Canvas(Modifier.size(width).clip(RoundedCornerShape(width * 0.27f))) {
+        drawRect(PINK)
+        // (What an icon's cut leaves of it: two thirds.)
+        val from = IntOffset(hand.width / 6, hand.height / 6)
+        val part = IntSize(hand.width * 2 / 3, hand.height * 2 / 3)
+        val all = IntSize(size.width.toInt(), size.height.toInt())
+        drawImage(hand, from, part, IntOffset.Zero, all, filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
+        drawImage(hearts, from, part, IntOffset(0, ((t?.value ?: 0f) * -0.055f * size.height).toInt()), all, filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
+    }
 }
 
 /** A person: their first letter in their color. */
@@ -227,6 +244,7 @@ sealed interface View {
     data object Library : View
     data object Add : View
     data object Settings : View
+    data object Widgets : View
     data object Liked : View
     data object Often : View
     data object Downloaded : View

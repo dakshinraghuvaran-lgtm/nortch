@@ -294,6 +294,9 @@ abstract class Shots {
     /* A playlist from Spotify, a new one in one go, and songs without a cover. */
     private fun got(n: Int, gone: Int, kind: String = "playlist") = com.nortch.music.words.Got(listOf(com.nortch.music.words.Brought("Long drives", demo().songs.take(n).map { com.nortch.music.words.Want(it.title, it.artist, it.ms) } + List(gone) { com.nortch.music.words.Want(listOf("Far Lights", "Second Sunday", "Tin Roof")[it % 3] + " ${it + 1}", "Somebody New") }, "$kind:x", if (n + gone >= 15) 180 else n + gone)))
     private val link = "https://open.spotify.com/playlist/0123456789abcdefghijAB"
+    @Test @Config(qualifiers = "w360dp-h900dp-xhdpi") fun widgets() = shot("widgets", View.Widgets, before = { Prefs.put("widget color", null) })
+    @Test @Config(qualifiers = "w360dp-h900dp-xhdpi") fun widgetsPink() = shot("widgets-pink", View.Widgets, state = hers()) { pink(); Prefs.put("widget color", null) }
+    @Test fun door() = over("door", { Ink }) { com.nortch.music.ui.Door(Phase.Out) }
     @Test fun linkAsk() = sheet("link-ask") { com.nortch.music.ui.FromLink() }
     @Test fun linkGot() = sheet("link-got") { com.nortch.music.ui.FromLink(link, got(8, 4)) }
     @Test fun linkMany() = sheet("link-many") { com.nortch.music.ui.FromLink(link, got(12, 3)) }

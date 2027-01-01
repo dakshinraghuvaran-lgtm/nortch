@@ -77,10 +77,27 @@
             tools:targetApi="24">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
         </service>
-        <receiver android:name=".Widget" android:exported="false" android:label="Toggle">
+        <receiver android:name=".Widget" android:exported="false" android:label="Player">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget" />
         </receiver>
+        <receiver android:name=".WordsWidget" android:exported="false" android:label="Lyrics">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_words" />
+        </receiver>
+        <receiver android:name=".PicksWidget" android:exported="false" android:label="Your music">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_picks" />
+        </receiver>
+        <!-- Widgets.kt turns it on, only for the two it's made for. -->
+        <receiver android:name=".TwoWidget" android:enabled="false" android:exported="false" android:label="You two">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_two" />
+        </receiver>
+        <!-- The pencil on a widget that's held (Android 12 and later). -->
+        <activity android:name=".WidgetActivity" android:exported="true" android:excludeFromRecents="true" android:taskAffinity="com.nortch.music.widget">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
 
         <!-- The music, also with the app closed: notification, lock screen, headset buttons. -->
         <service

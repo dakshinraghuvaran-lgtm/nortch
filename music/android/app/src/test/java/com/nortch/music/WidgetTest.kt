@@ -64,10 +64,12 @@ class WidgetTest {
             else -> { sky(0xFF05060C.toInt(), 0xFF101225.toInt()); ball(0.15f, 0.25f, 0.42f, 0xCC3B2BD9.toInt()); ball(0.85f, 0.5f, 0.45f, 0xB3D9277C.toInt()); ball(0.45f, 0.85f, 0.4f, 0xB30FA3A3.toInt()); p.maskFilter = BlurMaskFilter(2f, BlurMaskFilter.Blur.NORMAL); p.color = Color.WHITE; for (i in 0..60) c.drawCircle(w * ((i * 37 % 100) / 100f), h * ((i * 61 % 100) / 100f), 1.5f + i % 3, p) }
         }
     }
-    private class One(val w: Int, val h: Int, val c: CloudState, val s: Song?, val color: String, val text: Pair<String, String>? = null, val on: Boolean = true, val cover: Int? = 0, val thick: Float = 0.45f)
+    private class One(val w: Int, val h: Int, val c: CloudState, val s: Song?, val color: String, val text: Pair<String, String>? = null, val on: Boolean = true, val cover: Int? = 0, val thick: Float = 0.45f, /** words, picks or two; else the player. */ val kind: String = "")
     private fun put(parent: FrameLayout, o: One): View {
-        val x = Widget.plan(o.c, o.w, o.h, o.text != null)
         val f = Widget.face(o.c, o.s, o.cover?.let(::cover), o.color, o.thick, o.on)
+        if (o.kind == "picks") return More.makePicks(o.c, f, picks, picks.indices.map { i -> if (i % 4 == 2) null else cover(i % 2) }, o.w, o.h, Widget.hello(o.c), if (o.on) "l1" else null).apply(app, parent)
+        if (o.kind == "two") return More.makeTwo(o.c, f, o.w, o.h, "Duckkie", if (o.on) 1284 else 0, o.text ?: Widget.hello(o.c), if (o.on) "Duckkie hears Red Bicycle" else "").apply(app, parent)
+        val x = Widget.plan(o.c, o.w, o.h, o.text != null, o.kind == "words")
         return Widget.make(o.c, x, f, o.s?.id, o.on, o.text).apply(app, parent)
     }
     /** [all]: one under the other on a wallpaper. */
@@ -82,6 +84,7 @@ class WidgetTest {
         page.draw(Canvas(b))
         if (out.isNotEmpty()) File(out).let { it.mkdirs(); File(it, "$name.png").outputStream().use { o -> b.compress(Bitmap.CompressFormat.PNG, 90, o) } }
     }
+    private val picks = listOf(More.Pick("liked", "Liked songs", null, true), More.Pick("l1", "Road trip", "x"), More.Pick("s5", "The Long Way Home", null), More.Pick("a1", "Blue Hour", "x"), More.Pick("l2", "Rainy evenings", "x"), More.Pick("s6", "Night Tram", "x"), More.Pick("s7", "\u0bae\u0bb4\u0bc8 \u0ba8\u0bc7\u0bb0\u0bae\u0bcd", null), More.Pick("s8", "Slow Kite", "x"))
     private val sung = "the bell was broken anyway" to "you sang instead"
     private val tamil = "\u0BAE\u0BB4\u0BC8 \u0BB5\u0BB0\u0BC1\u0BAE\u0BCD \u0BA8\u0BC7\u0BB0\u0BAE\u0BCD" to "\u0BA8\u0BC0\u0BAF\u0BC1\u0BAE\u0BCD \u0BA8\u0BBE\u0BA9\u0BC1\u0BAE\u0BCD"
 
@@ -90,6 +93,34 @@ class WidgetTest {
     @Test fun bright() = sheet("widget-bright", 1, listOf(One(344, 72, state(), song, "milk", sung), One(344, 176, state(), song, "milk", tamil), One(344, 300, state(), song, "#8fb4ff", tamil), One(344, 72, state(), song, "#ffc857")))
     @Test fun dark() = sheet("widget-dark", 2, listOf(One(344, 72, state(), song, "night", sung), One(344, 176, state(), song, "#c79bff", sung), One(344, 300, state(), song, "#6fd3c1", sung), One(344, 72, state(), null, "clear", on = false, cover = null)))
     @Test fun hers() = sheet("widget-hers", 0, listOf(One(344, 72, state(true), song, "#ff8fb1", sung), One(344, 176, state(true), song, "#ff8fb1", on = false), One(344, 300, state(true), song, "#ff8fb1", sung), One(344, 176, state(true), song, "clear", sung)))
+
+    /** The cover's colors in the glass, and the one that's all lyrics. */
+    @Test fun art() = sheet("widget-art", 2, listOf(One(344, 72, state(), song, "art", sung), One(344, 176, state(), long, "art", sung, cover = 1), One(344, 300, state(), long, "art", sung, cover = 1)))
+    @Test fun words() = sheet("widget-words", 0, listOf(One(344, 236, state(), song, "art", sung, kind = "words"), One(344, 160, state(), long, "art", tamil, cover = 1, kind = "words"), One(250, 200, state(true), song, "#ff8fb1", "and rode it past the river, all the way down the hill until the morning" to "", kind = "words"), One(344, 180, state(), song, "clear", null, on = false, kind = "words")))
+    @Test fun picks() = sheet("widget-picks", 0, listOf(One(344, 152, state(), song, "art", kind = "picks"), One(344, 250, state(true), song, "#ff8fb1", kind = "picks"), One(344, 84, state(), long, "clear", cover = 1, on = false, kind = "picks"), One(170, 170, state(), long, "night", kind = "picks")))
+    @Test fun two() = sheet("widget-two", 0, listOf(One(344, 158, state(true), song, "#ff8fb1", kind = "two"), One(344, 72, state(true), song, "#ff8fb1", kind = "two"), One(344, 230, state(true), song, "art", kind = "two"), One(170, 170, state(true), song, "clear", kind = "two"), One(344, 130, state(his = true), null, "#ff8fb1", on = false, cover = null, kind = "two")))
+    /** What the list of widgets shows of each: the pictures go into the app (res/drawable-nodpi/look_*). */
+    @Test fun looks() {
+        for ((n, o) in listOf("player" to One(320, 172, state(), song, "art", sung), "words" to One(320, 236, state(), song, "art", sung, kind = "words"), "picks" to One(320, 152, state(), song, "art", kind = "picks"), "two" to One(320, 158, state(true), song, "#ff8fb1", "You and only youuu \u2661" to "", thick = 0.8f, kind = "two"))) {
+            val page = FrameLayout(RuntimeEnvironment.getApplication()); val w = (o.w * u).toInt(); val h = (o.h * u).toInt()
+            page.addView(put(page, o), FrameLayout.LayoutParams(w, h))
+            page.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); page.layout(0, 0, w, h)
+            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); page.draw(Canvas(b))
+            if (out.isNotEmpty()) File(out).let { it.mkdirs(); File(it, "look_$n.png").outputStream().use { o2 -> b.compress(Bitmap.CompressFormat.PNG, 90, o2) } }
+        }
+    }
+    /** The covers to tap: in every size they're on the glass, and none lies over another. */
+    @Test fun picksFit() {
+        for (w in 100..420 step 20) for (h in 60..420 step 15) for (n in listOf(0, 2, 8)) {
+            val x = More.Grid(w, h, 3f, n)
+            assertTrue("$w x $h", x.count <= n && x.cols <= 5 && x.rows <= 2)
+            for (i in 0 until x.count) {
+                val a = x.art(i)
+                assertTrue("$w x $h: cover $i of $n is ${a.width() / 3} dp", a.width() > 24 * 3 && a.left >= x.glass.left && a.right <= x.glass.right && a.top >= x.glass.top && a.bottom <= x.glass.bottom)
+                for (k in 0 until i) assertFalse("$w x $h: $i over $k", android.graphics.RectF.intersects(x.art(k), a))
+            }
+        }
+    }
 
     /** Two rows on a phone with small ones. */
     @Test fun low() = sheet("widget-low", 2, listOf(One(344, 118, state(), song, "song", sung), One(344, 140, state(true), song, "#ff8fb1", sung), One(344, 118, state(), long, "clear", cover = 1), One(250, 112, state(), song, "#8fb4ff", sung), One(344, 60, state(), song, "#c79bff", "and rode it past the river, all the way down the hill" to ""), One(344, 92, state(), song, "night", sung), One(130, 130, state(), song, "milk")))
@@ -110,9 +141,9 @@ class WidgetTest {
         assertTrue(Widget.colors(state(true)).containsAll(pink)); assertTrue(Widget.colors(state(his = true)).containsAll(pink))
         assertTrue(Widget.colors(state()).none { it in pink })
         Prefs.put("widget color", "#ff8fb1")
-        assertEquals("song", Widget.color(state())); assertEquals("#ff8fb1", Widget.color(state(true)))
+        assertEquals("art", Widget.color(state())); assertEquals("#ff8fb1", Widget.color(state(true)))
         Prefs.put("widget color", null)
-        assertEquals("#ff8fb1", Widget.color(state(true))); assertEquals("song", Widget.color(state()))
+        assertEquals("#ff8fb1", Widget.color(state(true))); assertEquals("art", Widget.color(state()))
         for (h in listOf(72, 170, 300)) { assertTrue("love" in Widget.plan(state(true), 344, h).keys); assertFalse("love" in Widget.plan(state(), 344, h).keys) }
     }
     /** Every size a home screen may ask for: nothing lies over something else, and it all fits. */
