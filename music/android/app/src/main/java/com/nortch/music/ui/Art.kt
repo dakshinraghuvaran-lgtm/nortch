@@ -136,7 +136,7 @@ internal suspend fun colorsOf(cover: String): Pair<ImageBitmap, ImageBitmap>? = 
     val back by animateColorAsState(Color(s.color), tween(900), label = "back")
     val t = remember { mutableFloatStateOf(0f) }
     val life = LocalLifecycleOwner.current
-    LaunchedEffect(moving, life) { if (moving) life.whileSeen { while (true) { delay(80); t.floatValue += 0.08f } } }
+    LaunchedEffect(moving, life) { if (moving) life.whileSeen { while (true) { delay(80); if (!Lift.moves) t.floatValue += 0.08f } } }
     Canvas(Modifier.fillMaxSize()) { drawRect(back.copy(alpha = 0.5f).compositeOver(Color(0xFF0A090D))) }
     Crossfade(pics, animationSpec = tween(800), label = "melt") { p -> if (p != null) Canvas(Modifier.fillMaxSize()) { drift(p.first, p.second, t.floatValue) } }
     // (In a bright look the cover's colors get some of it.)
@@ -172,16 +172,16 @@ internal class Spots {
     fun at(set: (Rect) -> Unit) = Modifier.onGloballyPositioned { c -> page?.takeIf { it.isAttached && c.isAttached }?.let { p -> set(p.localBoundingBoxOf(c, false).let { r -> Rect(r.left.roundToInt().toFloat(), r.top.roundToInt().toFloat(), r.right.roundToInt().toFloat(), r.bottom.roundToInt().toFloat()) }) } }
 }
 
-/** A piece of what's drawn, with round corners ([low]: the ones at the bottom). */
-internal data class Cut(val l: Float, val t: Float, val r: Float, val b: Float, val round: Float, val low: Float = round) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = Outline.Rounded(RoundRect(l, t, r, b, CornerRadius(round), CornerRadius(round), CornerRadius(low), CornerRadius(low)))
+/** A piece of what's drawn, with round corners. */
+internal data class Cut(val l: Float, val t: Float, val r: Float, val b: Float, val round: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = Outline.Rounded(RoundRect(l, t, r, b, CornerRadius(round)))
 }
 
 /* ---------------- the looks ---------------- */
 
 internal val LOOKS = listOf("full" to "Full cover", "frame" to "Framed", "record" to "Record")
 /** The player's look: the one that's picked, or a heart for whoever somebody made something special for. */
-@Composable internal fun lookNow(): String { val p by Prefs.look.collectAsStateWithLifecycle(); return p.ifEmpty { if (Here.gift != null) "heart" else "full" } }
+@Composable internal fun lookNow(): String { val p by Prefs.look.collectAsStateWithLifecycle(); return p.ifEmpty { if (Here.gift != null) "heart" else "full" }.let { if (it == "heart" && !com.nortch.music.cloud.both(Here)) "full" else it } }
 
 /** From one strength of a color to another between two heights (0 to 1), eased: a straight ramp shows where it begins. */
 internal fun ramp(c: Color, from: Float, to: Float, a: Float, b: Float): Brush = Brush.verticalGradient(*Array(11) { i -> val x = i / 10f; mix(from, to, x) to c.copy(alpha = mix(a, b, x * x * (3 - 2 * x)).coerceIn(0f, 1f)) })
@@ -233,6 +233,7 @@ internal fun Modifier.fadeDown(k: () -> Float) = drawWithContent {
                 val now = withFrameNanos { it }
                 val dt = ((now - last) / 1e9f).coerceAtMost(0.1f)
                 last = now
+                if (Lift.moves) continue
                 speed[0] += ((if (on) 42f else 0f) - speed[0]) * minOf(1f, dt * 2.4f)
                 angle.floatValue = (angle.floatValue + speed[0] * dt) % 360f
             }
@@ -289,7 +290,7 @@ internal class Turn {
 /* ---------------- on its way ---------------- */
 
 /**
- * The cover while it's between two places: the small player, the big cover ([Spots.big]) and beside
+ * The cover while it's between its two places in the big player: the big one ([Spots.big]) and beside
  * the title over the words ([Spots.thumb]). [side]: 0 the song, 1 the words or the list.
  */
 @Composable internal fun Flying(s: Song, look: String, side: () -> Float, spots: Spots, angle: () -> Float) {
@@ -300,25 +301,21 @@ internal class Turn {
     val size = with(LocalDensity.current) { Modifier.size(w.toDp(), h.toDp()) }
     val full = look == "full"
     val love = look == "heart"
-    // (A heart grows out of the small picture, and back into it.)
-    val cut = remember(love) { if (!love) RectangleShape else Heartly({ val k = (Lift.at * (1 - side())).coerceIn(0f, 1f); k * k * (3 - 2 * k) }, { (if (spots.thumb.isEmpty) 0f else side()).let { q -> mix(Lift.artRound / (Lift.art.width / 2).coerceAtLeast(1f), 0.36f, q) } }) }
+    // (A heart closes into the small picture, and opens out of it.)
+    val cut = remember(love) { if (!love) RectangleShape else Heartly({ val k = (1 - side()).coerceIn(0f, 1f); k * k * (3 - 2 * k) }, { 0.36f }) }
     Cover(s.cover, size.graphicsLayer {
-        val p = Lift.at
         val q = side()
         val big = if (spots.big.isEmpty) spots.thumb else spots.big
-        val to = lerp(big, if (spots.thumb.isEmpty) big else spots.thumb, q)
-        val from = Lift.art
-        val r = if (from.isEmpty) to else lerp(from.translate(Lift.from.left, 0f), to, p)
+        val r = lerp(big, if (spots.thumb.isEmpty) big else spots.thumb, q)
         val z = r.width / w
         val high = (r.height / z).coerceAtMost(h)
         val top = (h - high) / 2
-        val bigRound = if (full) 0f else if (look == "record") big.width / 2 else 16.dp.toPx()
-        val round = mix(Lift.artRound, mix(bigRound, 10.dp.toPx(), q), p)
+        val round = mix(if (full) 0f else if (look == "record") big.width / 2 else 16.dp.toPx(), 10.dp.toPx(), q)
         transformOrigin = TransformOrigin(0f, 0f)
         scaleX = z; scaleY = z
         translationX = r.left; translationY = r.top - top * z
         if (!love) { shape = Cut(0f, top, w, top + high, round / z); clip = true }
-        if (look == "frame") shadowElevation = 18.dp.toPx() * p * (1 - q)
+        if (look == "frame") shadowElevation = 18.dp.toPx() * (1 - q)
         if (full) compositingStrategy = CompositingStrategy.Offscreen
-    }.then(if (full) Modifier.fadeDown { Lift.at * (1 - side()) } else if (look == "record") Modifier.graphicsLayer { val k = Lift.at * (1 - side()); rotationZ = (if (angle() > 180) angle() - 360 else angle()) * k * k * k } else Modifier), true, cut)
+    }.then(if (full) Modifier.fadeDown { 1 - side() } else if (look == "record") Modifier.graphicsLayer { val k = 1 - side(); rotationZ = (if (angle() > 180) angle() - 360 else angle()) * k * k * k } else Modifier), true, cut)
 }

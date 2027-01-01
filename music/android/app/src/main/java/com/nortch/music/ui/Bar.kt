@@ -83,7 +83,7 @@ fun mix(a: Int, b: Int, t: Float) = (a + (b - a) * t).roundToInt()
     if (glass) return key(tabs.size) { Floating(m, root, news, tabs - FIND) }
     Column(m.navigationBarsPadding().padding(horizontal = 8.dp), Arrangement.spacedBy(2.dp)) {
         if (Chosen.on) Several(Modifier) else Island()
-        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).graphicsLayer { translationY = Lift.at * size.height * 1.4f }) { tabs.forEach { t -> Place(t, root == t.to, t == FRIENDS && news, Modifier.weight(1f).height(52.dp)) { Nav.go(t.to) } } }
+        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) { tabs.forEach { t -> Place(t, root == t.to, t == FRIENDS && news, Modifier.weight(1f).height(52.dp)) { Nav.go(t.to) } } }
     }
 }
 
@@ -144,16 +144,14 @@ fun mix(a: Int, b: Int, t: Float) = (a + (b - a) * t).roundToInt()
         val play = parts.getOrNull(3 + n)?.measure(if (several) Constraints(minWidth = w, maxWidth = w) else Constraints.fixed(mix(w, w - 2 * (h + gap), then), h))
         val all = h + if (play == null) 0 else ((play.height + gap) * (1 - then)).roundToInt()
         layout(w, all) {
-            // The big player comes up over the small one; the rest leaves downwards.
             val y = all - h
-            fun away(more: Float = 1f): androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit = { translationY = Lift.at * (tall + 60.dp.toPx()); alpha = more }
-            back.placeWithLayer(0, y, layerBlock = away())
-            if (first < 1f) drop.placeWithLayer((a * each).roundToInt() + edge, y + (h - tall) / 2 + edge, layerBlock = away((1 - first) * (1 - finding.value)))
+            back.place(0, y)
+            if (first < 1f) drop.placeWithLayer((a * each).roundToInt() + edge, y + (h - tall) / 2 + edge) { alpha = (1 - first) * (1 - finding.value) }
             places.forEachIndexed { i, p ->
-                if (i == here) p.placeWithLayer(mix(i * each, (h - each) / 2, first), y + (h - tall) / 2, layerBlock = away())
-                else if (first < 0.5f) p.placeWithLayer(i * each, y + (h - tall) / 2, layerBlock = away(1 - 2 * first))
+                if (i == here) p.placeWithLayer(mix(i * each, (h - each) / 2, first), y + (h - tall) / 2)
+                else if (first < 0.5f) p.placeWithLayer(i * each, y + (h - tall) / 2) { alpha = 1 - 2 * first }
             }
-            find.placeWithLayer(w - h, y, layerBlock = away())
+            find.place(w - h, y)
             play?.place(mix(0, h + gap, then), 0)
         }
     }

@@ -46,10 +46,12 @@ import kotlinx.coroutines.delay
 // Something special for one person: made by a friend, seen only by the two of them.
 
 val COLORS = listOf("", "#ff8fb1", "#ff6f8f", "#c79bff", "#8fb4ff", "#6fd3c1", "#ffc857", "#ff9b6a")
+/** The colors somebody can pick: the pink ones are only for the two of them. */
+fun colorsFor(c: Known) = if (both(c)) COLORS else COLORS.filter { it != "#ff8fb1" && it != "#ff6f8f" }
 fun colorOf(hex: String?): Color = hex?.takeIf { it.isNotEmpty() }?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: OWN
 
 /** Your own pick, or the color somebody chose for you. */
-fun hotOf(c: Known, accent: String, cover: Int?) = if (cover != null) androidx.compose.ui.graphics.lerp(Color(cover), Color.White, 0.38f) else (accent.takeIf { it.isNotEmpty() && it != "song" } ?: c.gift?.color?.ifEmpty { null })?.let { colorOf(it) } ?: theme.hot
+fun hotOf(c: Known, accent: String, cover: Int?) = if (cover != null) androidx.compose.ui.graphics.lerp(Color(cover), Color.White, 0.38f) else (accent.takeIf { it.isNotEmpty() && it != "song" && it in colorsFor(c) } ?: c.gift?.color?.ifEmpty { null })?.let { colorOf(it) } ?: theme.hot
 
 @Composable fun BackBar(title: String) = Row(Modifier.padding(8.dp, 8.dp, 20.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) { Tap(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Paper) { Nav.back() }; if (title.isNotEmpty()) Title(title, Modifier.padding(start = 6.dp), 26.sp, 2) }
 
@@ -71,6 +73,8 @@ fun addOurs(to: String, song: String) {
     val c = Here
     // "@name": somebody who isn't here yet.
     val to = c.people.firstOrNull { it.id == id || id != null && id == "@" + it.user } ?: id?.takeIf { it.startsWith("@") }?.let { Member(it, it.drop(1).replaceFirstChar { x -> x.uppercase() }, 330, null, it.drop(1)) }
+    // (Only who brings the songs makes something special.)
+    if (!mayAdd(c)) return Column(Modifier.statusBarsPadding()) { BackBar("") }
     if (to == null) return LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = Below)) {
         item { BackBar("Something special") }
         item { Small("Their own greetings, letters, special days and a hidden playlist. Only the two of you can see it.", Modifier.padding(20.dp, 4.dp, 20.dp, 12.dp), size = 15.sp, lines = 4) }

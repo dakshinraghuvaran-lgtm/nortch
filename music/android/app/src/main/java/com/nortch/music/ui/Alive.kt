@@ -14,7 +14,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -258,6 +260,14 @@ class Being internal constructor(private val rest: () -> String) {
                 shape(Color(0xFFFFD36E), c, 4f) { moveTo(-22f, 5f); lineTo(-25f, -15f); lineTo(-12f, -5f); lineTo(0f, -21f); lineTo(12f, -5f); lineTo(25f, -15f); lineTo(22f, 5f); close() }
                 drawCircle(cheek, 3.4f, Offset(0f, -4f))
             }
+            "phones" -> withTransform({ scale(k, k, Offset(0f, -4f)) }) {
+                drawPath(Path().apply { moveTo(-73f, -4f); cubicTo(-70f, -60f, 70f, -60f, 73f, -4f) }, c, style = Stroke(6f, cap = StrokeCap.Round))
+                for (s in intArrayOf(-1, 1)) { drawRoundRect(cheek, Offset(s * 74f - 9f, -12f), Size(18f, 33f), CornerRadius(8f)); drawRoundRect(c, Offset(s * 74f - 9f, -12f), Size(18f, 33f), CornerRadius(8f), style = Stroke(4f)) }
+            }
+            "leaf" -> withTransform({ translate(0f, -42f); rotate(5f * sin(frame * 0.04f), Offset(0f, 9f)); scale(k, k, Offset(0f, 9f)) }) {
+                drawLine(c, Offset(0f, 9f), Offset(0f, -3f), 4.4f, StrokeCap.Round)
+                for (s in intArrayOf(-1, 1)) shape(Color(0xFF8FE0AE), c, 3.6f) { moveTo(0f, -3f); cubicTo(s * 3f, -15f, s * 15f, -19f, s * 24f, -16f); cubicTo(s * 24f, -6f, s * 13f, 1f, 0f, -3f); close() }
+            }
         }
     }
 
@@ -315,7 +325,7 @@ class Being internal constructor(private val rest: () -> String) {
 }
 
 /** What it can wear. */
-val WEAR = listOf("" to "Nothing", "bow" to "Bow", "flower" to "Flower", "cat" to "Cat ears", "bunny" to "Bunny ears", "glasses" to "Glasses", "crown" to "Crown")
+val WEAR = listOf("" to "Nothing", "bow" to "Bow", "flower" to "Flower", "cat" to "Cat ears", "bunny" to "Bunny ears", "glasses" to "Glasses", "crown" to "Crown", "phones" to "Headphones", "leaf" to "Little leaf")
 /** All the ways it can look. (For the pictures.) */
 internal val POSES get() = LOOKS2.keys.toList()
 

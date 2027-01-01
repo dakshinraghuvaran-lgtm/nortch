@@ -100,6 +100,8 @@ object Here : Known {
         private set
     override var gifts by mutableStateOf(emptyMap<String, Gift>())
         private set
+    override var told by mutableStateOf(true)
+        private set
     override var left by mutableStateOf<Now?>(null)
         private set
     /** Downloaded songs (1), and the ones on their way. */
@@ -123,6 +125,7 @@ object Here : Known {
         if (w?.notes !== s.notes) notes = s.notes
         if (w?.gift !== s.gift) gift = s.gift
         if (w?.gifts !== s.gifts) gifts = s.gifts
+        told = s.told
     }
     fun has(m: Map<String, Float>) { saved = m }
     /** Everything as it is this moment. */

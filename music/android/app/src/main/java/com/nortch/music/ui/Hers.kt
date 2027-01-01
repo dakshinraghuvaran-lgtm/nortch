@@ -256,7 +256,7 @@ val Gift.notes get() = jar ?: JAR
     ) {
         Glass1(notesLeft(jar, Jar.taken), { lid.value }, Modifier.size(56.dp, 66.dp).spot(spot).graphicsLayer { rotationZ = shake.value * 5f })
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-            if (out == null) { Name("A little note for todayyy", size = 16.5.sp); Small("Tap the jar. One opens every day.") }
+            if (out == null) { Name("A little note for todayyy", size = 16.5.sp, lines = 2); Small("Tap the jar. One opens every day.", lines = 2) }
             else {
                 Small("Today's little note", color = Hot, size = 12.5.sp)
                 val t = out.text.replace("{name}", name)
@@ -296,7 +296,7 @@ val Gift.notes get() = jar ?: JAR
             drawLine(Color.White.copy(alpha = 0.55f), Offset(12f, 27f), Offset(12f, 44f), 2.6f, androidx.compose.ui.graphics.StrokeCap.Round)
             // The lid swings up at its left end.
             val k = lid()
-            translate(-5f * k, -3f * k) { rotate(-32f * k, Offset(8f, 12f)) { drawRoundRect(line, Offset(7f, 6.5f), Size(42f, 8f), CornerRadius(3.4f)) } }
+            translate(-3f * k, -1f * k) { rotate(-20f * k, Offset(8f, 12f)) { drawRoundRect(line, Offset(7f, 6.5f), Size(42f, 8f), CornerRadius(3.4f)) } }
         }
     }
 }

@@ -252,7 +252,7 @@ internal fun LazyListScope.songs(all: List<Song>, from: String, list: Playlist? 
                 Go("Your stats", "Weeks, months and years, a goal for the day, and badges.") { Nav.go(View.Stats) }
                 Go("Wake up with a song", "An alarm that starts softly.") { Nav.go(View.Wake) }
                 Go("Tidy up", "Songs that are there twice, or miss their cover or singer.") { Nav.go(View.Tidy) }
-                Go("Something special", "A pink app, greetings, a letter, special days and a hidden playlist for one person.") { Nav.go(View.Special(null)) }
+                if (mayAdd(c)) Go("Something special", "A pink app, greetings, a letter, special days and a hidden playlist for one person.") { Nav.go(View.Special(null)) }
                 Go("Playlists from Spotify", "Bring their names, and find the songs in your cloud.") { Nav.go(View.Bring) }
                 Go("Your ${Clock.year} Wrapped", "The year in music, so far.") { Nav.go(View.Wrapped(Clock.year)) }
                 if (com.nortch.music.Widget.canAsk()) Go("Put it on your home screen", "A small player with a hello.") { com.nortch.music.Widget.ask() }
@@ -260,11 +260,11 @@ internal fun LazyListScope.songs(all: List<Song>, from: String, list: Playlist? 
                 Go("Sound", "Slowed, sped up, 8D, sing along, speed, equalizer.") { Nav.open { Sound() } }
                 Switched("Music that never ends", "When a list is over, songs like it go on.", Prefs.endless.collectAsStateWithLifecycle().value) { Prefs.endless(it) }
                 val look by Prefs.theme.collectAsStateWithLifecycle()
-                Labeled("The app's look") { Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { THEMES.forEach { x -> ThemeChip(x, theme == x) { Prefs.theme(x.id); if (Prefs.accent.value.isNotEmpty()) Prefs.accent("") } } } }
+                Labeled("The app's look") { Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { themesFor(c).forEach { x -> ThemeChip(x, theme == x) { Prefs.theme(x.id); if (Prefs.accent.value.isNotEmpty()) Prefs.accent("") } } } }
                 val accent by Prefs.accent.collectAsStateWithLifecycle()
                 Labeled("The app's color") {
                     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                        (listOf("", "song") + COLORS.drop(1)).forEach { x -> Box(Modifier.size(44.dp).clip(CircleShape).background(if (x == "song") Brush.sweepGradient(listOf(Color(0xFFFF8FB1), Color(0xFFFFC857), Color(0xFF6FD3C1), Color(0xFF8FB4FF), Color(0xFFC79BFF), Color(0xFFFF8FB1))) else (if (x.isEmpty()) hotOf(c, "", null) else colorOf(x)).let { Brush.linearGradient(listOf(it, it)) }).clickable { Prefs.accent(x) }.semantics { contentDescription = if (x == "song") "From the cover" else if (x.isEmpty()) "The app's own" else "Color $x" }, Alignment.Center) { if (accent == x) Icon(Icons.Rounded.Check, "Chosen", Modifier.size(24.dp), OnHot) } }
+                        (listOf("", "song") + colorsFor(c).drop(1)).forEach { x -> Box(Modifier.size(44.dp).clip(CircleShape).background(if (x == "song") Brush.sweepGradient(listOf(Color(0xFFFF8FB1), Color(0xFFFFC857), Color(0xFF6FD3C1), Color(0xFF8FB4FF), Color(0xFFC79BFF), Color(0xFFFF8FB1))) else (if (x.isEmpty()) hotOf(c, "", null) else colorOf(x)).let { Brush.linearGradient(listOf(it, it)) }).clickable { Prefs.accent(x) }.semantics { contentDescription = if (x == "song") "From the cover" else if (x.isEmpty()) "The app's own" else "Color $x" }, Alignment.Center) { if (accent == x) Icon(Icons.Rounded.Check, "Chosen", Modifier.size(24.dp), OnHot) } }
                     }
                     if (accent == "song") Small("It follows the cover of the song.")
                 }

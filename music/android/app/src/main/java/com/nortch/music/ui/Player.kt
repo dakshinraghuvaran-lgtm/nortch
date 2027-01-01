@@ -79,6 +79,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
@@ -130,20 +131,24 @@ import kotlinx.coroutines.launch
 
 /* ---------------- between the small player and the big one ---------------- */
 
-/** How far the big player is up: 0 it's the small one at the bottom, 1 it fills the screen. A finger moves it, or a spring. */
+/**
+ * How far the big player is up: 0 it's below the screen, 1 it fills it. It moves as one page, over
+ * everything else; the small player stays where it is, under it. A finger moves it, or a spring.
+ */
 object Lift {
     var at by mutableFloatStateOf(0f)
         private set
-    /** The small player on the page, and the cover in it (measured from the small player's corner). */
-    var from by mutableStateOf(Rect.Zero)
-    var round = 0f
-    var art = Rect.Zero
-    var artRound = 0f
+    /** On its way. Meanwhile what moves by itself on the page rests, so the page is drawn once and then only pushed. */
+    val moves get() = at > 0f && at < 1f
+    /** How high the page is, and where the small player is (px from the top). */
+    var high = 0f
+    var low = 0f
+    /** How far the finger goes for all of it: from the small player up to the top, or from the top to the bottom. */
+    var way = 1600f
+        private set
     private var push = 0f
     private var job: Job? = null
-    /** How far the finger goes for all of it. */
-    val way get() = if (from.top > 1f) from.top else 1600f
-    fun by(px: Float) = hold(at + px / way)
+    fun by(px: Float) { if (at <= 0f && low > 1f) way = low else if (at >= 1f && high > 1f) way = high; hold(at + px / way) }
     fun hold(to: Float) { job?.cancel(); at = to.coerceIn(0f, 1f) }
     fun go(scope: CoroutineScope, up: Boolean) {
         job?.cancel()
@@ -151,7 +156,7 @@ object Lift {
         val speed = push
         push = 0f
         if (still) { at = to; return }
-        if (at != to) job = scope.launch { animate(at, to, speed, spring(0.92f, if (up) 330f else 400f, 0.0008f)) { v, _ -> at = v.coerceIn(0f, 1f) }; at = to }
+        if (at != to) job = scope.launch { animate(at, to, speed, spring(1f, if (up) 380f else 420f, 0.0004f)) { v, _ -> at = v.coerceIn(0f, 1f) }; at = to }
     }
     /** The finger let go; [speed] in px a second, downwards. */
     fun drop(scope: CoroutineScope, speed: Float) {
@@ -171,7 +176,6 @@ object Lift {
     val d = Tune
     val c = Here
     val glass by Prefs.glass.collectAsStateWithLifecycle()
-    val page = LocalBehind.current
     val at = position(500)
     val scope = rememberCoroutineScope()
     val x = remember { Animatable(0f) }
@@ -184,7 +188,7 @@ object Lift {
     val tint = animateColorAsState(toned(deep(s.color, if (glass) 0.16f else 0.07f)), tween(700), label = "tint")
     val shape = if (glass) CircleShape else RoundedCornerShape(10.dp)
     Box(
-        m.fillMaxWidth().onGloballyPositioned { c0 -> page?.rect(c0)?.let { if (it.width > 1) { Lift.from = it; Lift.round = if (glass) it.height / 2 else with(density) { 10.dp.toPx() } } } }
+        m.fillMaxWidth().onGloballyPositioned { Lift.low = it.positionInRoot().y }
             .then(if (glass) Modifier.glass(29.dp) { tint.value.copy(alpha = 0.3f) } else Modifier.clip(shape).drawBehind { drawRect(tint.value) }).clip(shape).clickable(onClickLabel = "Open the player") { Nav.now = true }.lifts()
             .draggable(rememberDraggableState { by -> scope.launch { x.snapTo(x.value + by * if ((if (x.value + by > 0) sides.first else sides.second) == null) 0.25f else 0.8f) } }, Orientation.Horizontal, onDragStopped = { v ->
                 val go = if (x.value < -far * 0.5f || v < -900 && x.value < 0) 1 else if (x.value > far * 0.5f || v > 900 && x.value > 0) -1 else 0
@@ -203,7 +207,7 @@ object Lift {
         Row(Modifier.padding(start = if (glass) 9.dp else 8.dp, end = if (glass) 6.dp else 4.dp, top = if (glass) 0.dp else 8.dp, bottom = if (glass) 0.dp else 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).graphicsLayer { translationX = x.value; alpha = (1f - abs(x.value) / far).coerceIn(0f, 1f) }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 val round = if (glass) 11.dp else 5.dp
-                Cover(s.cover, Modifier.size(if (glass) 40.dp else 42.dp).onGloballyPositioned { c0 -> if (x.value == 0f) page?.rect(c0)?.let { Lift.art = it.translate(-Lift.from.left, -Lift.from.top); Lift.artRound = with(density) { round.toPx() } } }, shape = RoundedCornerShape(round))
+                Cover(s.cover, Modifier.size(if (glass) 40.dp else 42.dp), shape = RoundedCornerShape(round))
                 Column(Modifier.weight(1f)) { Name(s.title, size = 14.sp); Small(if (d.along != null) "With ${along(d.along)}" else s.artist, color = Color(0xB3FFFFFF), size = 12.5.sp) }
             }
             Box(Modifier.layout0 { 1f - slim() }) { Heart(s.id, 23.dp) }
@@ -226,8 +230,8 @@ private fun Modifier.layout0(k: () -> Float) = layout { p, c -> val a = p.measur
 /* ---------------- the big player ---------------- */
 
 /**
- * The whole screen: the cover over its own drifting colors, the words and the list. It grows out of
- * the small player ([Lift]); the cover flies along ([Flying]).
+ * The whole screen: the cover over its own drifting colors, the words and the list. It comes up from
+ * below as one page, and goes down again as one ([Lift]).
  */
 @Composable fun NowPlaying() {
     val s = Big.song?.let { Here.song[it] }
@@ -257,7 +261,8 @@ private fun Modifier.layout0(k: () -> Float) = layout { p, c -> val a = p.measur
     if (Nav.side != "song" && kind != Nav.side) kind = Nav.side
     val song by remember { derivedStateOf { side.value < 1f } }
     val other by remember { derivedStateOf { side.value > 0f } }
-    val flying by remember { derivedStateOf { Lift.at < 1f || side.value > 0f && side.value < 1f } }
+    // (Between the two the cover flies over, from its big place to the small one beside the title.)
+    val flying by remember { derivedStateOf { side.value > 0f && side.value < 1f } }
 
     val sides = beside(d, c.song)
     val turn = remember { Turn() }
@@ -268,18 +273,15 @@ private fun Modifier.layout0(k: () -> Float) = layout { p, c -> val a = p.measur
     BoxWithConstraints(
         Modifier.fillMaxSize().graphicsLayer {
             val p = Lift.at
-            val f = Lift.from
             if (p < 1f) {
-                translationY = (1 - p) * (if (f.isEmpty) size.height else f.top)
-                // Out of the small player's shape, into the screen's: down to its end first, then up.
-                val low = (p * 2.4f).coerceAtMost(1f)
-                val round = mix(Lift.round, 30.dp.toPx(), p) * minOf(1f, (1 - p) * 10)
-                shape = if (f.isEmpty) Cut(0f, 0f, size.width, size.height, 0f) else Cut(f.left * (1 - p), 0f, mix(f.right, size.width, p), mix(f.bottom, size.height, low) - translationY, round, round * (1 - low))
+                translationY = (1 - p) * size.height
+                // (Round at the top until it has arrived. The corners at its bottom are never on the screen.)
+                shape = RoundedCornerShape(26.dp.toPx() * minOf(1f, (1 - p) * 14))
                 clip = true
-                alpha = (p / 0.1f).coerceIn(0f, 1f)
-                if (p < 0.1f) compositingStrategy = CompositingStrategy.ModulateAlpha
+                // One picture that's pushed along: a phone with a slow graphics chip can do that, too.
+                compositingStrategy = CompositingStrategy.Offscreen
             }
-        }.onPlaced { spots.page = it }.clickable(null, null) {},
+        }.onPlaced { spots.page = it; Lift.high = it.size.height.toFloat() }.clickable(null, null) {},
     ) {
         val wide = maxWidth
         val tall = maxHeight
@@ -296,12 +298,10 @@ private fun Modifier.layout0(k: () -> Float) = layout { p, c -> val a = p.measur
             Stage(s, sides, x, turn, Modifier.fillMaxWidth().height(high).graphicsLayer { translationY = -scroll.value.toFloat() }) { a, now ->
                 Cover(a.cover, Modifier.fillMaxSize().then(if (now) spots.at { spots.big = it } else Modifier).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = if (now && flying) 0f else 1f }.fadeDown { 1f }, true, RectangleShape)
             }
-            Canvas(Modifier.fillMaxWidth().height(170.dp)) { drawRect(ramp(Color.Black, 0f, 1f, 0.5f, 0f), alpha = (1f - side.value) * Lift.at) }
+            Canvas(Modifier.fillMaxWidth().height(170.dp)) { drawRect(ramp(Color.Black, 0f, 1f, 0.5f, 0f), alpha = 1f - side.value) }
         }
 
-        // What isn't the cover comes in once there's room for it.
-        // (A record is several circles over each other: that has to fade as one picture.)
-        Column(Modifier.fillMaxSize().graphicsLayer { alpha = ((Lift.at - 0.4f) / 0.5f).coerceIn(0f, 1f); compositingStrategy = if (look == "record") CompositingStrategy.Auto else CompositingStrategy.ModulateAlpha }.statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(pull.fillMaxWidth().height(54.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlassTap(Icons.Rounded.KeyboardArrowDown, "Close") { Nav.now = false }
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -342,19 +342,7 @@ private fun Modifier.layout0(k: () -> Float) = layout { p, c -> val a = p.measur
                 if (other) Beside(s, kind, { side.value }, { flying }, spots, pull)
             }
         }
-        // The small player's words are still there when it sets off.
-        val early by remember { derivedStateOf { Lift.at < 0.3f && !Lift.from.isEmpty } }
-        if (early) Few(s, d.on) { val to = if (spots.big.isEmpty) spots.thumb else spots.big; (mix(Lift.from.left + Lift.art.right, to.right, Lift.at) - Lift.from.left - Lift.art.right).coerceAtLeast(0f) }
         if (flying) Flying(s, look, { side.value }, spots) { angle.value }
-    }
-}
-
-/** [push]: how far the growing cover has come over them. */
-@Composable private fun Few(s: Song, on: Boolean, push: () -> Float) = with(LocalDensity.current) {
-    val f = Lift.from
-    Row(Modifier.graphicsLayer { translationX = f.left; alpha = (1f - Lift.at / 0.28f).coerceIn(0f, 1f) }.size(f.width.toDp(), f.height.toDp()).padding(start = Lift.art.right.toDp() + 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).graphicsLayer { translationX = push() }) { Name(s.title, size = 14.sp); Small(s.artist, color = Color(0xB3FFFFFF), size = 12.5.sp) }
-        Box(Modifier.width(52.dp), Alignment.Center) { Icon(if (on) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(22.dp), Paper) }
     }
 }
 
@@ -375,7 +363,7 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
 }
 
 /** The cover in a frame, or as a record. Paused, it steps back a little. */
-@Composable private fun Picture(s: Song, now: Boolean, look: String, on: Boolean, flying: () -> Boolean, angle: () -> Float, spots: Spots) = BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 12.dp), Alignment.Center) {
+@Composable private fun Picture(s: Song, now: Boolean, look: String, on: Boolean, flying: () -> Boolean, angle: () -> Float, spots: Spots) = BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = if (look == "heart") 10.dp else 26.dp, vertical = if (look == "heart") 4.dp else 12.dp), Alignment.Center) {
     val edge = minOf(maxWidth, maxHeight, 460.dp)
     val z by animateFloatAsState(if (on || look == "record") 1f else 0.85f, spring(0.6f, 240f), label = "step")
     val shown = Modifier.graphicsLayer { alpha = if (now && flying()) 0f else 1f }
@@ -523,7 +511,7 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
     Title("Player look", size = 23.sp)
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
         // (The heart is only there for the two of them.)
-        (if (c.gift != null || c.gifts.isNotEmpty() || look == "heart") listOf("heart" to "Heart") + LOOKS else LOOKS).forEach { (id, name) ->
+        (if (com.nortch.music.cloud.both(c)) listOf("heart" to "Heart") + LOOKS else LOOKS).forEach { (id, name) ->
             Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = name) { Prefs.look(id) }.padding(3.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                 BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(0.56f).clip(RoundedCornerShape(17.dp)).background(Color(0xFF0A090D)).border(if (look == id) 2.5.dp else 1.dp, if (look == id) Hot else Color(0x26FFFFFF), RoundedCornerShape(17.dp))) {
                     val w = maxWidth

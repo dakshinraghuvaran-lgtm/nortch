@@ -65,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -77,6 +78,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nortch.music.cloud.Cloud
 import com.nortch.music.cloud.Files
 import com.nortch.music.cloud.Phase
+import com.nortch.music.cloud.both
 import com.nortch.music.play.Deck
 import com.nortch.music.ui.*
 import com.nortch.music.ui.View
@@ -147,8 +149,13 @@ class MainActivity : ComponentActivity() {
     val accent by Prefs.accent.collectAsStateWithLifecycle()
     val cover = if (accent == "song") nowSong()?.color else null
     val look by Prefs.theme.collectAsStateWithLifecycle()
-    LaunchedEffect(look, c.gift?.look, c.phase, c.loaded) { if (c.phase != Phase.Loading && (c.loaded || c.phase != Phase.In)) themeOf(look.ifEmpty { c.gift?.look }).let { if (it != theme) { theme = it; Prefs.put("theme now", it.id) } } }
-    LaunchedEffect(c.gift?.color, accent, cover, Hot, theme) { Hot = hotOf(c, accent, cover) }
+    val two = both(c)
+    LaunchedEffect(look, c.gift?.look, c.phase, c.loaded, two, c.told) {
+        // (Until it's known who's here and whose it is, it stays as it was the last time.)
+        if (c.phase == Phase.Loading || c.phase == Phase.In && !(c.loaded && c.told)) return@LaunchedEffect
+        themeFor(c, look).let { if (it != theme) { theme = it; Prefs.put("theme now", it.id) } }
+    }
+    LaunchedEffect(c.gift?.color, accent, cover, Hot, theme, two) { Hot = hotOf(c, accent, cover) }
     val life = LocalLifecycleOwner.current
     LaunchedEffect(life) { life.whileSeen { Clock.run() } }
     Box(Modifier.fillMaxSize().background(Ink)) {
@@ -193,7 +200,7 @@ class MainActivity : ComponentActivity() {
     val v = Nav.stack.last()
     BackHandler(Nav.stack.size > 1 && !Nav.now) { Nav.back() }
     BackHandler(Chosen.on && !Nav.now) { Chosen.stop() }
-    // The big player comes up from the small one; once it's there, nothing under it needs drawing.
+    // The big player comes up over everything; once it's there, nothing under it needs drawing.
     var had by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(Nav.now, s != null) {
@@ -206,7 +213,8 @@ class MainActivity : ComponentActivity() {
     LaunchedEffect(v) { Slim.on = false }
     val glass by Prefs.glass.collectAsStateWithLifecycle()
     val behind = rememberBehind()
-    Box(Modifier.fillMaxSize().graphicsLayer { val z = 1f - 0.05f * Lift.at; scaleX = z; scaleY = z }.drawWithContent { if (!covered) drawContent() }) {
+    // (While it comes and goes, what's under it is one picture that only gets darker.)
+    Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = if (up && !covered) CompositingStrategy.Offscreen else CompositingStrategy.Auto }.drawWithContent { if (!covered) drawContent() }) {
         Glow(Color(s?.color ?: 0xFF5A4A78.toInt()), Modifier.behindGlass(behind).nestedScroll(Slim.follow)) {
             Pages({ ready = true }) { x ->
                 when (x) {
@@ -237,7 +245,7 @@ class MainActivity : ComponentActivity() {
         }
         CompositionLocalProvider(LocalBehind provides behind) { BottomBar(Modifier.align(Alignment.BottomCenter)) }
     }
-    if (up && !covered) Canvas(Modifier.fillMaxSize()) { drawRect(Color.Black, alpha = 0.5f * Lift.at) }
+    if (up && !covered) Box(Modifier.fillMaxSize().graphicsLayer { alpha = 0.6f * Lift.at; compositingStrategy = CompositingStrategy.ModulateAlpha }.background(Color.Black))
     // The big player stays, too, once it was there (or got ready while nothing else was going on).
     val open = up || Nav.now
     SideEffect { Big.open(open); if (open && s != null) ready = true }

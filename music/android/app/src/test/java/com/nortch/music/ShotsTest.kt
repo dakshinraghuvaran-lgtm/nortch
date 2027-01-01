@@ -208,7 +208,7 @@ abstract class Shots {
         rule.setContent { Look { androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxSize().background(t.top ?: Ink)) {
             (POSES + WEAR.drop(1).map { "+" + it.first } + "^").forEach { p ->
                 val b = rememberBeing { "calm" }
-                androidx.compose.runtime.LaunchedEffect(Unit) { if (p == "^") { b.hat = true; b.be("happy") } else if (p.startsWith("+")) { b.wears = p.drop(1); b.be(listOf("calm", "love", "shy", "wink", "cat", "happy")[WEAR.indexOfFirst { it.first == p.drop(1) } - 1]) } else b.be(p) }
+                androidx.compose.runtime.LaunchedEffect(Unit) { if (p == "^") { b.hat = true; b.be("happy") } else if (p.startsWith("+")) { b.wears = p.drop(1); b.be(listOf("calm", "love", "shy", "wink", "cat", "happy").let { l -> l[(WEAR.indexOfFirst { it.first == p.drop(1) } - 1) % l.size] }) } else b.be(p) }
                 androidx.compose.foundation.layout.Column(Modifier.padding(6.dp, 10.dp)) { Alive(b, wide = 108.dp); com.nortch.music.ui.Small(p) }
             }
         } } }
@@ -225,7 +225,7 @@ abstract class Shots {
     @Test fun herTap() = shot("her-tap", state = hers(true), wait = 5000) { pink(); taken(); Prefs.wears("bunny"); after = { rule.onNodeWithContentDescription("Happy New Yearrr 2027 Star \uD83C\uDF89\uD83D\uDC95 You and only you", true).performClick(); repeat(12) { rule.mainClock.advanceTimeBy(120) } } }
     @Test @Config(qualifiers = "w320dp-h620dp-xhdpi", fontScale = 1.3f) fun herSmall() = shot("her-small", state = hers(true), wait = 6000) { pink(); taken() }
     @Test fun herPlayer() = shot("her-player", full = true, look = "") { put(hers()); pink() }
-    @Test fun herLooks() = shot("her-looks", full = true, look = "") { put(hers()); pink(); after = { rule.runOnUiThread { Nav.now = false; Nav.open { com.nortch.music.ui.Looks() } }; repeat(10) { rule.mainClock.advanceTimeBy(150); Thread.sleep(40) } } }
+    @Test fun herLooks() = sheet("her-looks") { Looks() }
     @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun herOurs() = shot("her-ours", View.Ours) { put(hers().let { it.copy(gift = it.gift!!.copy(ours = listOf("s1" to "The one from the bus", "s4" to ""))) }); pink(); taken("One smile, please. Yesss, that one \u2661") }
     @Test fun herNotes() = sheet("her-notes") { com.nortch.music.ui.Notes(com.nortch.music.ui.Here.gift!!) }
     @Test fun herDress() = sheet("her-dress") { com.nortch.music.ui.Dress() }
@@ -394,9 +394,40 @@ abstract class Shots {
         rule.onRoot().performTouchInput { swipeDown(startY = bottom * 0.3f, endY = bottom * 0.95f, durationMillis = 900) }; rule.waitForIdle()
         assertFalse(Nav.now)
     }
+    /** The small player, on the page. */
+    private fun small() = rule.onNode(androidx.compose.ui.test.SemanticsMatcher("opens the player") { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnClick) { null }?.label == "Open the player" }).fetchSemanticsNode().boundsInRoot
+    /** The arrow takes the page down in one piece: cover, title and buttons all go the same way, the small player stays, and the song goes on. */
+    @Test fun theArrowTakesThePageDown() {
+        open(true); at(5000)
+        rule.runOnUiThread { Nav.now = false; Lift.hold(0f) }; rule.waitForIdle()
+        val small = small()
+        rule.runOnUiThread { Nav.now = true }; rule.waitForIdle()
+        assertEquals(1f, Lift.at)
+        val parts = listOf("Close", "Shuffle", "Where the song is")
+        fun tops() = parts.map { rule.onNodeWithContentDescription(it, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y }
+        val before = tops()
+        val song = Deck.player.currentMediaItem?.mediaId
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithContentDescription("Close").performClick()
+        var last = 0f
+        var seen = 0
+        repeat(40) {
+            rule.mainClock.advanceTimeByFrame()
+            if (!Lift.moves) return@repeat
+            val gone = tops().zip(before) { a, b -> a - b }
+            assertTrue("$gone", gone.max() - gone.min() < 1.5f && gone[0] >= last - 0.5f)
+            last = gone[0]; seen++
+            assertEquals(small, small())
+        }
+        assertTrue("$seen $last", seen in 12..32 && last > rule.onRoot().fetchSemanticsNode().size.height * 0.9f)
+        rule.mainClock.autoAdvance = true; rule.waitForIdle()
+        assertFalse(Nav.now); assertEquals(0f, Lift.at)
+        assertEquals(song, Deck.player.currentMediaItem?.mediaId); assertEquals(song, Deck.state.value.song)
+        assertEquals(small, small())
+    }
     @Test fun theSmallPlayerIsPulledUp() {
         open(false)
-        val small = Lift.from
+        val small = small()
         assertTrue("$small", small.height > 60 && small.top > 900)
         // A little, slowly: it falls back.
         rule.onRoot().performTouchInput { swipe(small.center, small.center.copy(y = small.center.y - 90f), 900) }; rule.waitForIdle()
@@ -421,7 +452,7 @@ abstract class Shots {
         assertTrue(Nav.now)
         // The small player: the same.
         rule.runOnUiThread { Nav.now = false }; rule.waitForIdle()
-        val y = Lift.from.center.y
+        val y = small().center.y
         rule.onRoot().performTouchInput { swipe(Offset(width * 0.6f, y), Offset(width * 0.2f, y), 200) }; rule.waitForIdle()
         assertEquals("s1", Deck.player.currentMediaItem?.mediaId)
     }

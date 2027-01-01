@@ -118,6 +118,8 @@ interface Known {
     val gift: Gift?
     /** What I made for others, by their id. */
     val gifts: Map<String, Gift>
+    /** It's known by now whether somebody made something for me. */
+    val told: Boolean
     /** Where I left off, on any device. */
     val left: Now?
 }
@@ -127,7 +129,7 @@ interface Known {
     override val liked: Map<String, Long> = emptyMap(), override val plays: List<Play> = emptyList(), override val loaded: Boolean = false,
     /** What was playing last, when friends don't see it. */ val mine: Now? = null,
     override val notes: List<Note> = emptyList(), override val gift: Gift? = null, override val gifts: Map<String, Gift> = emptyMap(),
-    override val shared: List<Song> = songs,
+    override val shared: List<Song> = songs, override val told: Boolean = true,
 ) : Known {
     override val people get() = members
     override val left get() = if (me?.quiet == true) mine else me?.now
@@ -144,6 +146,8 @@ fun keeper(c: Known): Member? = c.people.firstOrNull { keeps(it.user) }
 /** That's me. */
 fun studio(c: Known): Boolean = c.me?.let { keeps(it.user) } == true
 fun mayAdd(c: Known): Boolean = studio(c) || keeper(c) == null
+/** The two of them: who made something special, and whom it's for. The pink look and the hearts are only theirs. */
+fun both(c: Known): Boolean = studio(c) || c.gift != null || c.gifts.isNotEmpty()
 
 private var sung: Pair<List<Song>, Set<String>> = emptyList<Song>() to emptySet()
 /** Someone who sings in more than one of our songs, or whom everybody knows. */
@@ -306,6 +310,7 @@ object Cloud {
         stops.forEach { it.remove() }
         stops.clear()
         came = false
+        side.execute { given = null; made = emptyMap() }
         if (user == null) { _state.value = CloudState(Phase.Out); return }
         val me = user.uid
         var member = false
@@ -316,13 +321,13 @@ object Cloud {
                 if (!d.metadata.isFromCache) _state.update { it.copy(phase = Phase.Code, email = user.email.orEmpty()) }
                 return@addSnapshotListener
             }
-            _state.update { it.copy(phase = Phase.In, me = memberOf(d), email = user.email.orEmpty()) }
+            _state.update { it.copy(phase = Phase.In, me = memberOf(d), email = user.email.orEmpty(), told = member && it.told) }
             if (!member) { member = true; com.nortch.music.main.post { if (uid == me) { everything(me); if (now.me?.user.isNullOrEmpty()) work.launch { firstName(now.me?.name.orEmpty()) } } } }
         }
     }
 
     private fun everything(me: String) {
-        stops += db.collection("members").addSnapshotListener(side) { s, _ -> if (s != null) { _state.update { it.copy(members = s.documents.map(::memberOf)) }; arrived() } }
+        stops += db.collection("members").addSnapshotListener(side) { s, _ -> if (s != null) { _state.update { it.copy(members = s.documents.map(::memberOf)) }; theirs(now.told); arrived() } }
         stops += db.collection("songs").addSnapshotListener(side) { s, _ ->
             if (s == null) return@addSnapshotListener
             val old = now.song
@@ -349,8 +354,8 @@ object Cloud {
         fun noteOf(d: DocumentSnapshot) = Note(d.id, d.s("from"), d.s("to"), d.s("song"), d.s("text"), d.n("at"), d.n("seen") > 0, d.s("kind"))
         stops += db.collection("notes").whereEqualTo("to", me).addSnapshotListener(side) { s, _ -> if (s != null) { got = s.documents.map(::noteOf); notes() } }
         stops += db.collection("notes").whereEqualTo("from", me).addSnapshotListener(side) { s, _ -> if (s != null) { sent = s.documents.map(::noteOf); notes() } }
-        stops += doc("gifts", me).addSnapshotListener(side) { d, _ -> if (d != null) _state.update { it.copy(gift = if (d.exists()) giftOf(d) else null) } }
-        stops += db.collection("gifts").whereEqualTo("from", me).addSnapshotListener(side) { s, _ -> if (s != null) _state.update { it.copy(gifts = s.documents.associate { d -> d.id to giftOf(d) }) }.also { arrived() } }
+        stops += doc("gifts", me).addSnapshotListener(side) { d, _ -> if (d != null) { given = if (d.exists()) giftOf(d) else null; theirs(true) } }
+        stops += db.collection("gifts").whereEqualTo("from", me).addSnapshotListener(side) { s, _ -> if (s != null) { made = s.documents.associate { d -> d.id to giftOf(d) }; theirs(now.told); arrived() } }
         var a = emptyList<Play>()
         var b = emptyList<Play>()
         fun plays() = _state.update { it.copy(plays = (a + b).sortedByDescending { p -> p.at }) }
@@ -358,6 +363,12 @@ object Cloud {
         stops += doc("plays", page(t)).addSnapshotListener(side) { d, _ -> a = playsIn(d); plays() }
         stops += doc("plays", page(t, 1)).addSnapshotListener(side) { d, _ -> b = playsIn(d); plays() }
     }
+
+    /** What was made for me, and what I made. (Only on [side].) */
+    private var given: Gift? = null
+    private var made = emptyMap<String, Gift>()
+    /** Something special comes from who brings the songs, and from nobody else. (While nobody has their name, from anyone.) */
+    private fun theirs(told: Boolean) = _state.update { c -> val k = keeper(c)?.id; c.copy(gift = given?.takeIf { k == null || it.from == k }, gifts = if (k == null || k == uid) made else emptyMap(), told = told) }
 
     // (Both only on [side].)
     private var there = emptyList<Song>()

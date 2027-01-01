@@ -62,7 +62,7 @@ import kotlinx.coroutines.launch
 
 private const val N = 132
 // The edge of a heart, clockwise from the dent at the top; from its middle, half its width is 1.
-private val HX = FloatArray(N) { val s = sin(it * 2 * PI / N); (s * s * s).toFloat() }
+private val HX = FloatArray(N) { val s = sin(it * 2 * PI / N).toFloat(); val a = abs(s); s * a * sqrt(a) }
 private val HY = FloatArray(N) { val t = it * 2 * PI / N; (-(13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t) + 2.54) / 16).toFloat() }
 
 /** Puts a heart in [p], in the middle of [s]; [k] 0: still a picture with [round] corners (1: a circle). */
@@ -102,7 +102,7 @@ internal val HEARTLY: Shape = Heartly({ 1f })
     val life = LocalLifecycleOwner.current
     LaunchedEffect(on, life) {
         if (!on || still) return@LaunchedEffect
-        life.whileSeen { var last = withFrameNanos { it }; while (true) { val n = withFrameNanos { it }; t.floatValue += ((n - last) / 1e9f).coerceAtMost(0.1f); last = n } }
+        life.whileSeen { var last = withFrameNanos { it }; while (true) { val n = withFrameNanos { it }; if (!Lift.moves) t.floatValue += ((n - last) / 1e9f).coerceAtMost(0.1f); last = n } }
     }
     return t
 }

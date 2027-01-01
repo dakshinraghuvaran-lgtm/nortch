@@ -87,6 +87,10 @@ val THEMES = listOf(
     bright("violet", "Violet & white", 0xFF5D3FA3, 0xFF4B3187, 0xFFE4D9FF, 0xFFDDCFFF, 0xFF452A85, 0xFFA080EA),
 )
 fun themeOf(id: String?) = THEMES.firstOrNull { it.id == id } ?: NIGHT
+/** The looks somebody can pick: the pink one is only for the two of them. */
+fun themesFor(c: com.nortch.music.cloud.Known) = if (com.nortch.music.cloud.both(c)) THEMES else THEMES.filter { it.id != "pink" }
+/** How the app looks for them: their own pick, or what was picked for them. */
+fun themeFor(c: com.nortch.music.cloud.Known, pick: String): Theme = themeOf(pick.ifEmpty { c.gift?.look }).let { if (it in themesFor(c)) it else NIGHT }
 /** (As it was the last time, so the app doesn't start dark and then change.) */
 var theme by mutableStateOf(runCatching { themeOf(com.nortch.music.Prefs.get("theme now")) }.getOrDefault(NIGHT))
 /** A color that comes from a cover, brought near the app's look. */
