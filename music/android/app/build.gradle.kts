@@ -58,6 +58,8 @@ android {
         buildConfig = true
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1,DEPENDENCIES,INDEX.LIST}" }
+    // (This one rule, about LiveData, which isn't used here, was written for a newer checker than the one that runs it, and crashes.)
+    lint { disable += "NullSafeMutableLiveData" }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
