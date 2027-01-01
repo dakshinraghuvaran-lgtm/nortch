@@ -18,6 +18,7 @@ import com.nortch.music.words.cleanTag
 import com.nortch.music.words.fromFileName
 import com.nortch.music.words.nameless
 import com.nortch.music.words.properly
+import com.nortch.music.words.same
 import com.nortch.music.words.plain
 import com.nortch.music.words.singers
 import com.nortch.music.work
@@ -254,14 +255,6 @@ internal fun twins(there: List<Song>, near: List<Song>): Map<String, String> {
     for (n in near) by[n.tone]?.filter { same(it, n) }?.minByOrNull { abs(it.ms - n.ms) }?.let { out[n.id] = it.id }
     return out
 }
-private fun same(a: Song, b: Song): Boolean {
-    val off = abs(a.ms - b.ms)
-    val x = singers(a.artist).mapTo(HashSet(), ::plain)
-    val y = singers(b.artist).map(::plain)
-    val known = x.isNotEmpty() && y.isNotEmpty()
-    return off <= (if (known && y.any { it in x }) 6000 else if (known) 1200 else 2500)
-}
-
 internal class Mingled(val all: List<Song>, val song: Map<String, Song>)
 /** The cloud's songs and the phone's in one list, newest first. What's in both is there once, as the cloud's; by its id on the phone it's still found. */
 internal fun mingle(there: List<Song>, near: Near): Mingled {

@@ -114,7 +114,7 @@ val Numbers = KeyboardOptions(keyboardType = KeyboardType.Number)
 
 /* ---------------- tidy up ---------------- */
 
-private var tidyTab by mutableStateOf("twice")
+internal var tidyTab by mutableStateOf("twice")
 @Composable fun Tidy() {
     val c = Here
     val d = Tune
@@ -129,10 +129,12 @@ private var tidyTab by mutableStateOf("twice")
             val all = twice ?: return@LazyColumn
             if (all.isEmpty()) { item { Empty("Nothing twice", "Every song is in your cloud once.") }; return@LazyColumn }
             val extra = all.flatMap { it.drop(1) }.filter { it.by == c.me?.id }
+            // (Where a copy was in a playlist, the one that stays is there then.)
+            fun only(l: List<Song>) { all.forEach { g -> g.drop(1).forEach { x -> if (x in l) Cloud.swap(x.id, g[0].id) } }; wipe(l) }
             item {
                 Column(Modifier.padding(20.dp, 12.dp), Arrangement.spacedBy(10.dp)) {
                     Small("The biggest file of each song is kept. That's usually the best sound.", lines = 3)
-                    if (extra.size > 1) Pill("Delete all extra copies", icon = Icons.Rounded.DoneAll) { Nav.open { Sure("Delete ${extra.size} extra copies?", "The best copy of each song stays. This frees ${size(extra.sumOf { it.bytes })}. Playlists lose the deleted copies.", "Delete") { wipe(extra) } } }
+                    if (extra.size > 1) Pill("Delete all extra copies", icon = Icons.Rounded.DoneAll) { Nav.open { Sure("Delete ${extra.size} extra copies?", "The best copy of each song stays. This frees ${size(extra.sumOf { it.bytes })}. Your playlists keep the song.", "Delete") { only(extra) } } }
                 }
             }
             items(all, { it[0].id }) { g ->
@@ -140,7 +142,7 @@ private var tidyTab by mutableStateOf("twice")
                     g.forEachIndexed { i, s ->
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Cover(s.cover, Modifier.size(46.dp)); Column(Modifier.weight(1f)) { Name(s.title); Small(s.artist); Small("${clock(s.ms)}, ${size(s.bytes)}", size = 12.5.sp) }
-                            if (i == 0) Small("Stays", color = Mint) else if (s.by == c.me?.id) Pill("Delete") { Nav.open { Sure("Delete this \"${s.title}\"?", "The other copy stays.", "Delete") { wipe(listOf(s)) } } } else Small("Added by a friend", size = 12.5.sp)
+                            if (i == 0) Small("Stays", color = Mint) else if (s.by == c.me?.id) Pill("Delete") { Nav.open { Sure("Delete this \"${s.title}\"?", "The other copy stays, also in your playlists.", "Delete") { only(listOf(s)) } } } else Small("Added by a friend", size = 12.5.sp)
                         }
                     }
                 }

@@ -111,6 +111,60 @@ class SumsTest {
         // (The cloud's own goes: the phone's is back.)
         assertEquals(listOf("here3", "here1", "here2"), com.nortch.music.cloud.mingle(there.drop(2), com.nortch.music.cloud.Near(near, t)).all.map { it.id })
     }
+    /** The same song from another file isn't added again; another version of it is. */
+    @Test fun nothingTwice() {
+        fun s(title: String, artist: String, ms: Long) = Song("x$title$ms", title, artist, ms = ms)
+        val there = listOf(
+            s("Hukum - Thalaivar Alappara", "Anirudh Ravichander, Super Subu", 207_000), s("Kaavaalaa", "Shilpa Rao, Anirudh Ravichander", 190_500), s("Srivalli (Hindi)", "Javed Ali", 221_000),
+            s("Evada Evada (From \"Tamil Padam 2\")", "Sharreth", 195_000), s("Blinding Lights", "The Weeknd", 200_040), s("Closer", "The Chainsmokers, Halsey", 244_960), s("Ordinary Person", "", 180_000), s("Rowdy Baby", "Dhanush, Dhee", 283_000),
+        )
+        fun twin(title: String, artist: String, ms: Long) = already(s(title, artist, ms), there)?.title
+        assertEquals("Hukum - Thalaivar Alappara", twin("Hukum", "Anirudh Ravichander", 207_400))
+        assertEquals("Hukum - Thalaivar Alappara", twin("Hukkum (From \"Jailer\")", "Anirudh Ravichander", 204_000))
+        assertEquals("Kaavaalaa", twin("Kavaala", "Shilpa Rao", 189_000))
+        assertEquals("Blinding Lights", twin("Blinding Lights (Official Audio)", "The Weeknd", 202_000))
+        assertEquals("Blinding Lights", twin("blinding lights", "", 201_000))
+        assertEquals("Evada Evada (From \"Tamil Padam 2\")", twin("Evada Evada", "Sharreth", 196_000))
+        assertEquals("Ordinary Person", twin("Ordinary Person", "Nikhita Gandhi, Anirudh Ravichander", 181_500))
+        assertEquals("Rowdy Baby", twin("Rowdy Baby Maari 2 Yuvan", "Dhanush", 283_900))
+        // Other songs, and other versions of the same one.
+        assertEquals(null, twin("Blinding Lights (Remix)", "The Weeknd, Rosal\u00eda", 200_000))
+        assertEquals(null, twin("Blinding Lights", "The Weeknd", 262_000))
+        assertEquals(null, twin("Kaavaalaa (Karaoke)", "Shilpa Rao", 190_500))
+        assertEquals(null, twin("Srivalli (Telugu)", "Sid Sriram", 221_300))
+        assertEquals(null, twin("Closer", "Nine Inch Nails", 373_000))
+        assertEquals(null, twin("Closer", "Ne-Yo", 234_000))
+        assertEquals(null, twin("Kaathalae", "Shilpa Rao", 190_500))
+        // Chosen twice at once: the second one finds the first.
+        val new = s("Naa Ready", "Vijay, Anirudh Ravichander", 250_000)
+        assertEquals(new.id, already(s("Naa Ready (From \"Leo\")", "Anirudh Ravichander", 249_000), there + new)?.id)
+        assertEquals(listOf(listOf("xBlinding Lights200040", "xBlinding Lights (Official Audio)199000")), doubles(there + s("Blinding Lights (Official Audio)", "The Weeknd", 199_000) + s("Blinding Lights (Slowed + Reverb)", "The Weeknd", 201_000)).map { l -> l.map { it.id }.sortedByDescending { "200040" in it } })
+    }
+    /** Her name for him is only in her app, and only who brings the songs can make something special. */
+    @Test fun onlyTheTwo() {
+        val was = com.nortch.music.cloud.KEEPER
+        com.nortch.music.cloud.KEEPER = java.security.MessageDigest.getInstance("SHA-256").digest("brings".toByteArray()).joinToString("") { "%02x".format(it) }
+        try {
+            fun m(id: String, name: String, user: String) = com.nortch.music.cloud.Member(id, name, 1, null, user)
+            val all = listOf(m("k", "Somebody Real", "brings"), m("h", "Star", "star"), m("f", "Friend", "friend"))
+            val gift = com.nortch.music.cloud.Gift(from = "k", nick = "Star", look = "pink")
+            fun state(me: String, given: com.nortch.music.cloud.Gift?, made: Map<String, com.nortch.music.cloud.Gift>) = com.nortch.music.cloud.theirs(all, me, given, made).let { t -> com.nortch.music.cloud.CloudState(com.nortch.music.cloud.Phase.In, t.members.first { it.id == me }, members = t.members, gift = t.gift, gifts = t.gifts) }
+            val hers = state("h", gift, emptyMap()); val his = state("k", null, mapOf("h" to gift)); val theirs = state("f", null, emptyMap())
+            assertEquals(listOf("Duckkie", "Star", "Friend"), hers.members.map { it.name })
+            assertEquals("Ducky", com.nortch.music.cloud.theirs(all, "h", gift.copy(call = "Ducky"), emptyMap()).members[0].name)
+            for (s in listOf(his, theirs)) assertEquals(listOf("Somebody Real", "Star", "Friend"), s.members.map { it.name })
+            assertEquals(listOf(true, true, false), listOf(hers, his, theirs).map { com.nortch.music.cloud.both(it) })
+            // The pink look and its colors: for the two. Somebody else who had picked it is back to the night.
+            assertEquals(listOf("pink", "pink", "night"), listOf(hers, his, theirs).map { com.nortch.music.ui.themeFor(it, "pink").id })
+            assertEquals(listOf("pink", "night", "night"), listOf(hers, his, theirs).map { com.nortch.music.ui.themeFor(it, "").id })
+            assertEquals("sky", com.nortch.music.ui.themeFor(theirs, "sky").id)
+            assertEquals(listOf(true, true, false), listOf(hers, his, theirs).map { s -> com.nortch.music.ui.themesFor(s).any { it.id == "pink" } && "#ff8fb1" in com.nortch.music.ui.colorsFor(s) })
+            // A friend who makes one: it counts for nobody.
+            val fake = com.nortch.music.cloud.theirs(all, "h", gift.copy(from = "f"), emptyMap())
+            assertEquals(null, fake.gift); assertEquals("Friend", fake.members[2].name)
+            assertEquals(0, com.nortch.music.cloud.theirs(all, "f", null, mapOf("h" to gift)).gifts.size)
+        } finally { com.nortch.music.cloud.KEEPER = was }
+    }
     private fun song(id: String, title: String, artist: String, album: String = "") = Song(id, title, artist, album, ms = 200_000)
     @Test fun bringing() {
         val c = JSONObject(File("../../cloud/bring-check.json").readText())

@@ -110,6 +110,7 @@ fun addOurs(to: String, song: String) {
                 Small("Only you and ${to.name} can see this.", size = 15.sp)
                 Preview(who, g.look)
                 Labeled("What you call them") { Field(g.nick, { put(g.copy(nick = it.take(40))) }, hint = to.name.substringBefore(' ')) }
+                Labeled("What they call you") { Small("That's your name in their app. Everyone else sees ${c.me?.name?.substringBefore(' ')?.ifEmpty { null } ?: "your own"}.", lines = 2); Field(g.call ?: PET, { put(g.copy(call = it.take(40))) }, hint = PET) }
                 Labeled("How their app looks") { Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { THEMES.forEach { x -> ThemeChip(x, g.look.ifEmpty { "night" } == x.id) { put(g.copy(look = x.id, color = "")) } } } }
                 Labeled("Their greetings") { Small("One a line. The app picks a different one each time. {name} becomes $who.", lines = 3); Field(lines, { lines = it; dirty = true }, hint = "Hi {name} ♡\nDid you eat, {name}?", lines = 4) }
                 Labeled("A jar of little notes") {

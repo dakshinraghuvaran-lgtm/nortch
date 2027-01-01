@@ -28,6 +28,7 @@ import com.nortch.music.Prefs
 import com.nortch.music.R
 import com.nortch.music.app
 import com.nortch.music.say
+import com.nortch.music.words.already
 import com.nortch.music.words.cleanTag
 import com.nortch.music.words.fromFileName
 import com.nortch.music.words.nameless
@@ -50,7 +51,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 enum class Step { Wait, Read, Shrink, Send, Done, Have, Bad }
-@Immutable data class Up(val id: String, val uri: Uri, val name: String, val by: String = "", val step: Step = Step.Wait, val part: Float = 0f, val why: String = "")
+@Immutable data class Up(val id: String, val uri: Uri, val name: String, val by: String = "", val step: Step = Step.Wait, val part: Float = 0f, val why: String = "",
+    /** It's there already, under this name. */ val twin: String = "", /** To be added all the same. */ val sure: Boolean = false)
 
 /**
  * Songs from this phone into the cloud: reads their name, singer and cover, and sends them as they
@@ -64,7 +66,7 @@ object Upload {
 
     fun add(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        items.update { l -> l.filter { it.step != Step.Done && it.step != Step.Have } + uris.map { Up(Cloud.newId(), it, nameOf(it)) } }
+        items.update { l -> l.filter { it.step != Step.Done && it.step != Step.Have }.let { rest -> val on = rest.mapTo(HashSet()) { it.uri }; rest + uris.distinct().filter { it !in on }.map { Up(Cloud.newId(), it, nameOf(it)) } } }
         go()
     }
     /** All songs in a folder, and in the folders in it. */
@@ -88,6 +90,12 @@ object Upload {
         go()
     }
 
+    /** It looked like one that's there already, but it isn't. */
+    fun anyway(id: String) {
+        set(id) { it.copy(step = Step.Wait, part = 0f, twin = "", sure = true) }
+        go()
+    }
+
     private fun go() {
         if (busy.value) return
         busy.value = true
@@ -99,6 +107,7 @@ object Upload {
     /** Two at a time: one is made smaller while the other is sent. */
     suspend fun run() {
         val got = java.util.Collections.synchronizedSet(HashSet<String>())
+        synchronized(new) { new.clear() }
         List(2) {
             work.launch(Dispatchers.IO) {
                 while (true) {
@@ -121,13 +130,16 @@ object Upload {
         Cloud.putAway()
         busy.value = false
         val n = items.value.count { it.step == Step.Done }
-        if (n > 0) say(if (n == 1) "The song is in your cloud." else "$n songs are in your cloud.")
+        val h = items.value.count { it.step == Step.Have }
+        if (n + h > 0) say(listOf(if (n == 0) "" else if (n == 1) "The song is in your cloud." else "$n songs are in your cloud.", if (h == 0) "" else if (h == 1) (if (n == 0) "That song is there already." else "One was there already.") else "$h were there already.").filter { it.isNotEmpty() }.joinToString(" "))
     }
 
     private fun nameOf(u: Uri): String = runCatching {
         app.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
     }.getOrNull() ?: u.lastPathSegment?.substringAfterLast('/') ?: "Song"
 
+    /** The ones that go up in this round: what's chosen twice is added once. */
+    private val new = ArrayList<Song>()
     private suspend fun one(x: Up, got: MutableSet<String>) {
         val copy = File(app.cacheDir, "up_${x.id}")
         val small = File(app.cacheDir, "up_${x.id}.m4a")
@@ -143,6 +155,7 @@ object Upload {
                 send(x, copy, small, hash)
             } catch (e: Exception) {
                 got -= hash
+                synchronized(new) { new.removeAll { it.id == x.id } }
                 throw e
             }
         } finally {
@@ -171,6 +184,10 @@ object Upload {
         val artist = sung.ifEmpty { who }.take(300)
         val ms = tag(MediaMetadataRetriever.METADATA_KEY_DURATION).toLongOrNull() ?: 0
         set(x.id) { it.copy(name = title, by = artist) }
+        // (Another file of a song that's there, from another site or with another name: once is enough.)
+        val s = Song(x.id, title, artist, ms = ms, hash = hash)
+        val twin = synchronized(new) { (if (x.sure) null else already(s, Cloud.now.shared + new)).also { if (it == null) new += s } }
+        if (twin != null) return set(x.id) { it.copy(step = Step.Have, twin = twin.title) }
 
         val loud = runCatching { loudness(copy) }.getOrDefault(0f)
         var mime = KINDS[x.name.substringAfterLast('.').lowercase()] ?: tag(MediaMetadataRetriever.METADATA_KEY_MIMETYPE).ifEmpty { app.contentResolver.getType(x.uri) ?: "audio/mpeg" }

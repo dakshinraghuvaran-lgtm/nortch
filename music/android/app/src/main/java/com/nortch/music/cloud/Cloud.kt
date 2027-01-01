@@ -39,6 +39,7 @@ import com.nortch.music.words.finder
 import com.nortch.music.words.lastDays
 import com.nortch.music.words.openPlay
 import com.nortch.music.words.packPlay
+import com.nortch.music.words.PET
 import com.nortch.music.words.plain
 import com.nortch.music.words.properly
 import com.nortch.music.words.star
@@ -92,6 +93,7 @@ import org.json.JSONObject
     /** The day it all began ("2024-02-14"). */ val since: String = "", val opens: List<Later> = emptyList(),
     /** How the app looks for them. */ val look: String = "",
     /** The notes in their jar, one for every day. null: the ones it starts with. */ val jar: List<String>? = null,
+    /** What they call who made it: that's the name in their app. null: [PET]. */ val call: String? = null,
 )
 class Taste(val share: Share, val days: Map<String, Long>)
 enum class Phase { Setup, Loading, Out, Code, In }
@@ -146,6 +148,16 @@ fun keeper(c: Known): Member? = c.people.firstOrNull { keeps(it.user) }
 /** That's me. */
 fun studio(c: Known): Boolean = c.me?.let { keeps(it.user) } == true
 fun mayAdd(c: Known): Boolean = studio(c) || keeper(c) == null
+/**
+ * What [me] gets to see of everyone. Something special comes from who brings the songs, and from nobody else
+ * (while nobody has their name, from anyone). And whoever it's for knows them by the name they use.
+ */
+internal class Theirs(val members: List<Member>, val gift: Gift?, val gifts: Map<String, Gift>)
+internal fun theirs(all: List<Member>, me: String?, given: Gift?, made: Map<String, Gift>): Theirs {
+    val k = all.firstOrNull { keeps(it.user) }?.id
+    val g = given?.takeIf { k == null || it.from == k }
+    return Theirs(if (g == null) all else all.map { if (it.id == g.from) it.copy(name = g.call?.ifBlank { null } ?: PET) else it }, g, if (k == null || k == me) made else emptyMap())
+}
 /** The two of them: who made something special, and whom it's for. The pink look and the hearts are only theirs. */
 fun both(c: Known): Boolean = studio(c) || c.gift != null || c.gifts.isNotEmpty()
 
@@ -310,7 +322,7 @@ object Cloud {
         stops.forEach { it.remove() }
         stops.clear()
         came = false
-        side.execute { given = null; made = emptyMap() }
+        side.execute { given = null; made = emptyMap(); all = emptyList() }
         if (user == null) { _state.value = CloudState(Phase.Out); return }
         val me = user.uid
         var member = false
@@ -327,7 +339,7 @@ object Cloud {
     }
 
     private fun everything(me: String) {
-        stops += db.collection("members").addSnapshotListener(side) { s, _ -> if (s != null) { _state.update { it.copy(members = s.documents.map(::memberOf)) }; theirs(now.told); arrived() } }
+        stops += db.collection("members").addSnapshotListener(side) { s, _ -> if (s != null) { all = s.documents.map(::memberOf); theirs(now.told); arrived() } }
         stops += db.collection("songs").addSnapshotListener(side) { s, _ ->
             if (s == null) return@addSnapshotListener
             val old = now.song
@@ -367,8 +379,14 @@ object Cloud {
     /** What was made for me, and what I made. (Only on [side].) */
     private var given: Gift? = null
     private var made = emptyMap<String, Gift>()
-    /** Something special comes from who brings the songs, and from nobody else. (While nobody has their name, from anyone.) */
-    private fun theirs(told: Boolean) = _state.update { c -> val k = keeper(c)?.id; c.copy(gift = given?.takeIf { k == null || it.from == k }, gifts = if (k == null || k == uid) made else emptyMap(), told = told) }
+    private var all = emptyList<Member>()
+    private fun theirs(told: Boolean) {
+        // (Until it's known, they're called what they were called the last time.)
+        val last = Prefs.get("called").orEmpty().split("\t", limit = 2)
+        val t = theirs(all, uid, given ?: if (!told && last.size == 2 && last[0] != uid) Gift(from = last[0], call = last[1]) else null, made)
+        _state.update { it.copy(members = t.members, gift = t.gift.takeIf { given != null }, gifts = t.gifts, told = told) }
+        if (told) (t.gift?.let { "${it.from}\t${it.call?.ifBlank { null } ?: PET}" } ?: "").let { if (it != Prefs.get("called").orEmpty()) Prefs.put("called", it) }
+    }
 
     // (Both only on [side].)
     private var there = emptyList<Song>()
@@ -388,7 +406,7 @@ object Cloud {
     private fun memberOf(d: DocumentSnapshot) = Member(d.id, d.s("name"), d.n("hue").toInt(), nowOf(d.get("now")), d.s("user"), d.get("quiet") == true, d.get("time") == true, d.s("with"), d.n("best"), (d.get("say") as? Map<*, *>)?.let { Said(text(it, "x"), num(it, "at")) }, (d.get("ask") as? Map<*, *>)?.let { Asks(text(it, "to"), text(it, "song"), num(it, "at")) })
     private fun giftOf(d: DocumentSnapshot): Gift {
         fun pairs(k: String, a: String, b: String) = (d.get(k) as? List<*>)?.mapNotNull { m -> (m as? Map<*, *>)?.let { (it[a] as? String).orEmpty() to (it[b] as? String).orEmpty() } }.orEmpty()
-        return Gift(d.s("from"), d.s("nick"), (d.get("hellos") as? List<*>)?.map { it.toString() }.orEmpty(), d.s("color"), d.s("letter"), pairs("days", "d", "t"), pairs("ours", "s", "n"), d.s("name"), d.n("opened"), d.s("since"), (d.get("opens") as? List<*>)?.mapNotNull { m -> (m as? Map<*, *>)?.let { Later(text(it, "id"), text(it, "w"), text(it, "t"), text(it, "d"), text(it, "s")) } }.orEmpty(), d.s("look"), (d.get("jar") as? List<*>)?.map { it.toString() })
+        return Gift(d.s("from"), d.s("nick"), (d.get("hellos") as? List<*>)?.map { it.toString() }.orEmpty(), d.s("color"), d.s("letter"), pairs("days", "d", "t"), pairs("ours", "s", "n"), d.s("name"), d.n("opened"), d.s("since"), (d.get("opens") as? List<*>)?.mapNotNull { m -> (m as? Map<*, *>)?.let { Later(text(it, "id"), text(it, "w"), text(it, "t"), text(it, "d"), text(it, "s")) } }.orEmpty(), d.s("look"), (d.get("jar") as? List<*>)?.map { it.toString() }, d.get("call") as? String)
     }
     private fun listOf(d: DocumentSnapshot): Playlist {
         fun all(k: String) = (d.get(k) as? List<*>)?.map { it.toString() }.orEmpty()
@@ -438,6 +456,12 @@ object Cloud {
     fun removeSong(s: Song) {
         send(doc("songs", s.shelf).update(FieldPath.of("s", s.id), FieldValue.delete()))
         work.launch(Dispatchers.IO) { runCatching { Files.ask("DELETE", s.file) } }
+    }
+
+    /** In my lists, the ones we share and my likes, [to] takes the place of [from] (the same song, twice). */
+    fun swap(from: String, to: String) {
+        now.lists.filter { from in it.songs && (it.owner == uid || it.together) }.forEach { l -> change(l.id, "songs" to l.songs.map { if (it == from) to else it }.distinct()) }
+        if (from in now.liked && to !in now.liked) like(to, true)
     }
 
     /* ---------------- changes ---------------- */
@@ -545,7 +569,7 @@ object Cloud {
             "days" to g.days.map { mapOf("d" to it.first, "t" to it.second) }, "ours" to g.ours.map { mapOf("s" to it.first, "n" to it.second) },
             "since" to g.since, "look" to g.look, "opens" to g.opens.map { mapOf("id" to it.id, "w" to it.on, "t" to it.text, "d" to it.day, "s" to it.song) },
         )
-        send(doc("gifts", to).set(m + listOfNotNull(("opened" to g.opened).takeIf { g.opened > 0 }, g.jar?.let { "jar" to it })))
+        send(doc("gifts", to).set(m + listOfNotNull(("opened" to g.opened).takeIf { g.opened > 0 }, g.jar?.let { "jar" to it }, g.call?.let { "call" to it })))
     }
     /** Something made for an @name before they were here is theirs the moment they join. */
     private fun arrived() {

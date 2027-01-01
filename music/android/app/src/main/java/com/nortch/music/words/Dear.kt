@@ -2,6 +2,9 @@ package com.nortch.music.words
 
 // What's said to whoever somebody made something special for. {name}: them; {from}: who made it.
 
+/** What who made it is called in their app, unless the two picked another name. Nobody else sees it. */
+const val PET = "Duckkie"
+
 /** What their face says: by how it looks, or by what just happened. */
 val DEAR_SAYS: Map<String, List<String>> = mapOf(
     "laugh" to listOf("Hehehe that ticklesss", "Stoppp hahaha", "Again! Againnn!", "You're so sillyyy"),

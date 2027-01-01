@@ -115,6 +115,32 @@ fun badges(plays: List<Play>, song: Map<String, Song>): List<Badge> {
 
 /* ---------------- tidying up ---------------- */
 
+// What makes a song with the same name another recording: "(Karaoke)", "- Lofi Remix", "(Hindi)", "Part 2".
+private val OTHER = Regex("remix|mash-?up|lo-?fi|slow(?:ed)?|reverb|sped|speed|nightcore|\\blive\\b|acoustic|unplugged|instrumental|karaoke|reprise|\\bcover\\b|\\bbgm\\b|theme|\\b(?:8|16)d\\b|\\b(?:fe)?male\\b|duet|\\bsad\\b|\\bhappy\\b|\\bmix\\b|piano|violin|flute|tamil|telugu|hindi|malayalam|kannada|\\b(?:part|pt|vol|chapter)\\W*\\d+", RegexOption.IGNORE_CASE)
+private val WHOSE = Regex("\\b(?:from|feat|ft|featuring|with|prod|by)\\b[^)\\]]*", RegexOption.IGNORE_CASE)
+private val REST = Regex("[(\\[]|\\s[-\u2013]\\s")
+fun kind(title: String): Set<String> {
+    val cut = REST.find(title)?.range?.first ?: return emptySet()
+    return OTHER.findAll(WHOSE.replace(title.substring(cut), " ").lowercase()).mapTo(HashSet()) { m -> m.value.filter { it.isLetterOrDigit() } }
+}
+/** Two files of one song: their names sound the same, the same people sing (or nobody says who), and they're as long. */
+fun same(a: Song, b: Song): Boolean {
+    if (a.tone != b.tone || a.tone.isEmpty()) return false
+    val off = abs(a.ms - b.ms)
+    if (off > 6000) return false
+    val x = singers(a.artist).mapTo(HashSet(), ::plain)
+    val y = singers(b.artist).map(::plain)
+    val known = x.isNotEmpty() && y.isNotEmpty()
+    return off <= (if (known && y.any { it in x }) 6000 else if (known) 1200 else 2500) && kind(a.title) == kind(b.title)
+}
+/** The one of [songs] that [s] is already, perhaps under a longer name ("Hukum Thalaivar Alappara"), or null. */
+fun already(s: Song, songs: List<Song>): Song? = songs.filter { same(it, s) }.minByOrNull { abs(it.ms - s.ms) } ?: run {
+    val who = singers(s.artist).mapTo(HashSet(), ::plain)
+    if (who.isEmpty()) null else songs.firstOrNull { x ->
+        abs(x.ms - s.ms) <= 2500 && minOf(x.tone.length, s.tone.length) >= 5 && (x.tone.startsWith(s.tone) || s.tone.startsWith(x.tone)) && singers(x.artist).any { plain(it) in who } && kind(x.title) == kind(s.title)
+    }
+}
+
 /** The same song more than once: the best copy, then the others. Other versions (much longer, shorter) aren't doubles. */
 fun doubles(songs: List<Song>): List<List<Song>> {
     val out = ArrayList<List<Song>>()
@@ -124,7 +150,7 @@ fun doubles(songs: List<Song>): List<List<Song>> {
         while (left.isNotEmpty()) {
             val s = left.removeAt(0)
             val who = singers(s.artist).mapTo(HashSet(), ::plain)
-            val same = left.filter { x -> abs(x.ms - s.ms) <= 4000 && (x.artist.isEmpty() || s.artist.isEmpty() || singers(x.artist).any { plain(it) in who }) }
+            val same = left.filter { x -> abs(x.ms - s.ms) <= 4000 && kind(x.title) == kind(s.title) && (x.artist.isEmpty() || s.artist.isEmpty() || singers(x.artist).any { plain(it) in who }) }
             if (same.isNotEmpty()) out += listOf(s) + same
             left.removeAll(same.toSet())
         }

@@ -71,6 +71,7 @@ import com.nortch.music.cloud.wanted
 import com.nortch.music.play.Deck
 import com.nortch.music.say
 import com.nortch.music.words.dayTitle
+import com.nortch.music.words.doubles
 import com.nortch.music.words.long
 import com.nortch.music.words.many
 import com.nortch.music.words.num
@@ -112,6 +113,7 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
     var all by remember { mutableStateOf(false) }
     val want = wants()
     val asked = want.open.filter { it.to == c.me?.id }
+    val twice by produceState(0, c.shared) { value = withContext(Dispatchers.Default) { doubles(c.shared).sumOf { it.size - 1 } } }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = Below)) {
         item("top") {
             if (studio(c)) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Person(c.me, 34.dp); Title("Your studio", Modifier.weight(1f), 23.sp, 1); Tap(Icons.Rounded.AutoFixHigh, "Tidy up", tint = Paper) { Nav.go(View.Tidy) } }
@@ -131,14 +133,22 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
             val done = items.count { it.step == Step.Done || it.step == Step.Have }
             Column(Modifier.padding(16.dp, 12.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card).padding(16.dp, 12.dp), Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Title(if (busy) "$done of ${items.size} done" else many(done, "song") + " done", Modifier.weight(1f), 18.sp)
+                    val there = items.count { it.step == Step.Have }
+                    Column(Modifier.weight(1f)) { Title(if (busy) "$done of ${items.size} done" else if (done == there) "Nothing new" else many(done - there, "song") + " added", size = 18.sp); if (there > 0) Small(if (there == 1) "One was there already" else "$there were there already") }
                     if (!busy && items.any { it.step == Step.Bad }) Tap(Icons.Rounded.Refresh, "Try again", tint = Paper) { Upload.again() }
                     if (!busy) Pill("Clear") { Upload.clear() }
                 }
                 if (busy) Filled((items.sumOf { (if (it.step == Step.Done || it.step == Step.Have || it.step == Step.Bad) 1f else it.part * 0.9f).toDouble() } / items.size).toFloat())
             }
         }
-        items(rest, { it.id }, { "up" }) { x -> Row(Modifier.fillMaxWidth().padding(20.dp, 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name(x.name); Small(x.why.ifEmpty { x.by }, color = if (x.step == Step.Bad) Bad else Soft, lines = 2) }; HowFar(x) } }
+        items(rest, { it.id }, { "up" }) { x -> Row(Modifier.fillMaxWidth().padding(20.dp, 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name(x.name); Small(x.why.ifEmpty { if (x.twin.isEmpty()) x.by else if (x.twin == x.name) "It's there already, so it wasn't added again." else "It's there already: ${x.twin}" }, color = if (x.step == Step.Bad) Bad else Soft, lines = 2) }; HowFar(x) } }
+        if (twice > 0) item("twice") {
+            Row(Modifier.padding(16.dp, 10.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card).clickable { tidyTab = "twice"; Nav.go(View.Tidy) }.padding(16.dp, 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                Icon(Icons.Rounded.AutoFixHigh, null, Modifier.size(26.dp), Hot)
+                Column(Modifier.weight(1f)) { Name(if (twice == 1) "One song is here twice" else "${num(twice.toLong())} songs are here twice"); Small("Keep the best copy of each. Playlists stay as they are.", lines = 2) }
+                Name("Look", color = Hot)
+            }
+        }
         if (asked.isNotEmpty()) {
             item("asked") { Title("They asked for", Modifier.padding(20.dp, 22.dp, 20.dp, 4.dp), 20.sp) }
             items(asked, { it.id }, { "ask" }) { n -> val s = want.near[n.id]; Ask2(n, c.people.firstOrNull { it.id == n.from }, s, by[s?.here]) }
@@ -186,6 +196,7 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
 @Composable private fun HowFar(x: Up) {
     val p = (x.part * 100).toInt()
     if (x.step == Step.Done) Icon(Icons.Rounded.CheckCircle, "For everyone now", Modifier.size(22.dp), Mint)
+    else if (x.twin.isNotEmpty()) Small("Add anyway", Modifier.clip(CircleShape).background(Card2).clickable { Upload.anyway(x.id) }.padding(12.dp, 7.dp), Paper)
     else Small(when (x.step) { Step.Wait -> "Waiting"; Step.Read -> "Reading"; Step.Shrink -> "Smaller $p%"; Step.Send -> "$p%"; Step.Have -> "Already there"; else -> "" })
 }
 

@@ -124,7 +124,7 @@ abstract class Shots {
             val k = mapOf("Blue Hour" to 0, "Side Streets" to 1, "Neon Garden" to 2, "Monsoon Tapes" to 3)[al] ?: (4 + i % 4)
             Song("s$i", t, a, al, i + 1, if (i % 3 == 0) 2014 else 2023, listOf("Pop", "Indie", "Melody", "Lo-fi")[i % 4], 190_000L + i * 7000, "f$i", 4_000_000, covers[k], colors[k], by = "a", at = now - i * 3_600_000L)
         }
-        val me = Member("a", "Mimi", 300, null); val dax = Member("b", "Dax", 190, null)
+        val me = Member("a", "Mimi", 300, null); val dax = Member("b", "Duckkie", 190, null)
         val lists = listOf(Playlist("p1", "a", "Road trip", true, songs.map { it.id }.take(7), now - 9000), Playlist("p2", "a", "Rainy evenings", false, listOf("s5", "s9", "s2", "s0"), now - 20_000))
         val plays = listOf(1, 4, 0, 5, 2, 8, 1, 4, 0, 1, 6, 9, 2, 5).mapIndexed { i, s -> Play("s$s", now - i * 5_000_000L, 180_000, "Phone") }
         return CloudState(Phase.In, me, "mimi@example.com", listOf(me, dax), songs, songs.associateBy { it.id }, lists, mapOf("s0" to now, "s4" to now - 1, "s5" to now - 2), plays, loaded = true)
@@ -189,7 +189,7 @@ abstract class Shots {
     @Test fun homeLive() = shot("home-live", state = live()) { online() }
     @Suppress("UNCHECKED_CAST") private fun online() { val f = Cloud::class.java.getDeclaredField("online"); f.isAccessible = true; (f.get(Cloud) as? MutableStateFlow<Boolean>)?.value = true }
     /** The heart on the card floats up; many quick taps go as one note. */
-    @Test fun heartSent() = shot("heart-sent", state = live()) { online(); after = { rule.onNodeWithContentDescription("Send Dax a heart").performClick(); repeat(14) { rule.mainClock.advanceTimeByFrame() } } }
+    @Test fun heartSent() = shot("heart-sent", state = live()) { online(); after = { rule.onNodeWithContentDescription("Send Duckkie a heart").performClick(); repeat(14) { rule.mainClock.advanceTimeByFrame() } } }
     @Test fun lyricsLit() = shot("lyrics-lit", full = true, wait = 1500) { words(); at(7000); Nav.side = "lyrics"; after = { rule.runOnUiThread { at(8100) }; repeat(26) { rule.mainClock.advanceTimeByFrame() } } }
 
     /** What it's like for whoever something special was made for: her side, and what the two of them share. */
@@ -271,7 +271,7 @@ abstract class Shots {
     @Test fun skyHome() = shot("sky-home") { theme = themeOf("sky"); Hot = theme.hot }
     @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi") fun pinkSettings() = shot("pink-settings", View.Settings) { put(hers()); pink() }
 
-    /** Songs on the phone, and somebody who brings the cloud's. [me]: who's looking, Mimi (who brings them) or Dax. */
+    /** Songs on the phone, and somebody who brings the cloud's. [me]: who's looking, Mimi (who brings them) or Duckkie. */
     private fun near(me: String = "a", rest: Boolean = true): CloudState {
         val d = demo()
         com.nortch.music.cloud.KEEPER = com.nortch.music.cloud.hex(java.security.MessageDigest.getInstance("SHA-256").digest("mimi".toByteArray()))
@@ -283,11 +283,15 @@ abstract class Shots {
         return d.copy(me = members.first { it.id == me }, members = members, shared = d.songs, songs = m.all, song = m.song, notes = listOf(ask(0, "Firefly Road by Nila"), ask(1, "Lina Rao - Copper Rain"), ask(2, "sunday kite - june harbor"), ask(4, "that slow one from the trip, with the flute")))
     }
     @org.junit.After fun nobody() { com.nortch.music.cloud.KEEPER = "nobody"; com.nortch.music.cloud.Upload.items.value = emptyList(); Phone.may.value = false }
-    @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi") fun studio() = shot("studio", View.Add, state = near()) {
+    @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi") fun studio() = shot("studio", View.Add, state = near().let { c -> val two = c.shared[4].copy(id = "s4b", title = "Red Bicycle (Official Audio)", at = now - 90_000_000L); c.copy(shared = c.shared + two, song = c.song + (two.id to two)) }) {
         val s = com.nortch.music.cloud.Step.entries.associateBy { it.name }
         fun up(i: Int, name: String, step: String, part: Float = 0f, why: String = "", uri: String = "content://x/$i") = com.nortch.music.cloud.Up("u$i", android.net.Uri.parse(uri), name, "Somebody", s.getValue(step), part, why)
-        com.nortch.music.cloud.Upload.items.value = listOf(up(1, "Rooftop.mp3", "Done", 1f), up(2, "Harbor Lights.flac", "Shrink", 0.4f), up(3, "Broken.mp3", "Bad", why = "This file can't be read."), up(4, "Ferry Song.mp3", "Send", 0.63f, uri = "content://media/external/audio/media/3"))
+        com.nortch.music.cloud.Upload.items.value = listOf(up(1, "Rooftop.mp3", "Done", 1f), up(2, "Harbor Lights.flac", "Shrink", 0.4f), up(3, "Broken.mp3", "Bad", why = "This file can't be read."), up(4, "Ferry Song.mp3", "Send", 0.63f, uri = "content://media/external/audio/media/3"), up(5, "Paper Boats", "Have").copy(twin = "Paper Boats"), up(6, "Glass River Full Song", "Have").copy(twin = "Glass River"))
     }
+    /** What a friend finds in the settings: no pink, no page for making something special. */
+    @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi") fun settingsFriend() = shot("settings-friend", View.Settings, state = near("b"))
+    @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi") fun settingsHis() = shot("settings-his", View.Settings, state = near("a"))
+    @Test fun looksFriend() = sheet("looks-friend") { remember { put(near("b")); com.nortch.music.ui.Here.look() }; Looks() }
     @Test fun studioFlat() = shot("studio-flat", View.Add, state = near(), glass = false)
     @Test fun studioEmpty() = shot("studio-empty", View.Add, state = near(rest = false).let { it.copy(songs = emptyList(), song = emptyMap(), shared = emptyList(), notes = emptyList()) }) { Phone.may.value = false }
     @Test fun askPage() = shot("ask", View.Add, state = near("b"))
