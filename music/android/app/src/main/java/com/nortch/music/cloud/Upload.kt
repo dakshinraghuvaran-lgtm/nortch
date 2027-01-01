@@ -152,7 +152,8 @@ object Upload {
             while (!Cloud.now.loaded && Cloud.online.value) delay(200)
             if (!got.add(hash) || Cloud.now.shared.any { it.hash == hash }) return set(x.id) { it.copy(step = Step.Have) }
             try {
-                send(x, copy, small, hash)
+                // (Not sent, as the song is there from another file: "Add anyway" may still send it.)
+                if (!send(x, copy, small, hash)) got -= hash
             } catch (e: Exception) {
                 got -= hash
                 synchronized(new) { new.removeAll { it.id == x.id } }
@@ -164,7 +165,8 @@ object Upload {
         }
     }
 
-    private suspend fun send(x: Up, copy: File, small: File, hash: String) {
+    /** false: that song is there already. */
+    private suspend fun send(x: Up, copy: File, small: File, hash: String): Boolean {
         val r = MediaMetadataRetriever()
         val tag: (Int) -> String
         val picture: ByteArray?
@@ -187,7 +189,7 @@ object Upload {
         // (Another file of a song that's there, from another site or with another name: once is enough.)
         val s = Song(x.id, title, artist, ms = ms, hash = hash)
         val twin = synchronized(new) { (if (x.sure) null else already(s, Cloud.now.shared + new)).also { if (it == null) new += s } }
-        if (twin != null) return set(x.id) { it.copy(step = Step.Have, twin = twin.title) }
+        if (twin != null) { set(x.id) { it.copy(step = Step.Have, twin = twin.title) }; return false }
 
         val loud = runCatching { loudness(copy) }.getOrDefault(0f)
         var mime = KINDS[x.name.substringAfterLast('.').lowercase()] ?: tag(MediaMetadataRetriever.METADATA_KEY_MIMETYPE).ifEmpty { app.contentResolver.getType(x.uri) ?: "audio/mpeg" }
@@ -212,6 +214,7 @@ object Upload {
             "c" to art?.first, "o" to art?.second, "h" to hash, "v" to loud.takeIf { it < 0 }?.toDouble(),
         ))
         set(x.id) { it.copy(step = Step.Done, part = 1f) }
+        return true
     }
 
     /** Another picture for a song that's already there. */

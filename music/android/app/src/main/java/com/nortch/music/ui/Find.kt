@@ -50,7 +50,7 @@ import com.nortch.music.words.plain
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private var lastSearch by mutableStateOf("")
+internal var lastSearch by mutableStateOf("")
 private var recent by mutableStateOf<List<String>?>(null)
 private fun searched(): List<String> = recent ?: Prefs.get("recent")?.split('\n')?.filter { it.isNotEmpty() }.orEmpty().also { recent = it }
 private fun keep(l: List<String>) { recent = l; Prefs.put("recent", l.joinToString("\n")) }

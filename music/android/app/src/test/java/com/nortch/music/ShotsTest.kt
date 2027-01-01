@@ -378,6 +378,8 @@ abstract class Shots {
         put(demo()); words()
         Deck.state.value = DeckState("s4", false, false, listOf("s4", "s1", "s6", "s0"), 0, "Road trip")
         Nav.stack.clear(); Nav.stack.add(View.Home); Nav.side = "song"; Nav.sheet = null; Nav.libraryTab = "all"; Nav.now = full
+        // (What another test typed is still in the search box.)
+        com.nortch.music.ui.lastSearch = ""
         Lift.hold(if (full) 1f else 0f); Slim.on = false
         rule.setContent { Look { Inside() } }
         rule.waitForIdle()
@@ -385,7 +387,11 @@ abstract class Shots {
     /** (Pages that wait behind the open one have such words and buttons, too.) */
     private val here = androidx.compose.ui.test.SemanticsMatcher("is on the page") { it.layoutInfo.isPlaced }
     private fun seen(label: String) = rule.onNode(androidx.compose.ui.test.hasContentDescription(label) and here)
-    private fun tap(text: String) { rule.onAllNodes(androidx.compose.ui.test.hasText(text) and here).onFirst().performClick(); rule.waitForIdle() }
+    private fun tap(text: String) {
+        // (What's worked out beside the screen, like the kinds of music, may be a moment later.)
+        rule.waitUntil(8000) { rule.onAllNodes(androidx.compose.ui.test.hasText(text) and here).fetchSemanticsNodes(false).isNotEmpty() }
+        rule.onAllNodes(androidx.compose.ui.test.hasText(text) and here).onFirst().performClick(); rule.waitForIdle()
+    }
 
     @Test fun pullsThePlayerDown() {
         open(true)

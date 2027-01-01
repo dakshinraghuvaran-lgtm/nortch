@@ -19,8 +19,8 @@ android {
         applicationId = "com.nortch.music"
         minSdk = 24
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.2.0"
+        versionCode = 7
+        versionName = "1.3.0"
         cloud.forEach { (k, v) -> buildConfigField("String", k.uppercase(), "\"$v\"") }
         // (The test cloud on this computer has no https.)
         manifestPlaceholders["clear"] = "${project.hasProperty("testCloud")}"

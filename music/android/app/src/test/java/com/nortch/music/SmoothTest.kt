@@ -156,9 +156,20 @@ class SmoothTest {
         between = 0.0
         val l = ArrayList<Double>()
         root.performTouchInput { down(Offset(centerX, height * 0.7f)) }
-        repeat(14) { i -> val t = System.nanoTime(); root.performTouchInput { moveTo(Offset(centerX, height * (0.7f - 0.035f * (i + 1))), 0) }; l += (System.nanoTime() - t) / 1e6 + frame() }
+        val slow = ArrayList<Triple<Double, Int, Map<String, Int>>>()
+        fun one(i: Int, before: Double = 0.0) { val had = HashMap(built); val ms = before + frame(); l += ms; slow += Triple(ms, i, built.mapValues { (k, v) -> v - (had[k] ?: 0) }.filterValues { it > 0 }) }
+        // (The finger's move also runs what was waiting between two pictures. That's counted by itself as well.)
+        val touch = ArrayList<Double>()
+        repeat(14) { i ->
+            val t = System.nanoTime()
+            root.performTouchInput { moveTo(Offset(centerX, height * (0.7f - 0.035f * (i + 1))), 0) }
+            touch += (System.nanoTime() - t) / 1e6
+            one(i)
+        }
         root.performTouchInput { up() }
-        repeat(70) { l += frame() }
+        repeat(70) { one(14 + it) }
+        if (System.getenv("SLOWEST") != null) slow.sortedByDescending { it.first }.take(4).forEach { (ms, n, what) -> out.append("   frame %2d %5.1f ms  built %4d  %s\n".format(n, ms, what.values.sum(), what.entries.sortedByDescending { it.value }.take(16).joinToString { "${it.key.substringAfterLast("ui.").substringAfterLast('.')} ${it.value}" })) }
+        if (System.getenv("SLOWEST") != null) out.append("   touches ${touch.joinToString(" ") { "%.1f".format(it) }}\n")
         val s = l.sorted()
         out.append("%-26s built %6d  worst %6.1f  tenth %6.1f  middle %5.2f  sum %7.1f  between %6.1f   %s\n".format(name, built.values.sum(), s.last(), s[s.size - 10], s[s.size / 2], l.sum(), between, built.entries.sortedByDescending { it.value }.take(7).joinToString { "${it.key.substringAfterLast("ui.").substringAfterLast('.')} ${it.value}" }))
     }
