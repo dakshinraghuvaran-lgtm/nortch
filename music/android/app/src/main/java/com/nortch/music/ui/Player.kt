@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -244,7 +245,9 @@ private fun Modifier.layout0(k: () -> Float) = layout { p, c -> val a = p.measur
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     LaunchedEffect(s.id, s.late) { Lyrics.show(s) }
-    DisposableEffect(Nav.side, d.on, Nav.now) { view.keepScreenOn = Nav.side == "lyrics" && d.on && Nav.now; onDispose { view.keepScreenOn = false } }
+    val dancer by Prefs.dancer.collectAsStateWithLifecycle()
+    LaunchedEffect(Nav.now) { if (!Nav.now) { delay(700); Nav.stage = false } }
+    DisposableEffect(Nav.side, d.on, Nav.now, pick) { view.keepScreenOn = (Nav.side == "lyrics" || pick == "dance" && Nav.side == "song") && d.on && Nav.now; onDispose { view.keepScreenOn = false } }
     // Back: it gives way a little while the finger still pulls (Android 14), then goes down.
     PredictiveBackHandler(Nav.now) { steps -> try { steps.collect { Lift.hold(1f - 0.14f * it.progress) }; Nav.now = false } catch (e: CancellationException) { Lift.go(scope, true); throw e } }
 
@@ -320,6 +323,8 @@ private fun Modifier.layout0(k: () -> Float) = layout { p, c -> val a = p.measur
                         Column(Modifier.fillMaxWidth().height((high - 62.dp).coerceAtLeast(500.dp))) {
                             Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { room = it.height }.then(swipe).lovedByTaps(s, burst)) {
                                 if (look != "full") Stage(s, sides, x, turn, Modifier.fillMaxSize()) { a, now -> Picture(a, now, look, d.on, { flying }, { angle.value }, spots) }
+                                // The small one that dances beside the cover: a tap, and the stage is its own.
+                                if (dancer && look != "dance" && there > 1) Box(Modifier.align(Alignment.BottomEnd).padding(end = if (look == "full") 14.dp else 4.dp).size(86.dp, 98.dp).graphicsLayer { translationX = x.value * 0.25f }.clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = "Put it on stage") { Nav.stage = true }) { Show(s, "one", Modifier.fillMaxSize(), seen = { Lift.at > 0.5f && side.value < 0.5f }) }
                                 BurstHeart(burst)
                             }
                             if (there > 0) Reactions()
@@ -368,6 +373,14 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
     val z by animateFloatAsState(if (on || look == "record") 1f else 0.85f, spring(0.6f, 240f), label = "step")
     val shown = Modifier.graphicsLayer { alpha = if (now && flying()) 0f else 1f }
     val spot = if (now) spots.at { spots.big = it } else Modifier
+    if (look == "dance") {
+        if (!now) { Cover(s, Modifier.size(edge * 0.8f).shadow(18.dp, RoundedCornerShape(16.dp)), true, RoundedCornerShape(16.dp)); return@BoxWithConstraints }
+        val a = rememberBeing { "calm" }
+        Show(s, "stage", Modifier.fillMaxSize(), a, seen = { Lift.at > 0.5f && !flying() }, touch = Modifier.poked { a.poke() })
+        // Its cover leans there, on the floor: a tap, and it's large again.
+        Cover(s, Modifier.align(Alignment.BottomEnd).padding(bottom = 6.dp).size(50.dp).then(spot).then(shown).graphicsLayer { rotationZ = 7f }.shadow(10.dp, RoundedCornerShape(9.dp)).clickable(onClickLabel = "Back to the cover") { if (Nav.stage) Nav.stage = false else Nav.open { Looks() } }, shape = RoundedCornerShape(9.dp))
+        return@BoxWithConstraints
+    }
     if (look == "heart") Box(Modifier.size(edge).graphicsLayer { val k = 0.6f + 0.4f * z; scaleX = k; scaleY = k }, Alignment.Center) {
         val t = beats(on && now)
         if (now) { val at = position(1000, Big); Around(t, { (at.value / s.ms.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f) }, Modifier.fillMaxSize().graphicsLayer { alpha = if (flying()) 0f else 1f }) }
@@ -504,20 +517,22 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
 /* ---------------- choosing the look ---------------- */
 
 /** The big player in small, one for each look. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable fun Looks() = Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(14.dp)) {
     val look = lookNow()
     val c = Here
     val s = nowSong() ?: c.songs.firstOrNull { it.cover != null }
     Title("Player look", size = 23.sp)
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
         // (The heart is only there for the two of them.)
         (if (com.nortch.music.cloud.both(c)) listOf("heart" to "Heart") + LOOKS else LOOKS).forEach { (id, name) ->
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = name) { Prefs.look(id) }.padding(3.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+            Column(Modifier.width(88.dp).clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = name) { Nav.stage = false; Prefs.look(id) }.padding(3.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                 BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(0.56f).clip(RoundedCornerShape(17.dp)).background(Color(0xFF0A090D)).border(if (look == id) 2.5.dp else 1.dp, if (look == id) Hot else Color(0x26FFFFFF), RoundedCornerShape(17.dp))) {
                     val w = maxWidth
                     if (s != null) Melted(s)
                     if (id == "full") Cover(s, Modifier.fillMaxWidth().height(w * 1.12f).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.fadeDown { 1f }, shape = RectangleShape)
                     else if (id == "heart") Cover(s, Modifier.align(Alignment.TopCenter).padding(top = w * 0.22f).size(w * 0.84f), shape = HEARTLY)
+                    else if (id == "dance") Show(s, "one", Modifier.align(Alignment.TopCenter).padding(top = w * 0.24f).size(w * 0.94f))
                     else if (id == "frame") Cover(s, Modifier.align(Alignment.TopCenter).padding(top = w * 0.24f).size(w * 0.78f), shape = RoundedCornerShape(7.dp))
                     else Box(Modifier.align(Alignment.TopCenter).padding(top = w * 0.22f).size(w * 0.82f), Alignment.Center) { Disc(Modifier.fillMaxSize()); Cover(s, Modifier.fillMaxSize(0.44f), shape = CircleShape); Arm(true, { 0.3f }, Modifier.fillMaxSize()) }
                     Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(w * 0.56f)) {
@@ -531,6 +546,16 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
             }
         }
     }
+    if (s != null) {
+        val vibes by Prefs.vibes.collectAsStateWithLifecycle()
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Name("How the figure takes this song"); Small("Blushing for love, flames for funk. Pick one if it's wrong.", lines = 2)
+            val way = vibes[s.id].orEmpty()
+            FlowRow(Modifier.padding(top = 3.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { WAYS.forEach { (id, name) -> Name(name, Modifier.clip(CircleShape).background(if (way == id) Hot else Color(0x1FFFFFFF)).clickable(role = Role.RadioButton) { Prefs.vibe(s.id, id) }.padding(15.dp, 9.dp), if (way == id) OnHot else Paper, 14.sp) } }
+        }
+    }
+    val dancer by Prefs.dancer.collectAsStateWithLifecycle()
+    Row(Modifier.clickable(null, null) { Prefs.dancer(!dancer) }, verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("The figure that dances"); Small("It moves to the beat beside your songs, and sings along.", lines = 2) }; Check(dancer) { Prefs.dancer(it) } }
     val drift by Prefs.drift.collectAsStateWithLifecycle()
     Row(Modifier.clickable(null, null) { Prefs.drift(!drift) }, verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Moving colors"); Small("The cover's colors drift behind the song. Off saves battery.", lines = 2) }; Check(drift) { Prefs.drift(it) } }
 }

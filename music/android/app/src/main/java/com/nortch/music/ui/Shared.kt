@@ -123,9 +123,9 @@ internal fun shared(i: Intent) {
 
 /** Someone shared a song, but only one of them brings the songs: then its name goes there. */
 @Composable internal fun AskInstead(files: List<String>) = Column(Modifier.padding(horizontal = 22.dp), Arrangement.spacedBy(12.dp)) {
-    val who = keeper(Here)?.name?.substringBefore(' ') ?: "Your friend"
+    val who = keeper(Here)?.name?.substringBefore(' ') ?: "your friend"
     val names = remember(files) { files.map { f -> fromFileName(f).let { (t, a) -> listOf(a, t).filter { it.isNotEmpty() }.joinToString(" - ") } }.filter { it.isNotEmpty() }.distinct() }
-    Title("$who brings the songs", size = 23.sp, lines = 2)
+    Title("${who.replaceFirstChar { it.uppercase() }} brings the songs", size = 23.sp, lines = 2)
     Small(if (names.size == 1) "Ask for this one, and you hear when it's here." else "Ask for them, and you hear when they're here.", size = 15.sp, lines = 2)
     Column { names.take(8).forEach { Name(it, Modifier.padding(vertical = 6.dp), lines = 2) }; if (names.size > 8) Small("and ${names.size - 8} more") }
     Pill("Ask $who", Modifier.fillMaxWidth(), true, Icons.Rounded.Favorite) { names.take(20).forEach { Cloud.askSong(it) }; Nav.shut(); say("Asked $who."); Mood.feel("happy") }

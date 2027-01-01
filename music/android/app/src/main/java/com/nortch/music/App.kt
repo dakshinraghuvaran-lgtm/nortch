@@ -66,6 +66,12 @@ object Prefs {
     val look by lazy { MutableStateFlow(box.getString("look", "")!!) }
     /** What the face on her first page wears. */
     val wears by lazy { MutableStateFlow(box.getString("wears", "bow")!!) }
+    /** The figure that dances beside the songs. */
+    val dancer by lazy { MutableStateFlow(box.getBoolean("dancer", true)) }
+    fun dancer(v: Boolean) { dancer.value = v; box.edit().putBoolean("dancer", v).apply() }
+    /** How it dances to a song, where somebody told it: song → love | fire | party | calm | sad. */
+    val vibes by lazy { MutableStateFlow(box.getString("vibes", "")!!.split('\n').mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()) }
+    fun vibe(song: String, v: String) { vibes.value = if (v.isEmpty()) vibes.value - song else vibes.value + (song to v); put("vibes", vibes.value.entries.joinToString("\n") { "${it.key}\t${it.value}" }) }
     /** The player's colors drift while a song plays. */
     val drift by lazy { MutableStateFlow(box.getBoolean("drift", !small)) }
     /** A phone with little memory: no blurring. */

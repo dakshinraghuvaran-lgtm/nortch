@@ -16,6 +16,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
@@ -215,6 +219,34 @@ abstract class Shots {
         rule.mainClock.advanceTimeBy(200)
         keep(name)
     }
+    /** Every move, as it is at two beats; with what it looks like for that kind of song. */
+    private fun moves(name: String, t: com.nortch.music.ui.Theme, how: String, two: Boolean = false) {
+        assumeTrue(out.isNotEmpty())
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        put(hers()); theme = t; Hot = t.hot; com.nortch.music.ui.Here.look()
+        rule.mainClock.autoAdvance = false
+        rule.setContent { Look { androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxSize().background(t.top ?: Ink)) {
+            (if (two) listOf("hands", "one heart", "five", "cuddle", "fold", "heart") else com.nortch.music.ui.MOVES.filter { it !in listOf("hands", "one heart", "five", "cuddle") }).forEach { p -> for (k in 0..1) {
+                val a = rememberBeing { "calm" }; val b = rememberBeing { "calm" }; val f = androidx.compose.runtime.remember { com.nortch.music.ui.Flames() }
+                androidx.compose.runtime.remember { for (x in listOf(a, b)) { x.limbs.apart = if (two) com.nortch.music.ui.APART else 0f }; b.limbs.mirror = true; a.pose(p, k, how, k == 1); b.pose(p, k, how); if (two) { a.wears = "phones"; b.wears = "bow"; a.pose(p, k, how); b.pose(p, k, how) }; 0 }
+                androidx.compose.foundation.layout.Column(Modifier.padding(2.dp, 4.dp)) {
+                    Box(Modifier.size(if (two) 170.dp else 84.dp, 112.dp)) {
+                        val u = { h: Float -> h / 285f }
+                        if (how == "fire") androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { drawContext.transform.translate(size.width / 2, size.height - 158f * u(size.height)); drawContext.transform.scale(u(size.height), u(size.height), androidx.compose.ui.geometry.Offset.Zero); with(f) { draw(1.3f + k, 0.8f, 1f, if (two) 200f else 112f, 156f, -62f, com.nortch.music.ui.FLAME) } }
+                        for (x in if (two) listOf(a, b) else listOf(a)) androidx.compose.foundation.Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }) { drawContext.transform.translate(size.width / 2 + (if (!two) 0f else if (x === a) -96f else 96f) * u(size.height), size.height - 158f * u(size.height)); drawContext.transform.scale(u(size.height), u(size.height), androidx.compose.ui.geometry.Offset.Zero); with(x) { whole(Color.White, Color(0xFFFF5C95), Color(0xFF17131C)) } }
+                    }
+                    if (k == 0) com.nortch.music.ui.Small(p, size = 11.sp)
+                }
+            } }
+        } } }
+        rule.mainClock.advanceTimeBy(200)
+        keep(name)
+    }
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun moves() = moves("moves", NIGHT, "party")
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun movesLove() = moves("moves-love", themeOf("pink"), "love")
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun movesFire() = moves("moves-fire", NIGHT, "fire")
+    @Test fun movesTwo() = moves("moves-two", themeOf("pink"), "love", true)
+    @Test fun movesTwoFire() = moves("moves-two-fire", NIGHT, "fire", true)
     @Test fun faces() = faces("faces", NIGHT)
     @Test fun facesPink() = faces("faces-pink", themeOf("pink"))
 
@@ -308,6 +340,26 @@ abstract class Shots {
         val s = d.songs.mapIndexed { i, x -> if (i % 2 == 0) x.copy(cover = null, color = Lettered.shade(x.title), artist = if (i == 4) "" else x.artist) else x }
         d.copy(songs = s, song = s.associateBy { it.id }, lists = d.lists + Playlist("p3", "a", "Long drives", false, listOf("s0", "s2"), now, listOf("Far Lights|Somebody New", "Second Sunday|The Paper Cups"), from = "playlist:x") + Playlist("p4", "a", "Empty one", false, emptyList(), now))
     }
+    /** The figure that dances: a moment of it, [n] pictures after the words began. */
+    private fun dance(name: String, how: String, state: CloudState? = null, pink: Boolean = false, full: Boolean = true, look: String = "dance", said: Boolean = true, playing: Boolean = true) =
+        shot(name, full = full, look = look, playing = playing, wait = 1500) { put(state ?: demo().copy(gift = null)); if (pink) pink(); Prefs.vibe("s4", how); if (said) words() else com.nortch.music.words.Lyrics.state.value = com.nortch.music.words.Words("s4", "none"); at(7000); after = { for (t in listOf(7400L, 7900L, 8500L, 8900L)) { rule.runOnUiThread { at(t) }; repeat(14) { rule.mainClock.advanceTimeByFrame(); Thread.sleep(4) } }; Prefs.vibe("s4", "") } }
+    @Test fun danceHome() = dance("dance-home", "party", full = false, look = "")
+    @Test fun danceHomeFire() = dance("dance-home-fire", "fire", full = false, look = "")
+    @Test fun danceHomeWait() = dance("dance-home-wait", "calm", full = false, look = "", playing = false)
+    @Test fun danceHomeTitle() = dance("dance-home-title", "calm", full = false, look = "", said = false)
+    @Test fun danceHers() = dance("dance-hers", "love", hers(), true, false, "")
+    @Test fun danceHersFire() = dance("dance-hers-fire", "fire", hers(), true, false, "")
+    @Test fun danceStage() = dance("dance-stage", "party")
+    @Test fun danceStageFire() = dance("dance-stage-fire", "fire")
+    @Test fun danceStageSad() = dance("dance-stage-sad", "sad")
+    @Test fun danceStageLove() = dance("dance-stage-love", "love", hers(), true)
+    @Test fun danceStageTwoFire() = dance("dance-stage-two-fire", "fire", hers(), true)
+    @Test fun danceCorner() = dance("dance-corner", "love", look = "full")
+    @Test fun danceLooks() = sheet("dance-looks") { Looks() }
+    private fun sent(n: Int, step: String, part: Float = 0f, why: String = "", twin: String = "") = com.nortch.music.cloud.Up("u$n", android.net.Uri.parse("content://x/$n"), listOf("Rooftop.mp3", "Harbor Lights.mp3", "Ferry Song.mp3", "Red Bicycle.mp3", "Broken.mp3")[n], step = com.nortch.music.cloud.Step.valueOf(step), part = part, why = why, twin = twin)
+    @Test fun shareGoing() = sheet("share-going") { com.nortch.music.ui.Arriving((0..3).map { android.net.Uri.parse("content://x/$it") }.toSet(), listOf(sent(0, "Done", 1f), sent(1, "Send", 0.6f), sent(2, "Wait"), sent(3, "Bad", why = "Already in your cloud", twin = "s4"))) }
+    @Test fun shareDone() = sheet("share-done") { com.nortch.music.ui.Arriving((0..2).map { android.net.Uri.parse("content://x/$it") }.toSet(), listOf(sent(0, "Done", 1f), sent(1, "Done", 1f), sent(2, "Done", 1f))) }
+    @Test fun shareAsk() = sheet("share-ask") { com.nortch.music.ui.AskInstead(listOf("Rooftop.mp3")) }
     @Test fun bareHome() = shot("bare-home", state = bare())
     @Test fun bareSongs() = shot("bare-songs", View.Library, state = bare(), before = { Nav.libraryTab = "songs" })
     @Test fun bareLists() = shot("bare-lists", View.Library, state = bare(), before = { Nav.libraryTab = "lists" })

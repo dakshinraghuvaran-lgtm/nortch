@@ -179,9 +179,9 @@ internal data class Cut(val l: Float, val t: Float, val r: Float, val b: Float, 
 
 /* ---------------- the looks ---------------- */
 
-internal val LOOKS = listOf("full" to "Full cover", "frame" to "Framed", "record" to "Record")
+internal val LOOKS = listOf("full" to "Full cover", "dance" to "On stage", "frame" to "Framed", "record" to "Record")
 /** The player's look: the one that's picked, or a heart for whoever somebody made something special for. */
-@Composable internal fun lookNow(): String { val p by Prefs.look.collectAsStateWithLifecycle(); return p.ifEmpty { if (Here.gift != null) "heart" else "full" }.let { if (it == "heart" && !com.nortch.music.cloud.both(Here)) "full" else it } }
+@Composable internal fun lookNow(): String { val p by Prefs.look.collectAsStateWithLifecycle(); return p.ifEmpty { if (Here.gift != null) "heart" else "full" }.let { if (Nav.stage) "dance" else if (it == "heart" && !com.nortch.music.cloud.both(Here)) "full" else it } }
 
 /** From one strength of a color to another between two heights (0 to 1), eased: a straight ramp shows where it begins. */
 internal fun ramp(c: Color, from: Float, to: Float, a: Float, b: Float): Brush = Brush.verticalGradient(*Array(11) { i -> val x = i / 10f; mix(from, to, x) to c.copy(alpha = mix(a, b, x * x * (3 - 2 * x)).coerceIn(0f, 1f)) })

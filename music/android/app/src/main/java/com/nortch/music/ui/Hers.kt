@@ -1,6 +1,7 @@
 package com.nortch.music.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -16,7 +17,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -149,9 +152,14 @@ private fun words(what: String, name: String, from: String): String { val n = (t
     var quick by remember { mutableIntStateOf(0) }
     var last by remember { mutableLongStateOf(0L) }
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 14.dp)) {
-        Row(Modifier.fillMaxWidth()) {
-            // (Its brackets begin a little inside its picture.)
-            Alive(b, Modifier.offset((-17).dp).padding(top = 16.dp).spot(spot), 158.dp, Line1, "${hi.text} ${hi.name}".trim()) { what ->
+        // While a song plays, it grows a body and dances, and the other one comes along.
+        val dancer by Prefs.dancer.collectAsStateWithLifecycle()
+        val dances = on && dancer && song != null
+        var out by remember { mutableStateOf(dances) }
+        LaunchedEffect(dances) { if (dances) out = true else { delay(if (still) 0 else 620); out = false } }
+        val high by animateDpAsState(if (dances) 172.dp else 98.dp, spring(0.85f, 260f), label = "room")
+        Box(Modifier.fillMaxWidth().height(high)) {
+            val did = { what: String ->
                 when (what) {
                     "tap" -> {
                         val t = android.os.SystemClock.uptimeMillis()
@@ -166,8 +174,10 @@ private fun words(what: String, name: String, from: String): String { val n = (t
                     "hug" -> { hearts(spot.middle, 12); say1("hug", 2600); if (from != null) Love.hug(from) { said = words("sent", name, giver); until = android.os.SystemClock.uptimeMillis() + 3600 } }
                 }
             }
-            Spacer(Modifier.weight(1f))
-            Row(Modifier.padding(top = 4.dp)) { Tap(Icons.Rounded.Checkroom, "Dress it up") { Nav.open { Dress() } }; Tap(Icons.Rounded.History, "Recents") { Nav.go(View.Recent) }; Tap(Icons.Rounded.Settings, "Settings") { Nav.go(View.Settings) } }
+            // (Its brackets begin a little inside its picture.)
+            if (!out && !dances) Alive(b, Modifier.offset((-17).dp).padding(top = 16.dp).spot(spot), 158.dp, Line1, "${hi.text} ${hi.name}".trim(), says = did)
+            else Show(song?.let { c.song[it] }, "strip", Modifier.fillMaxSize(), b, Line1, { Lift.at < 1f }, dances, Triple(62f, 57f, 158f / 240f), Modifier.spot(spot).touched(b, did))
+            Row(Modifier.align(Alignment.TopEnd).padding(top = 4.dp)) { Tap(Icons.Rounded.Checkroom, "Dress it up") { Nav.open { Dress() } }; Tap(Icons.Rounded.History, "Recents") { Nav.go(View.Recent) }; Tap(Icons.Rounded.Settings, "Settings") { Nav.go(View.Settings) } }
         }
         val text = "${hi.text} ${hi.name}".trim()
         // (Always as high as its biggest line, and the greeting keeps its place while something else is said: nothing under it moves.)

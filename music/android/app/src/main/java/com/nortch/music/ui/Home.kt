@@ -199,6 +199,7 @@ internal class First(c: CloudState, old: First?, private val part: Int, now: Lon
             val g = c.gift
             if (g != null) Hers(g) else Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) { Hello(Modifier.weight(1f)); Tap(Icons.Rounded.History, "Recents") { Nav.go(View.Recent) }; Tap(Icons.Rounded.Settings, "Settings") { Nav.go(View.Settings) } }
         }
+        if (c.gift == null) item("dances") { Dances() }
         item("jar") { c.gift?.let { JarCard(it) } }
         item("two") { ForTwo() }
         item("wishes") { WishCard() }

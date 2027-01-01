@@ -1,78 +1,111 @@
-# The app's logo: an open hand, drawn with ink, and hearts that fly up from it. 108 units wide, like Android's icons.
+# The app's logo: a hand like a claw, drawn with ink, that holds a burning heart; its aura burns behind it,
+# and little hearts fly off. 108 units wide, like Android's icons.
 # python3 draw.py writes every picture of it (needs numpy, scipy and pillow).
-import numpy as np, os
+import numpy as np, math, os
 from PIL import Image, ImageDraw
+from scipy.ndimage import gaussian_filter, zoom
 K=16; N=108*K; rng=np.random.default_rng(7)
 def spline(p,n=60):
     p=np.array(p,float); q=np.vstack([2*p[0]-p[1],p,2*p[-1]-p[-2]]); out=[]
     for i in range(1,len(q)-2):
         a,b,c,d=q[i-1:i+3]; t=np.linspace(0,1,n,endpoint=False)[:,None]
-        # centripetal enough for these short steps
         out.append(0.5*((2*b)+(c-a)*t+(2*a-5*b+4*c-d)*t**2+(3*b-a-3*c+d)*t**3))
-    out=np.vstack(out+[p[-1:]])
-    s=np.r_[0,np.cumsum(np.hypot(*np.diff(out,axis=0).T))]; m=int(s[-1]*K/1.5)
-    u=np.linspace(0,s[-1],m); return np.c_[np.interp(u,s,out[:,0]),np.interp(u,s,out[:,1])],u
-def smooth(n,step):
-    k=max(2,int(n/step)+2); return np.interp(np.linspace(0,k-1,n),np.arange(k),rng.normal(size=k))
-def noise(cell):
-    from scipy.ndimage import zoom
-    k=int(N/cell)+3; a=rng.normal(size=(k,k)); z=zoom(a,cell,order=3)[:N,:N]; return z/z.std()
-field=np.zeros((N,N),np.float32)
-def stroke(p,w,press=(0.72,1.0,0.8),taper=(0.5,0.5),wob=0.22):
-    c,u=spline(p); n=len(c)
-    c=c+np.c_[smooth(n,90*K/16),smooth(n,90*K/16)]*wob
-    t=np.linspace(0,1,n); wid=w*np.interp(t,[0,0.5,1],press)*(1+0.07*smooth(n,60*K/16))
-    L=u[-1]; wid*=np.clip(taper[0]+(1-taper[0])*u/(0.16*L+1),0,1)*np.clip(taper[1]+(1-taper[1])*(L-u)/(0.16*L+1),0,1)
-    for (x,y),r in zip(c*K,wid*K/2):
-        R=int(r)+4; x0,y0=int(x)-R,int(y)-R; x1,y1=x0+2*R+1,y0+2*R+1
-        a,b=max(x0,0),max(y0,0); e,f=min(x1,N),min(y1,N)
-        if a>=e or b>=f: continue
-        Y,X=np.mgrid[b:f,a:e]; d=r-np.hypot(X-x,Y-y)
-        np.maximum(field[b:f,a:e],np.clip(d/3+0.5,0,None),out=field[b:f,a:e])
-def heart(cx,cy,s,rot,w,fill=False):
-    import math
+    out=np.vstack(out+[p[-1:]]); s=np.r_[0,np.cumsum(np.hypot(*np.diff(out,axis=0).T))]; m=max(int(s[-1]*K/1.2),8)
+    u=np.linspace(0,s[-1],m); return np.c_[np.interp(u,s,out[:,0]),np.interp(u,s,out[:,1])],u/s[-1]
+def new(): return np.zeros((N,N),np.float32)
+def blade(f,p,prof,wob=0.0):
+    """A stroke whose width is given along its way: prof = [(where 0..1, width)...]"""
+    c,u=spline(p); w=np.interp(u,[a for a,_ in prof],[b for _,b in prof])
+    if len(prof)>2: w=gaussian_filter(w,len(w)*0.03,mode='nearest'); w*=np.clip((1-u)/0.03,0,1) if prof[-1][1]==0 else 1
+    for (x,y),r in zip(c*K,w*K/2):
+        R=int(r)+3; x0,y0=int(x)-R,int(y)-R; a,b=max(x0,0),max(y0,0); e,g=min(x0+2*R+1,N),min(y0+2*R+1,N)
+        if a>=e or b>=g: continue
+        Y,X=np.mgrid[b:g,a:e]; np.maximum(f[b:g,a:e],np.clip(r-np.hypot(X-x,Y-y)+0.5,0,6),out=f[b:g,a:e])
+def poly(f,pts,closed=True):
+    c,_=spline(list(pts)+[pts[0]]); im=Image.new('L',(N,N)); ImageDraw.Draw(im).polygon([tuple(v*K) for v in c],fill=255); np.maximum(f,np.asarray(im,np.float32)/255*6,out=f)
+def heart(f,cx,cy,s,rot):
     def P(x,y): x*=s/2;y*=s/2; r=math.radians(rot); return (cx+x*math.cos(r)-y*math.sin(r),cy+x*math.sin(r)+y*math.cos(r))
-    left=[(0.03,-0.42),(-0.3,-0.86),(-0.78,-0.84),(-1.0,-0.38),(-0.82,0.12),(-0.4,0.56),(0.02,0.95)]
-    right=[(-0.03,-0.36),(0.28,-0.84),(0.76,-0.9),(1.02,-0.44),(0.86,0.1),(0.45,0.52),(-0.04,0.92)]
-    if fill:
-        a,_=spline([P(*q) for q in left]); b,_=spline([P(*q) for q in right])
-        im=Image.new('L',(N,N)); ImageDraw.Draw(im).polygon([tuple(v*K) for v in np.vstack([a,b[::-1]])],fill=255)
-        np.maximum(field,np.asarray(im,np.float32)/255*6,out=field); w*=0.6
-    stroke([P(*q) for q in left],w,(0.95,1,0.75),(0.8,0.6),0.08); stroke([P(*q) for q in right],w,(0.85,1,0.9),(0.7,0.7),0.08)
-W=3.5
-def H(p,k=0.875): return [(6+(x-6)*k, 62+(y-62)*k) for x,y in p]
-stroke(H([(2,71),(14,65.5),(24,58.5),(32,52),(40,46),(45.5,40.5),(49.8,38),(52.7,40.4),(50.9,45.6),(46,50.6),(42.6,55.4),(43,60.4),(48,63.6)]),W,(0.95,1.05,0.8),(1,0.5))
-stroke(H([(47.2,60.6),(56.5,57.6),(64,51.6),(70.2,47.2),(74.8,47.8),(74.6,52.2),(68.4,57.2),(60.5,61.6),(54,63.8)]),W,(0.8,1.05,0.7),(0.6,0.4))
-stroke(H([(71,56.2),(78,53),(84,53),(85.9,56.8),(82,60.6),(73.6,64.2),(65,67),(58.5,68.3)]),W,(0.75,1.05,0.7),(0.5,0.4))
-stroke(H([(83,61),(88.6,61.2),(90.9,64.8),(87.6,68.4),(80,70.8),(72,72.4),(64.5,73)]),W,(0.75,1.05,0.7),(0.5,0.4))
-stroke(H([(87.6,69.2),(91.2,71.6),(91,76),(85.4,78.4),(74,78.8),(60,79.8),(44,81.8),(26,84.4),(0,87.6)]),W,(0.8,1.0,1.0),(0.5,1))
-hand=field; field=np.zeros((N,N),np.float32)
-heart(61.5,32.2,14.5,8,W*0.9); heart(75.6,41.0,8,20,W*0.8,True); heart(47.6,28.4,7.6,-14,W*0.8,True)
-# The ink: it runs a little into the paper, and is thin where the pen was quick.
-from scipy.ndimage import gaussian_filter
-def inked(field):
-    f=gaussian_filter(np.clip(field,0,8),1.2)
-    edge=f+0.24*noise(5)+0.15*noise(13)
-    ink=np.clip((edge-0.45)*1.6,0,1)
-    deep=np.clip(field/5,0,1)
-    gap=(noise(4)*0.6+noise(9)*0.8 > 2.05)&(rng.random((N,N))>0.12)
-    ink=ink*(1-gaussian_filter(gap.astype(np.float32),1.0)*0.85*np.clip(deep*3,0,1))
-    ink[field<=0.02]=0
-    ink=gaussian_filter(ink,0.8)
-    return Image.fromarray((ink*255).astype(np.uint8))
+    l=[(0.0,-0.44),(-0.26,-0.84),(-0.74,-0.86),(-1.0,-0.42),(-0.84,0.1),(-0.42,0.54),(0.02,0.98)]; r=[(0.0,-0.44),(0.28,-0.86),(0.76,-0.88),(1.02,-0.44),(0.86,0.1),(0.44,0.54),(0.02,0.98)]
+    a,_=spline([P(*q) for q in l]); b,_=spline([P(*q) for q in r]); im=Image.new('L',(N,N)); ImageDraw.Draw(im).polygon([tuple(v*K) for v in np.vstack([a,b[::-1]])],fill=255); np.maximum(f,np.asarray(im,np.float32)/255*6,out=f)
+def noise(cell):
+    k=int(N/cell)+3; a=rng.normal(size=(k,k)); z=zoom(a,cell,order=1)[:N,:N]; return z/z.std()
+def cut(f,g): return np.where(g>0.5,0,f)
+def mask(f): return gaussian_filter(np.clip(f,0,1),0.6)
+def paint(bg,layers,ink=True):
+    im=np.ones((N,N,3),np.float32)*np.array(bg,np.float32)
+    for m,c in layers: im=im*(1-m[...,None])+np.array(c,np.float32)*m[...,None]
+    return Image.fromarray(im.clip(0,255).astype(np.uint8))
+INK=(18,8,14); PINK=(255,150,190); DEEP=(232,40,106); HOT=(255,98,152); PALE=(255,226,238)
+FIN=[(0,7),(0.2,6.3),(0.36,7.3),(0.43,7.3),(0.56,5.3),(0.68,6.0),(0.74,5.7),(0.86,3.4),(0.95,1.5),(1,0)]
+def T(p,k=0.8,dx=-2.2,dy=-3.6): return [(54+(x-54)*k+dx,60+(y-60)*k+dy) for x,y in p]
+def hand():
+    h=new(); g=new(); s=new()
+    fingers=[[(56,79),(62.4,70),(67.6,61.4),(68.2,55),(66.2,47.6),(59.4,36)],
+             [(60,81.5),(69.4,73.6),(77.4,66),(78.8,59),(77,50.4),(70,38)],
+             [(61,86),(74,79.6),(84.6,73),(87,66),(86,57.6),(80,45.6)],
+             [(60,91),(74,87.4),(85.4,82),(90,75.4),(90.6,67.8),(86.8,57.6)]]
+    thumb=[(41,90),(33,80.6),(27,70),(26.8,62.6),(35.6,50.4)]
+    palm=[(33.4,84),(41,82.4),(50,79),(57,74.6),(63.6,76.6),(67.6,82.4),(67.4,90),(63,96),(56,101),(51,106.4),(49,114),(50,134),(24,134),(27.4,116),(30,106),(30.6,97),(30.6,90)]
+    creases=[[(37.4,86.6),(45,92),(43.6,104)],[(50,84),(57,88.4),(60.6,95.6)],[(33,110),(39,112.6),(46,111)]]
+    gaps=[[(56,82.4),(62,77.6),(69.4,69.4)],[(57.6,86.4),(67,81.6),(77,75)],[(58,91),(69,87.4),(79.4,82.2)]]
+    for p in fingers: blade(h,T(p),[(a,b*(0.84 if p is not fingers[3] else 0.76)) for a,b in FIN])
+    blade(h,T(thumb),[(0,10),(0.2,7.8),(0.4,6),(0.54,6.9),(0.62,6.5),(0.78,4.3),(0.92,1.9),(1,0)])
+    poly(h,T(palm))
+    for p in gaps: blade(g,T(p),[(0,0.3),(0.5,1.5),(1,0.3)])
+    for p in creases: blade(g,T(p),[(0,0.1),(0.45,1.7),(1,0)])
+    # Light on the knuckles and along the nails.
+    for p in fingers+[thumb]:
+        c,u=spline(T(p))
+        for a,b,w in ((0.30,0.60,1.0),(0.74,0.93,1.0)):
+            i,j=int(len(c)*a),int(len(c)*b); q=c[i:j]; d=np.gradient(q,axis=0); nrm=np.c_[-d[:,1],d[:,0]]/np.hypot(*d.T)[:,None]
+            off=1.2 if a<0.7 else 0.75
+            blade(s,(q+nrm*off)[::max(1,len(q)//5)],[(0,0),(0.5,w*0.9),(1,0)])
+    return h,g,s
+def aura(grow,seed,k):
+    """Flames that stand around the hand, leaning a little to the side they're on."""
+    f=new(); r=np.random.default_rng(seed)
+    base=[(19,98,-3,34),(91,98,4,30),(31,88,-5,30),(26,76,-7,36),(25,62,-6,38),(31,52,-4,40),(41,54,-2,44),(52,54,1,48),(62,52,2,44),(71,52,4,42),(79,58,6,36),(84,70,7,32),(80,82,7,26)]
+    for x,y,s,H in base:
+        H*=grow*(0.9+0.2*r.random()); q=r.normal()*1.2
+        blade(f,[(x,y),(x+s*0.1-2.4+q,y-H*0.33),(x+s*0.6+2.2+q,y-H*0.68),(x+s,y-H)],[(0,k),(0.3,k*1.06),(0.62,k*0.56),(1,0)])
+    poly(f,[(14,128),(18,100),(20,76),(28,56),(46,49),(66,49),(81,56),(88,74),(92,100),(96,128)])
+    return f
+def flaming(cx,cy,s,rot):
+    t=new(); heart(t,cx,cy,s,rot); f=new()
+    heart(f,cx,cy+0.6,s*1.34,rot)
+    k=s*0.36
+    for x,y,dx,H in ((-0.58,-0.1,-2.6,1.05),(-0.2,-0.3,-1,1.45),(0.2,-0.3,1.6,1.75),(0.6,-0.1,2.6,1.15)): X=cx+x*s*0.8; Y=cy+y*s; H*=s; blade(f,[(X,Y),(X-1.6,Y-H*0.36),(X+dx*0.5+1.4,Y-H*0.68),(X+dx,Y-H)],[(0,k),(0.3,k*1.05),(0.65,k*0.5),(1,0)])
+    return t,f
+def inked(f,amount=1.0):
+    e=gaussian_filter(np.clip(f,0,2),1.0)+0.16*noise(5)*amount+0.1*noise(13)*amount; m=np.clip((e-0.5)*2.0,0,1)
+    gap=(noise(4)*0.6+noise(9)*0.8>2.25)&(rng.random((N,N))>0.15); m*=1-gaussian_filter(gap.astype(np.float32),1.1)*0.8; m[f<=0]*=0.0; return gaussian_filter(m,0.9)
+
+h,g,s=hand(); h=cut(h,g)
+t,hf=flaming(45.6,46,13.6,4)
+little=new(); heart(little,27.5,33,5.8,-18); heart(little,80.6,31,6.4,18); heart(little,69.5,23.6,4.2,8)
+a1=aura(0.98,3,13); a2=aura(0.62,8,10)
+fire=paint(PINK,[(mask(a1)*0.9,HOT),(mask(a2),DEEP)])
+hand_=inked(h); beat=inked(t); small=inked(little)
+def see(layers):
+    """Layers on nothing: their colors, and how much of them there is."""
+    a=np.zeros((N,N),np.float32); c=np.zeros((N,N,3),np.float32)
+    for m,k in layers: c=c*(1-m[...,None])+np.array(k,np.float32)*m[...,None]; a=a*(1-m)+m
+    return Image.fromarray(np.dstack([(c/np.maximum(a,1e-3)[...,None]).clip(0,255),a*255]).astype(np.uint8),"RGBA")
+claw=see([(hand_,INK),(mask(s)*np.clip(hand_*2,0,1),HOT)]); hearts=see([(mask(hf),PALE),(beat,INK),(small,INK)])
+front=see([(hand_,INK),(mask(s)*np.clip(hand_*2,0,1),HOT),(mask(hf),PALE),(beat,INK),(small,INK)])
+# One color: what the phone tints to go with its wallpaper.
+plain=see([(np.maximum(np.maximum(hand_*(1-mask(s)),beat),small),INK)])
+whole=fire.convert("RGBA"); whole.alpha_composite(front); whole=whole.convert("RGB")
 here=os.path.dirname(os.path.abspath(__file__)); res=here+"/../android/app/src/main/res"
-parts={"hand":inked(hand),"hearts":inked(field)}
-both=Image.fromarray(np.maximum(np.asarray(parts["hand"]),np.asarray(parts["hearts"])))
-INK=(20,12,18); PINK=(255,150,190)
-def black(a,n): a=a.resize((n,n),Image.LANCZOS); m=Image.new("RGBA",(n,n),INK+(0,)); m.putalpha(a); return m
-# The icon's front, for each kind of screen; its two parts for inside the app; and whole pictures.
+def put(im,n,to): im.resize((n,n),Image.LANCZOS).save(to,quality=88,method=6)
 for d,n in dict(mdpi=108,hdpi=162,xhdpi=216,xxhdpi=324,xxxhdpi=432).items():
-    black(both,n).save(f"{res}/mipmap-{d}/ic_ink.webp",quality=90,method=6)
-    c=N*18//108; w=Image.new("RGB",(N,N),PINK); w.paste(INK,(0,0),both); w=w.crop((c,c,N-c,N-c)); k=w.size[0]
+    put(front,n,f"{res}/mipmap-{d}/ic_ink.webp"); put(fire,n,f"{res}/mipmap-{d}/ic_fire.webp"); put(plain,n,f"{res}/mipmap-{d}/ic_plain.webp")
+    c=N*18//108; w=whole.crop((c,c,N-c,N-c)); k=w.size[0]
     m=Image.new("L",(k,k)); ImageDraw.Draw(m).rounded_rectangle((0,0,k-1,k-1),k*0.25,fill=255); w.putalpha(m)
     w.resize((n*48//108,)*2,Image.LANCZOS).save(f"{res}/mipmap-{d}/ic_launcher.png",optimize=True)
-    if d=="xxxhdpi": w.resize((1024,1024),Image.LANCZOS).save(here+"/toggle.png",optimize=True)
-os.makedirs(res+"/drawable-nodpi",exist_ok=True)
-for name,a in parts.items(): black(a,540).save(f"{res}/drawable-nodpi/ink_{name}.webp",quality=88,method=6)
+    if d=="xxxhdpi": w.resize((1024,1024),Image.LANCZOS).save(here+"/toggle.png",optimize=True); w.resize((256,256),Image.LANCZOS).save(here+"/../windows/src/mark.webp",quality=90,method=6)
+# Inside the app: the parts, cut like an icon is.
+c=N*18//108; cut4=(c,c,N-c,N-c)
+for name,a in dict(ink_fire=fire,ink_hand=claw,ink_hearts=hearts).items(): put(a.crop(cut4),400,f"{res}/drawable-nodpi/{name}.webp")
 # (Where a song's cover would be, before one was played.)
-c=N*20//108; w=Image.new("RGB",(N,N),PINK); w.paste(INK,(0,0),both); w.crop((c,c,N-c,N-c)).resize((400,400),Image.LANCZOS).save(res+"/drawable-nodpi/widget_hello.webp",quality=86,method=6)
+put(whole.crop(cut4),400,res+"/drawable-nodpi/widget_hello.webp")

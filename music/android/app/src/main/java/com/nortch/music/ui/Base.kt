@@ -213,20 +213,20 @@ fun deep(color: Int, most: Float = 0.11f): Color {
 
 /* ---------------- pictures ---------------- */
 
-private val PINK = Color(0xFFFF96BE)
-/** The app's picture: an open hand in ink, hearts above it. [fly]: they go up and down a little. */
+/** The app's picture: a hand like a claw holds a burning heart, and its aura burns behind it. [fly]: it moves. */
 @Composable fun Mark(width: Dp, fly: Boolean = false) {
+    val fire = androidx.compose.ui.graphics.ImageBitmap.imageResource(com.nortch.music.R.drawable.ink_fire)
     val hand = androidx.compose.ui.graphics.ImageBitmap.imageResource(com.nortch.music.R.drawable.ink_hand)
     val hearts = androidx.compose.ui.graphics.ImageBitmap.imageResource(com.nortch.music.R.drawable.ink_hearts)
+    // (The flames lick up, and the hearts float.)
     val t = if (fly && !still) rememberInfiniteTransition(label = "hearts").animateFloat(0f, 1f, infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "hearts") else null
     Canvas(Modifier.size(width).clip(RoundedCornerShape(width * 0.27f))) {
-        drawRect(PINK)
-        // (What an icon's cut leaves of it: two thirds.)
-        val from = IntOffset(hand.width / 6, hand.height / 6)
-        val part = IntSize(hand.width * 2 / 3, hand.height * 2 / 3)
-        val all = IntSize(size.width.toInt(), size.height.toInt())
-        drawImage(hand, from, part, IntOffset.Zero, all, filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
-        drawImage(hearts, from, part, IntOffset(0, ((t?.value ?: 0f) * -0.055f * size.height).toInt()), all, filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
+        val k = t?.value ?: 0f
+        val w = size.width.toInt(); val h = size.height.toInt()
+        val up = (h * 0.07f * k).toInt()
+        drawImage(fire, IntOffset.Zero, IntSize(fire.width, fire.height), IntOffset(0, -up), IntSize(w, h + up), filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
+        drawImage(hand, IntOffset.Zero, IntSize(hand.width, hand.height), IntOffset.Zero, IntSize(w, h), filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
+        drawImage(hearts, IntOffset.Zero, IntSize(hearts.width, hearts.height), IntOffset(0, (h * (0.012f - 0.035f * k)).toInt()), IntSize(w, h), filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
     }
 }
 
@@ -278,6 +278,8 @@ object Nav {
     /** The full player. */
     var now by mutableStateOf(false)
     var side by mutableStateOf("song")
+    /** The player shows the figure that dances instead of the cover, until it's closed. */
+    var stage by mutableStateOf(false)
     /** Tapping along with a song, to time its lyrics. */
     var timing by mutableStateOf<Pair<Song, String>?>(null)
     /** Big letters over everything. */

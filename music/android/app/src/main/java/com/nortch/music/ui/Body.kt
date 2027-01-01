@@ -46,6 +46,9 @@ private val FLEX = arm(70f, 74f, 118f, 76f, 98f, 24f)
 private val CROWN = arm(122f, 46f, 104f, -118f, 5f, -60f)
 private val CHEEK = arm(60f, 80f, 88f, 64f, 63f, 27f)
 private val SELF = arm(60f, 74f, 46f, 100f, -17f, 76f)
+/** Folded: one arm lies on the other, its hand on the other's sleeve. */
+private val OVER = arm(64f, 78f, 46f, 108f, -31f, 74f)
+private val INTO = arm(64f, 78f, 50f, 100f, -14f, 91f)
 private val CLAP = arm(56f, 80f, 42f, 92f, 5f, 72f)
 private val MIC = arm(58f, 84f, 60f, 62f, 25f, 40f)
 private val ACROSS = arm(50f, 80f, 20f, 92f, -46f, 64f)
@@ -81,7 +84,7 @@ private val CLAPS = Move("clap", stance(CLAP, r = 'o', hip = 6f, lean = 3f, nod 
 private val DABS = Move("dab", stance(DAB, FACE, 'f', 'f', feet = 30f, lean = 9f, nod = 17f, x = -9f, y = 7f, dip = 5f, face = "smirk"), stance(DAB, FACE, 'f', 'f', feet = 30f, lean = 11f, nod = 20f, x = -11f, y = 9f, dip = 7f, face = "smirk"), stance(FACE, DAB, 'f', 'f', feet = 30f, lean = -9f, nod = -17f, x = 9f, y = 7f, dip = 5f, face = "smirk"), stance(FACE, DAB, 'f', 'f', feet = 30f, lean = -11f, nod = -20f, x = 11f, y = 9f, dip = 7f, face = "smirk"))
 private val KICK = both("kick", stance(UP, FIST, 'f', 'f', rx = 30f, rf = 36f, hip = -6f, lean = -7f, nod = -5f, hop = 5f))
 /** Arms folded, and a look that says it all. */
-private val FOLD = Move("fold", stance(SELF, r = 't', feet = 32f, nod = 4f, y = 5f, lean = 2f, face = "smirk"), stance(SELF, r = 't', feet = 32f, nod = 0f, y = -1f, face = "smirk"), stance(SELF, r = 't', feet = 32f, nod = -4f, y = 5f, lean = -2f, face = "smirk"), stance(SELF, r = 't', feet = 32f, nod = 0f, y = -1f, face = "smirk"))
+private val FOLD = Move("fold", stance(OVER, INTO, 't', 'n', feet = 32f, nod = 4f, y = 5f, lean = 2f, face = "smirk"), stance(OVER, INTO, 't', 'n', feet = 32f, nod = 0f, y = -1f, face = "smirk"), stance(OVER, INTO, 't', 'n', feet = 32f, nod = -4f, y = 5f, lean = -2f, face = "smirk"), stance(OVER, INTO, 't', 'n', feet = 32f, nod = 0f, y = -1f, face = "smirk"))
 private val ROCK = Move("rock", stance(HIGH, UP, 'r', hop = 9f, feet = 30f, nod = 9f, y = 6f, face = "fierce"), stance(UP, HIGH, 'r', feet = 34f, dip = 8f, nod = -7f, y = -2f, face = "fierce"))
 private val FLEXES = Move("flex", stance(FLEX, r = 'f', feet = 34f, dip = 5f, y = 3f, face = "fierce"), stance(FLEX, r = 'f', feet = 34f, dip = 0f, y = -3f, hop = 4f, face = "fierce"))
 private val YOU = both("you", stance(GIVE, HIPS, 'p', 'f', feet = 30f, hip = 6f, lean = 5f, nod = 9f, x = 6f, face = "smirk"))
@@ -100,10 +103,16 @@ private val HELD = Move("held", stance(SELF, r = 't', hip = 4f, lean = 3f, nod =
 /** Hand in hand. [apart]: how far the other one stands. */
 private fun hands(apart: Float): Move {
     fun at(y: Float) = arm(40f, 76f, apart / 2 - 16f, y + 8f, apart / 2 - 2f, y)
-    return Move("hands", stance(at(74f), HIPS, 'm', 'f', hip = 6f, lean = 5f, nod = 10f, x = 6f, face = "happy"), stance(at(104f), HIPS, 'm', 'f', hip = -5f, lean = -3f, nod = -5f, x = -3f, face = "love"))
+    return Move("hands", stance(at(74f), HIPS, 'm', 'f', hip = 6f, lean = 3f, nod = 8f, x = 2f, face = "happy"), stance(at(104f), HIPS, 'm', 'f', hip = -5f, lean = -3f, nod = -5f, x = -3f, face = "love"))
 }
-/** One heart, half an arm from each. */
-private fun oneHeart(apart: Float): Move { val a = arm(52f, 26f, apart / 2 - 46f, -112f, apart / 2, -66f); return Move("one heart", stance(a, HIPS, 'n', 'f', hip = 6f, lean = 5f, nod = 9f, x = 4f, face = "love"), stance(a, HIPS, 'n', 'f', hip = 2f, lean = 3f, nod = 5f, x = 2f, y = 3f, face = "love")) }
+/** Hand in hand, and the outer arms make one big heart around both. */
+private fun oneHeart(apart: Float): Move {
+    val a = arm(48f, 82f, apart / 2 - 16f, 104f, apart / 2 - 2f, 96f)
+    fun o(y: Float) = arm(172f, -12f, 78f, -216f, -apart / 2, y)
+    return Move("one heart", stance(a, o(-74f), 'm', 'n', hip = 5f, lean = 3f, nod = 7f, x = 2f, face = "love"), stance(a, o(-82f), 'm', 'n', hip = -3f, lean = -1f, nod = -3f, x = -2f, y = 2f, face = "happy"))
+}
+/** Cheek to cheek, an arm around each other. */
+private fun cuddle(apart: Float): Move { val a = arm(52f, 76f, apart / 2, 92f, apart / 2 + 22f, 84f); return Move("cuddle", stance(a, CHEEK, 't', 'm', hip = 9f, lean = 5f, nod = 12f, x = 2f, y = 3f, face = "shy"), stance(a, CHEEK, 't', 'm', hip = 4f, lean = 4f, nod = 8f, x = 1f, face = "love")) }
 private fun five(apart: Float): Move { val a = arm(56f, 60f, apart / 2 - 26f, 20f, apart / 2 - 3f, -30f); return Move("five", stance(a, FIST, 'o', 'f', hop = 14f, lean = 5f, nod = 6f, face = "laugh"), stance(FIST, FIST, 'f', 'f', dip = 7f, y = 4f)) }
 
 private val SHOWS = mapOf(
@@ -113,7 +122,7 @@ private val SHOWS = mapOf(
     "calm" to listOf(SWAY, SNAP, GROOVE, SING, WAVE, FOLD),
     "sad" to listOf(HELD, SWAY, SING),
 )
-internal val MOVES: List<String> get() = (SHOWS.values.flatten() + hands(176f) + oneHeart(176f) + five(176f)).map { it.name }.distinct()
+internal val MOVES: List<String> get() = (SHOWS.values.flatten() + hands(APART) + oneHeart(APART) + cuddle(APART) + five(APART)).map { it.name }.distinct()
 
 /* ---------------- what makes it dance ---------------- */
 
@@ -142,13 +151,13 @@ internal class Limbs {
     /** Stands, hands at its sides (or on its hips). */
     fun rest() { want = REST; left = 0; beat = 0 }
     /** (For pictures: there at once.) */
-    fun be(name: String, k: Int) { val m = (SHOWS.values.flatten() + hands(apart) + oneHeart(apart) + five(apart)).first { it.name == name }; want = m.at[k % m.at.size].let { if (mirror) it.flip() else it }; want.p.copyInto(now); hl = want.l; hr = want.r; speed.fill(0f) }
+    fun be(name: String, k: Int) { val m = (SHOWS.values.flatten() + hands(apart) + oneHeart(apart) + cuddle(apart) + five(apart)).first { it.name == name }; want = m.at[k % m.at.size].let { if (mirror) it.flip() else it }; want.p.copyInto(now); hl = want.l; hr = want.r; speed.fill(0f) }
 
     /** A beat falls, this strong. */
     fun beat(s: Float) {
         if (left <= 0) {
             val all = SHOWS[vibe] ?: SHOWS.getValue("party")
-            val two = if (apart <= 0f) emptyList() else if (vibe == "love" || vibe == "sad") listOf(hands(apart), oneHeart(apart), hands(apart)) else if (vibe == "fire") emptyList() else listOf(hands(apart), five(apart), oneHeart(apart))
+            val two = if (apart <= 0f) emptyList() else if (vibe == "love" || vibe == "sad") listOf(hands(apart), oneHeart(apart), cuddle(apart)) else if (vibe == "fire") emptyList() else listOf(hands(apart), five(apart), oneHeart(apart))
             val from = all + two + if (two.size > 2) two else emptyList()
             move = from.filter { it.name != move.name }.let { it[luck.nextInt(it.size)] }
             beat = 0
@@ -161,6 +170,8 @@ internal class Limbs {
         speed[HY] += 60f * s
         speed[HOP] -= if (vibe == "party") 46f * s else 0f
     }
+    /** The same as the other one, as in a mirror. */
+    fun same(o: Limbs, s: Float) { move = o.move; want = o.want.flip(); speed[HY] += 60f * s; if (vibe == "party") speed[HOP] -= 46f * s }
     /** How long it waits between two places, at least (seconds). */
     val slow get() = when (vibe) { "love", "sad" -> 0.62f; "calm" -> 0.5f; else -> 0.3f }
 
@@ -191,12 +202,6 @@ internal class Limbs {
     private val heart = Path().apply { moveTo(0f, 9f); cubicTo(-15f, -1.5f, -9f, -13f, 0f, -5.5f); cubicTo(9f, -13f, 15f, -1.5f, 0f, 9f); close() }
 
     private fun shoulder(s: Int) = Offset(s * 23f + now[LEAN] * 0.55f + now[HIP] * 0.25f, 62f + now[HIP + 1] * 0.8f + s * now[LEAN] * 0.35f)
-    /** A line with a little empty space around it, so what's under it doesn't run into it. */
-    private fun DrawScope.ink(c: Color, w: Float, gap: Boolean = true) {
-        if (gap) drawPath(path, Color.Black, style = Stroke(w + 7f, cap = StrokeCap.Butt, join = StrokeJoin.Round), blendMode = BlendMode.Clear)
-        drawPath(path, c, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
-
     /** Legs and the body: under everything else. [k]: how far it has grown out of the face. */
     fun DrawScope.under(c: Color, cheek: Color, k: Float) {
         val hx = now[HIP]; val hy = now[HIP + 1]
@@ -214,9 +219,9 @@ internal class Limbs {
         }
         // ( and ), smaller.
         for (s in intArrayOf(-1, 1)) {
-            val a = shoulder(s).let { Offset(it.x - s * 3f, it.y - 9f) }
+            val a = shoulder(s)
             val b = Offset(hx + s * 18f, 102f + hy)
-            path.rewind(); path.moveTo(a.x, a.y); path.cubicTo(a.x + s * 11f, a.y + 14f, b.x + s * 9f, b.y - 13f, b.x, b.y)
+            path.rewind(); path.moveTo(a.x, a.y); path.cubicTo(a.x + s * 8f, a.y + 13f, b.x + s * 9f, b.y - 13f, b.x, b.y)
             drawPath(path, c, style = Stroke(7f, cap = StrokeCap.Round))
         }
         // Its heart beats with the low notes.
@@ -231,9 +236,22 @@ internal class Limbs {
             val a = shoulder(s)
             fun x(n: Int) = a.x + (now[i + n] - a.x) * k
             fun y(n: Int) = a.y + (now[i + n + 1] - a.y) * k
+            // (The gap begins a little after the shoulder: there it's one line with the body.)
+            if (k > 0.5f) {
+                fun mix(u: Float, v: Float) = u + (v - u) * 0.24f
+                fun cut(p0: Float, p1: Float, p2: Float, p3: Float): FloatArray {
+                    val q = mix(p1, p2)
+                    val w = mix(p2, p3)
+                    val e = mix(q, w)
+                    return floatArrayOf(mix(mix(mix(p0, p1), q), e), e, w, p3)
+                }
+                val cx = cut(a.x, x(0), x(2), x(4)); val cy = cut(a.y, y(0), y(2), y(4))
+                path.rewind(); path.moveTo(cx[0], cy[0]); path.cubicTo(cx[1], cy[1], cx[2], cy[2], cx[3], cy[3])
+                drawPath(path, Color.Black, style = Stroke(14.5f, cap = StrokeCap.Butt, join = StrokeJoin.Round), blendMode = BlendMode.Clear)
+            }
             path.rewind(); path.moveTo(a.x, a.y); path.cubicTo(x(0), y(0), x(2), y(2), x(4), y(4))
             val hand = if (s < 0) hl else hr
-            ink(c, 7f, k > 0.5f)
+            drawPath(path, c, style = Stroke(7f, cap = StrokeCap.Round, join = StrokeJoin.Round))
             val turn = atan2(y(4) - y(2), x(4) - x(2)) * 180 / PI.toFloat() + 90f
             withTransform({ translate(x(4), y(4)); rotate(turn, Offset.Zero); scale(k, k, Offset.Zero) }) { hand(hand, s, c, cheek) }
         }
@@ -264,9 +282,10 @@ internal class Flames {
     private val seed = FloatArray(40) { Random(it * 7 + 3).nextFloat() }
     fun DrawScope.draw(t: Float, power: Float, k: Float, w: Float, low: Float, high: Float, hot: List<Color>) {
         if (k < 0.01f) return
-        // Three skins, one in the other: the inner ones are lighter, smaller and quicker.
-        for (l in 0..2) {
-            val z = 1f - l * 0.2f
+        // Four skins, one in the other: each is smaller and quicker, and the last one is dark, so what
+        // stands in it is seen, and it all burns around it.
+        for (l in 0..3) {
+            val z = floatArrayOf(1f, 0.9f, 0.81f, 0.73f)[l]
             val n = 13
             path.rewind()
             val base = low - l * 3f
@@ -277,7 +296,7 @@ internal class Flames {
                 val a = edge(i + 0f); val b = edge(i + 1f); val m = edge(i + 0.5f)
                 val r = seed[(i * 3 + l * 5) % 40]
                 val lick = 0.5f + 0.5f * sin(t * (5.5f + 2.6f * r + l * 1.4f) + r * 20f) * sin(t * (2.3f + r) + i)
-                val tall = (w * (0.24f + 0.34f * lick + 0.34f * power) * z * (0.55f + 0.9f * sin((i + 0.5f) / n * PI.toFloat()))) * k
+                val tall = (w * (0.26f + 0.34f * lick + 0.36f * power) * z * (0.55f + 0.9f * sin((i + 0.5f) / n * PI.toFloat()))) * k
                 val side = (m.x / w) * w * 0.12f + sin(t * 3.1f + i * 1.7f) * w * 0.05f
                 val tip = Offset(m.x + side, m.y - tall)
                 // (Each tongue leans and ends in a point.)
@@ -286,7 +305,7 @@ internal class Flames {
             }
             path.cubicTo(w * z * 0.7f, base + 9f, -w * z * 0.7f, base + 9f, a0.x, a0.y)
             path.close()
-            drawPath(path, Brush.verticalGradient(listOf(hot[l].copy(alpha = 0f), hot[l].copy(alpha = 0.62f * k), hot[l].copy(alpha = 0.95f * k)), high - w * 0.5f, base))
+            drawPath(path, Brush.verticalGradient(listOf(hot[l].copy(alpha = (if (l == 3) 0.35f else 0.1f) * k), hot[l].copy(alpha = (if (l == 3) 0.8f else 0.75f) * k), hot[l].copy(alpha = (if (l == 3) 0.86f else 0.97f) * k)), high - w * 0.62f, base))
         }
     }
 }

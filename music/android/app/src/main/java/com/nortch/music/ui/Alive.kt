@@ -85,6 +85,7 @@ private fun pose(
     p[WIDE_L] = wide; p[WIDE_R] = wideR; p[THICK] = thick; p[OPEN] = open; p[LOVE] = love; p[BLUSH] = blush; p[ARMS] = arms; p[HUG] = hug; p[PEEK] = peek
     p[TILT] = tilt; p[Y] = y; p[BIG] = big; p[TEAR] = tear
 }
+private val LENS = Color(0xFF0B080D)
 private val LOOKS2 = mapOf(
     "calm" to pose(),
     "happy" to pose(UP, wide = 6f, mouth = GRIN, blush = 0.8f),
@@ -133,6 +134,10 @@ class Being internal constructor(private val rest: () -> String) {
     internal var grown = 0f
     /** The other one: dances on the same beats. */
     internal var partner: Being? = null
+        set(v) { field = v; v?.other = limbs }
+    private var other: Limbs? = null
+    /** Seconds it has been drawn for: what flickers around it goes by that. */
+    internal var clock = 0f
     internal var leads = true
     /** How long ago a word was sung (ms), or less than 0. */
     internal var sings: () -> Long = { -1L }
@@ -176,7 +181,11 @@ class Being internal constructor(private val rest: () -> String) {
         // Nobody sings: notes. In love: hearts.
         if (since == 0f && ++noted % 4 == 0) { if (limbs.vibe == "love") { float('h'); partner?.float('h') } else if (age < 0 || age > 2500) float('n') }
     }
-    private fun step(s: Float) { limbs.beat(s); speed[BIG] += 0.9f * s; speed[Y] += 50f * s }
+    /** Music: it dances. Silence: it stands there, and waits. */
+    /** (Where nothing moves: it just stands there.) */
+    internal fun stand() { grown = if (body) 1f else 0f; if (body) { want = LOOKS2.getValue("happy"); want.copyInto(now); on = 1f; worn = wears }; frame++ }
+    internal fun dance(now: Boolean) { if (now == dancing) return; dancing = now; if (!now) { limbs.rest(); voice = 0f }; stir() }
+    private fun step(s: Float) { if (leads) limbs.beat(s) else limbs.same(other ?: return, s); speed[BIG] += 0.9f * s; speed[Y] += 50f * s }
     /** Body, blush, sunglasses and flames come and go. */
     private fun ease(dt: Float) {
         val love = dancing && (limbs.vibe == "love")
@@ -191,6 +200,8 @@ class Being internal constructor(private val rest: () -> String) {
     private fun calmly() = LOOKS2[if (!dancing) rest() else limbs.face ?: when (limbs.vibe) { "love" -> "love"; "fire" -> "smirk"; "sad" -> "sad"; "calm" -> "calm"; else -> "happy" }]
     /** (For pictures.) */
     internal fun pose(move: String, k: Int, vibe: String, sung: Boolean = false) { body = true; grown = 1f; dancing = true; limbs.vibe = vibe; limbs.be(move, k); want = calmly() ?: want; want.copyInto(now); rosy = if (vibe == "love") 1f else 0f; shades = if (vibe == "fire" && limbs.face == "smirk") 1f else 0f; fire = if (vibe == "fire") 1f else 0f; level = 0.8f; limbs.thump = 0.7f; voice = if (sung) 1f else 0f; now[OPEN] = maxOf(now[OPEN], voice); on = 1f; worn = wears; until = Long.MAX_VALUE; frame++ }
+    /** Tapped while it dances. */
+    internal fun poke() { val p = listOf("laugh", "love", "wink", "oh", "kiss", "cat").random(); feel(p, 1100); push(up = -130f); if (p == "love" || p == "kiss") float('h', 4) else float('n', 2); stir() }
     /** Where its mouth is, from the middle of its face. */
     internal fun mouth(): Offset = if (grown > 0.5f) Offset(limbs.headX + now[X], 18f + limbs.headY + now[Y] + limbs.hop) else Offset(now[X], 18f + now[Y])
 
@@ -212,6 +223,7 @@ class Being internal constructor(private val rest: () -> String) {
                 val dt = ((n - last) / 1e9f).coerceIn(0.001f, 0.034f)
                 last = n
                 val t = time()
+                clock += dt
                 if (dancing) dance(dt)
                 ease(dt)
                 if (t >= until && !held) want = calmly() ?: want
@@ -348,20 +360,23 @@ class Being internal constructor(private val rest: () -> String) {
             val m = Offset(lx * 0.7f, 16f + ly * 0.7f)
             val o = now[OPEN].coerceIn(0f, 1.2f) * (if (beat) 0.72f + 0.28f * sin(frame * 0.33f) else 1f)
             if (o > 0.04f) {
+                // (A sad song comes out of a round, small mouth.)
+                if (dancing && limbs.vibe == "sad") { drawOval(c, Offset(m.x - 8f - 2f * o, m.y - 3f), Size(16f + 4f * o, 7f + 15f * o)); drawOval(cheek, Offset(m.x - 4f, m.y - 1f + 8f * o), Size(8f, 6f * o)) } else {
                 val w = 12.5f
                 path.rewind(); path.moveTo(m.x - w, m.y - 3f); path.quadraticTo(m.x, m.y + 1f, m.x + w, m.y - 3f)
                 path.cubicTo(m.x + w, m.y + 20f * o, m.x - w, m.y + 20f * o, m.x - w, m.y - 3f); path.close()
                 drawPath(path, c, style = Fill); drawPath(path, c, style = Stroke(4f, join = StrokeJoin.Round))
                 if (o > 0.4f) drawCircle(cheek, 5f * o, Offset(m.x, m.y + 9.5f * o))
+                }
             } else soft(MOUTH, m, now[THICK], c)
             val h = if (arms) now[HUG].coerceIn(0f, 1.2f) else 0f
             if (h > 0.05f) translate(0f, 43f) { scale(1.75f * h * (1 + 0.07f * sin(frame * 0.22f)), 1.75f * h * (1 + 0.07f * sin(frame * 0.22f)), Offset.Zero) { drawPath(heart, cheek) } }
             if (worn.isNotEmpty() && party < 0.5f) wear(worn, on, c, cheek, skin, lx)
             if (shades > 0.02f) translate(lx, ly - 7f - 46f * (1 - shades)) {
                 val k = shades.coerceIn(0f, 1f)
-                for (s in intArrayOf(-1, 1)) { path.rewind(); path.moveTo(s * 9f, -10f); path.lineTo(s * 54f, -12f); path.cubicTo(s * 55f, 3f, s * 47f, 12f, s * 32f, 12f); path.cubicTo(s * 16f, 12f, s * 10f, 2f, s * 9f, -10f); path.close(); drawPath(path, c, k); drawPath(path, c, k, Stroke(3f, join = StrokeJoin.Round)) }
-                drawLine(c, Offset(-12f, -9f), Offset(12f, -9f), 5f, StrokeCap.Round, alpha = k)
-                for (s in intArrayOf(-1, 1)) { drawLine(skin, Offset(s * 31f - 8f, 5f), Offset(s * 31f + 1f, -6f), 3f, StrokeCap.Round, alpha = k * 0.9f); drawLine(skin, Offset(s * 31f + 1f, 5f), Offset(s * 31f + 7f, -2.5f), 2f, StrokeCap.Round, alpha = k * 0.9f) }
+                for (s in intArrayOf(-1, 1)) { path.rewind(); path.moveTo(s * 7f, -11f); path.lineTo(s * 57f, -14f); path.cubicTo(s * 58f, 4f, s * 49f, 14f, s * 32f, 14f); path.cubicTo(s * 15f, 14f, s * 8f, 3f, s * 7f, -11f); path.close(); drawPath(path, LENS, k); drawPath(path, c, k, Stroke(4.6f, join = StrokeJoin.Round)) }
+                drawLine(c, Offset(-10f, -10.5f), Offset(10f, -10.5f), 6.5f, StrokeCap.Round, alpha = k)
+                for (s in intArrayOf(-1, 1)) { drawLine(Color.White, Offset(s * 31f - 9f, 5f), Offset(s * 31f, -6f), 3.4f, StrokeCap.Round, alpha = k * 0.9f); drawLine(Color.White, Offset(s * 31f + 1f, 5f), Offset(s * 31f + 7f, -2.5f), 2.2f, StrokeCap.Round, alpha = k * 0.7f) }
             }
             if (arms) { arm(-1, c, skin); arm(1, c, skin) }
             if (party > 0.02f) translate(0f, -40f) { rotate(-9f, Offset.Zero) { scale(party, party, Offset.Zero) {
@@ -415,6 +430,44 @@ internal val POSES get() = LOOKS2.keys.toList()
 
 @Composable fun rememberBeing(rest: () -> String): Being { val r by rememberUpdatedState(rest); return remember { Being { r() } } }
 
+/** What fingers do to it: tapped, stroked, held. */
+@Composable internal fun Modifier.touched(b: Being, say: (String) -> Unit): Modifier {
+    val said by rememberUpdatedState(say)
+    val buzz = LocalHapticFeedback.current
+    return pointerInput(b) {
+        awaitEachGesture {
+            val d = awaitFirstDown()
+            val mid = Offset(size.width / 2f, size.height / 2f)
+            fun at(p: Offset) = Offset(((p.x - mid.x) / mid.x).coerceIn(-1.3f, 1.3f), ((p.y - mid.y) / mid.y).coerceIn(-1.3f, 1.3f))
+            b.look = at(d.position); b.stir()
+            var way = 0f
+            var stroked = false
+            var hold = false
+            var gone = false
+            val from = d.uptimeMillis
+            var last = d.position
+            while (true) {
+                val e = withTimeoutOrNull(if (hold || stroked || way > viewConfiguration.touchSlop) 100_000L else (430 - (android.os.SystemClock.uptimeMillis() - from)).coerceAtLeast(1)) { awaitPointerEvent() }
+                if (e == null) { hold = true; b.held = true; b.feel("open", 100_000); buzz.performHapticFeedback(HapticFeedbackType.LongPress); said("hold"); continue }
+                val c = e.changes.firstOrNull { it.id == d.id } ?: break
+                // (The page scrolls with it: then it's not for the face.)
+                if (c.isConsumed) { gone = true; break }
+                b.look = at(c.position); b.stir()
+                // Sideways it's stroking; up and down is the page's.
+                way += abs(c.position.x - last.x)
+                if ((hold || stroked || abs(c.position.x - d.position.x) > viewConfiguration.touchSlop)) c.consume()
+                last = c.position
+                if (!hold && !stroked && way > size.width * 0.8f) { stroked = true; b.feel("shy", 2600); said("stroke") }
+                if (!c.pressed) { c.consume(); break }
+            }
+            b.look = Offset.Zero
+            val held = b.held
+            b.held = false
+            when { held && !gone -> { b.feel("hug", 2600); b.push(up = -60f); said("hug") }; held -> b.feel("calm", 1); gone || stroked -> b.stir(); way < viewConfiguration.touchSlop * 2 -> { b.push(up = 190f, turn = (Random.nextFloat() - 0.5f) * 220f); said("tap") }; else -> b.stir() }
+        }
+    }
+}
+
 /**
  * The face, [wide] dp wide. Tapped it does something else each time, stroked it likes it, held it opens
  * its arms, and let go it hugs. [says] hears what just happened: tap | stroke | hold | hug.
@@ -422,7 +475,6 @@ internal val POSES get() = LOOKS2.keys.toList()
 @Composable fun Alive(b: Being, m: Modifier = Modifier, wide: Dp = 150.dp, color: Color = Line1, label: String = "", touch: Boolean = true, says: (String) -> Unit = {}) {
     val life = LocalLifecycleOwner.current
     val said by rememberUpdatedState(says)
-    val buzz = LocalHapticFeedback.current
     LaunchedEffect(b, life) { if (!still) life.whileSeen { b.live() } }
     val bright = theme.top != null
     val cheek = if (bright) Color(0xFFFF4F8B) else androidx.compose.ui.graphics.lerp(color, Color(0xFFFF5C8D), 0.55f)
@@ -430,37 +482,6 @@ internal val POSES get() = LOOKS2.keys.toList()
     Canvas(
         m.size(wide, wide * 0.517f).graphicsLayer { clip = false }
             .clearAndSetSemantics { contentDescription = label; if (touch) onClick("Say hi back") { said("tap"); true } }
-            .then(if (!touch) Modifier else Modifier.pointerInput(b) {
-                awaitEachGesture {
-                    val d = awaitFirstDown()
-                    val mid = Offset(size.width / 2f, size.height / 2f)
-                    fun at(p: Offset) = Offset(((p.x - mid.x) / mid.x).coerceIn(-1.3f, 1.3f), ((p.y - mid.y) / mid.y).coerceIn(-1.3f, 1.3f))
-                    b.look = at(d.position); b.stir()
-                    var way = 0f
-                    var stroked = false
-                    var hold = false
-                    var gone = false
-                    val from = d.uptimeMillis
-                    var last = d.position
-                    while (true) {
-                        val e = withTimeoutOrNull(if (hold || stroked || way > viewConfiguration.touchSlop) 100_000L else (430 - (android.os.SystemClock.uptimeMillis() - from)).coerceAtLeast(1)) { awaitPointerEvent() }
-                        if (e == null) { hold = true; b.held = true; b.feel("open", 100_000); buzz.performHapticFeedback(HapticFeedbackType.LongPress); said("hold"); continue }
-                        val c = e.changes.firstOrNull { it.id == d.id } ?: break
-                        // (The page scrolls with it: then it's not for the face.)
-                        if (c.isConsumed) { gone = true; break }
-                        b.look = at(c.position); b.stir()
-                        // Sideways it's stroking; up and down is the page's.
-                        way += abs(c.position.x - last.x)
-                        if ((hold || stroked || abs(c.position.x - d.position.x) > viewConfiguration.touchSlop)) c.consume()
-                        last = c.position
-                        if (!hold && !stroked && way > size.width * 0.8f) { stroked = true; b.feel("shy", 2600); said("stroke") }
-                        if (!c.pressed) { c.consume(); break }
-                    }
-                    b.look = Offset.Zero
-                    val held = b.held
-                    b.held = false
-                    when { held && !gone -> { b.feel("hug", 2600); b.push(up = -60f); said("hug") }; held -> b.feel("calm", 1); gone || stroked -> b.stir(); way < viewConfiguration.touchSlop * 2 -> { b.push(up = 190f, turn = (Random.nextFloat() - 0.5f) * 220f); said("tap") }; else -> b.stir() }
-                }
-            }),
+            .then(if (!touch) Modifier else Modifier.touched(b) { said(it) }),
     ) { with(b) { draw(color, cheek, skin) } }
 }

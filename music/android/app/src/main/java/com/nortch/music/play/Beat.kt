@@ -22,6 +22,7 @@ object Beat {
     private var from = 0L
     private var pace = 0f
     private var jumped = false
+    internal var time: () -> Long = { SystemClock.uptimeMillis() }
     /** Somebody looks: only then it's worked out. */
     @Volatile var eyes = 0
     /** How much the song pushes: strong beats a second, over the last few seconds. */
@@ -36,7 +37,7 @@ object Beat {
     private var last = 0.0
 
     /** A new piece of sound follows; after a jump in the song, what was still waiting is gone. */
-    @Synchronized fun flushed() { if (jumped) { jumped = false; n = 0; heard = 0.0; ran = 0.0; from = SystemClock.uptimeMillis(); last = -1000.0 } }
+    @Synchronized fun flushed() { if (jumped) { jumped = false; n = 0; heard = 0.0; ran = 0.0; from = time(); last = -1000.0 } }
     fun hear(b: ByteBuffer, two: Boolean, rate: Int) {
         val each = if (two) 4 else 2
         val frames = b.remaining() / each
@@ -76,7 +77,7 @@ object Beat {
     /** Somewhere else in the song, or another one. */
     @Synchronized fun jump() { jumped = true }
     private fun tick(): Double {
-        val t = SystemClock.uptimeMillis()
+        val t = time()
         if (pace > 0f) ran += (t - from) * pace
         from = t
         // (Never ahead of what there is, and never far behind it.)

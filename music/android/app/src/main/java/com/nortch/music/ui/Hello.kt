@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -125,6 +127,7 @@ fun today(): String = Calendar.getInstance().run { "%02d-%02d".format(java.util.
     val c = Here
     val online by Cloud.online.collectAsStateWithLifecycle()
     val d = Tune
+    val dancer by com.nortch.music.Prefs.dancer.collectAsStateWithLifecycle()
     val hour = Clock.hour
     val gift = c.gift
     val name = c.me?.name?.substringBefore(' ').orEmpty()
@@ -170,7 +173,28 @@ fun today(): String = Calendar.getInstance().run { "%02d-%02d".format(java.util.
         ) {
             val felt = Mood.face
             if (taps > 0 && felt == null) Text((if (gift != null) DEAR_TAPS else TAPS).let { it[(taps - 1) % it.size] }, color = Hot, fontSize = 26.sp, fontFamily = Symbols, maxLines = 1, softWrap = false)
-            else Face(felt ?: if (settled && d.on && !g.special) "dance" else g.face, size = if (g.text.length + g.name.length > 13) 20.sp else 26.sp)
+            else Face(felt ?: if (settled && d.on && !g.special && !dancer) "dance" else g.face, size = if (g.text.length + g.name.length > 13) 20.sp else 26.sp)
+        }
+    }
+}
+
+private val PRESS = listOf("Press play\u2026 I'm ready", "Give me a beat", "One song? Pleaseee", "My feet are itching\u2026", "Wake me up with a song")
+/** Under the greeting, as long as there's a song: who dances to it, and its words. Tapped, the song's page opens with the whole stage. */
+@Composable fun Dances() {
+    val c = Here
+    val dancer by com.nortch.music.Prefs.dancer.collectAsStateWithLifecycle()
+    val on = Tune.on
+    val s = Tune.song?.let { c.song[it] }
+    val w by com.nortch.music.words.Lyrics.state.collectAsStateWithLifecycle()
+    androidx.compose.animation.AnimatedVisibility(dancer && s != null, enter = androidx.compose.animation.expandVertically(spring(0.85f, 260f)) + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
+        Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 12.dp).fillMaxWidth().height(146.dp).clickable(null, null, onClickLabel = if (on) "The whole stage" else "Play") { if (on) { Nav.stage = true; Nav.side = "song"; Nav.now = true } else Deck.toggle() }) {
+            val two = pair(s) != null
+            Show(s, "strip", Modifier.fillMaxSize(), seen = { Lift.at < 1f })
+            // Beside it, when it has no words: what it dances to, or that it waits.
+            val line = if (!on) PRESS[((s?.ms ?: 0) % PRESS.size).toInt()] else if (w.song == s?.id && !w.synced && w.state != "load") s?.title.orEmpty() else ""
+            androidx.compose.animation.Crossfade(line, Modifier.align(Alignment.CenterEnd).fillMaxWidth(if (two) 0.42f else 0.6f).padding(end = 10.dp), label = "line") { t ->
+                if (t.isNotEmpty()) androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { Title(t, size = 20.sp, lines = 2, color = if (on) Color.White else Color(0xB3FFFFFF)); if (on) Small(s?.artist.orEmpty(), size = 14.sp, color = Color(0xB3FFFFFF)) }
+            }
         }
     }
 }

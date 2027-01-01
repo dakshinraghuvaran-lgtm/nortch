@@ -368,4 +368,51 @@ class SumsTest {
         assertEquals("!!!", com.nortch.music.words.who("!!!"))
         assertTrue(com.nortch.music.words.hearty("\u2665\u2665")); assertTrue(!com.nortch.music.words.hearty("")); assertTrue(!com.nortch.music.words.hearty("\u2665 hi"))
     }
+
+    /** What kind of song it is: the same answers as on Windows. */
+    @Test fun vibes() {
+        val all = org.json.JSONArray(java.io.File("../../cloud/vibe-check.json").readText())
+        val bad = (0 until all.length()).map { all.getJSONArray(it) }.mapNotNull { r -> val got = com.nortch.music.words.vibeOf(r.getString(0), r.getString(1), r.getString(2), r.getString(3), r.getString(4)); if (got == r.getString(5)) null else "${r.getString(0)} (${r.getString(3)}): $got, not ${r.getString(5)}" }
+        assertEquals(emptyList<String>(), bad)
+        assertTrue(all.length() > 15)
+    }
+    /** A drum every half second under a soft tone: it hears each one, when it's played and not when it comes in; and nothing in the tone alone. */
+    @Test fun beats() {
+        val B = com.nortch.music.play.Beat
+        var time = 1000L
+        B.time = { time }
+        val rate = 44100
+        // (A whole band: drum, a bass that plays between the drums, a chord, a voice that comes and goes, cymbals.)
+        val noise = java.util.Random(7); val beat = 60.0 / 128
+        fun band(t: Double): Double { val k = t % beat; val b = (t + beat / 2) % beat; val note = listOf(49.0, 49.0, 65.4, 58.3)[(t / beat / 4).toInt() % 4]; val h = t % (beat / 2)
+            return 0.34 * Math.exp(-k * 16) * kotlin.math.sin(2 * Math.PI * (52 + 60 * Math.exp(-k * 40)) * k) + 0.2 * Math.exp(-b * 5) * kotlin.math.sin(2 * Math.PI * note * t) + listOf(220.0, 277.2, 329.6).sumOf { 0.05 * kotlin.math.sin(2 * Math.PI * it * t) } + 0.14 * (0.5 + 0.5 * kotlin.math.sin(t * 2.1)) * kotlin.math.sin(2 * Math.PI * 390 * t + 3 * kotlin.math.sin(t * 31)) + 0.07 * Math.exp(-h * 60) * noise.nextGaussian() }
+        fun sound(from: Int, n: Int, drum: Boolean?) = java.nio.ByteBuffer.allocateDirect(n * 4).order(java.nio.ByteOrder.nativeOrder()).apply {
+            for (i in from until from + n) {
+                val t = i / rate.toDouble(); val k = t % 0.5
+                val v = if (drum == null) band(t) else 0.12 * kotlin.math.sin(2 * Math.PI * 440 * t) + if (drum) 0.7 * Math.exp(-k * 14) * kotlin.math.sin(2 * Math.PI * 60 * k) else 0.0
+                val s = (v * 32767).toInt().toShort(); putShort(s); putShort(s)
+            }
+            flip()
+        }
+        fun hits(drum: Boolean?): List<Long> {
+            B.run(false, 1f); B.jump(); B.flushed(); B.eyes = 1
+            val now = com.nortch.music.play.Beat.Now(); val out = ArrayList<Long>()
+            var sent = 0
+            // (The player is half a second ahead of what one hears.)
+            repeat(22) { B.hear(sound(sent, 1024, drum), true, rate); sent += 1024 }
+            B.run(true, 1f)
+            val at0 = time
+            repeat(480) { time += 17; val t = time - at0; while (sent < (t + 500) * rate / 1000) { B.hear(sound(sent, 1024, drum), true, rate); sent += 1024 }; B.look(now); if (now.hit > 0f) out += t }
+            B.run(false, 1f); B.eyes = 0
+            return out
+        }
+        val got = hits(true)
+        // (8 seconds: 16 drums. The very first ones teach it how loud this song is.)
+        assertTrue("$got", got.size in 14..17)
+        assertTrue("$got", got.drop(1).all { val off = it % 500; off < 90 || off > 470 })
+        assertEquals(emptyList<Long>(), hits(false).drop(1))
+        val b = hits(null); val each = beat * 1000
+        val near = b.drop(1).count { val off = it % each; off < 95 || off > each - 30 }
+        assertTrue("$near of ${b.size}: $b", near >= b.size * 0.8 && b.size in 13..20)
+    }
 }
