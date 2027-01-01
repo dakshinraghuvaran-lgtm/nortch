@@ -75,7 +75,7 @@ android {
 
 // The lyrics finder is Nortch's own: the same files (what they need from it is in words/Shared.kt).
 val shared = tasks.register<Sync>("sharedLyrics") {
-    from("../../../android/app/src/main/java") { include(listOf("Lrc", "LyricFind", "Romanize", "Translit").map { "com/nortch/app/lyrics/$it.kt" }) }
+    from("../../../android/app/src/main/java") { include(listOf("Lrc", "LyricFind", "Crowd", "Romanize", "Translit").map { "com/nortch/app/lyrics/$it.kt" }) }
     into(layout.buildDirectory.dir("shared/java"))
 }
 android.sourceSets["main"].java.srcDir(layout.buildDirectory.dir("shared/java").get().asFile)

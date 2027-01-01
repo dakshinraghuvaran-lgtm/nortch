@@ -26,21 +26,6 @@ private val SIGNS = Regex("[^\\p{L}\\p{M}\\p{N}]+")
 /** For searching: small letters, no accents, no signs. */
 fun plain(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFKD).replace(MARKS, "").replace(SIGNS, " ").trim()
 
-private val SITE_NOTE = Regex("\\s*[(\\[][^)\\]]*(?:kbps|official|lyric|audio|video|www\\.|\\.com|\\.net|\\.in|masstamilan|isaimini|starmusiq|download)[^)\\]]*[)\\]]", RegexOption.IGNORE_CASE)
-private val SITE = Regex("\\s*-?\\s*(?:masstamilan|isaimini|starmusiq|pagalworld)\\S*", RegexOption.IGNORE_CASE)
-
-/** "03 - Anirudh - Hukum (Official Audio) [320kbps].mp3" → title and artist, for files without tags. */
-fun fromFileName(name: String): Pair<String, String> {
-    var s = name.replace(Regex("\\.[a-zA-Z0-9]{2,5}$"), "").replace('_', ' ').replace(Regex("\\s+"), " ").trim()
-    s = s.replace(SITE_NOTE, "").replace(SITE, "").replace(Regex("^\\d{1,3}[\\s.)-]+(?=\\D)"), "").trim()
-    val parts = s.split(Regex("\\s+-\\s+"))
-    return if (parts.size > 1) parts.drop(1).joinToString(" - ").trim() to parts[0].trim() else s.ifEmpty { name } to ""
-}
-
-private val ADDRESS = Regex("\\s*[-|\\[(]?\\s*(?:www\\.)?[a-z0-9-]+\\.(?:com|net|in|dev|io|org|fm|cc|info|biz)\\b[)\\]]?", RegexOption.IGNORE_CASE)
-/** Sites put their address in tags: that's not the album. */
-fun cleanTag(s: String?) = (s ?: "").replace(ADDRESS, "").replace(Regex("\\s+"), " ").trim()
-
 /** Pasted lyrics: timed ones (LRC) give lines, plain words give none. */
 fun openLyrics(text: String): List<com.nortch.app.lyrics.LLine> =
     com.nortch.app.lyrics.Lrc.parse(text).takeIf { l -> l.count { it.text.isNotEmpty() } > 1 }.orEmpty()

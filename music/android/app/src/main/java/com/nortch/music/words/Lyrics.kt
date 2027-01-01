@@ -32,12 +32,14 @@ import org.json.JSONObject
 private const val DAY = 86_400_000L
 
 /**
- * Lyrics for a song: pasted ones first (they sync), else the ones found online. When there are
+ * Lyrics for a song: pasted ones first (they sync), else the ones found online: all that several
+ * sites have, compared with each other, so the right words come at the right time. When there are
  * none yet, it looks again on later days. The same as the Windows app (lyrics.js, lyricsPick.js).
  */
 object Lyrics {
     val state = MutableStateFlow(Words())
-    private class Found(val hits: List<Hit>, val skip: Int = 0, val at: Long = 0, val offline: Boolean = false)
+    /** [who]: whose song it is, when its file didn't say. [old]: from before the answers were compared. */
+    private class Found(val hits: List<Hit>, val skip: Int = 0, val at: Long = 0, val offline: Boolean = false, val who: String = "", val old: Boolean = false)
 
     private val dir by lazy { File(app.filesDir, "lyrics").apply { mkdirs() } }
     private var stop: ListenerRegistration? = null
@@ -49,7 +51,7 @@ object Lyrics {
     init { work.launch { Prefs.letters.drop(1).collect { put() } } }
 
     fun show(s: Song?) {
-        if (song?.id == s?.id) return
+        if (song?.id == s?.id) { if (s != null && s.late != song?.late) { song = s; work.launch { put() } }; return }
         stop?.remove()
         job?.cancel()
         song = s
@@ -71,9 +73,9 @@ object Lyrics {
     fun another() {
         val s = song ?: return
         val f = found ?: return
-        val n = right(s, f.hits).size
+        val n = right(s, f).size
         if (n < 2) return
-        found = Found(f.hits, (f.skip + 1) % n, f.at)
+        found = Found(f.hits, (f.skip + 1) % n, f.at, who = f.who)
         work.launch(Dispatchers.IO) { keep(s, found!!); put() }
     }
 
@@ -90,7 +92,7 @@ object Lyrics {
                 val s = synchronized(wanted) { wanted.values.firstOrNull()?.also { wanted.remove(it.id) } } ?: break
                 if (file(s).exists()) continue
                 val got = runCatching { find(s) }.getOrNull() ?: continue
-                keep(s, Found(got.take(12), at = System.currentTimeMillis()))
+                keep(s, got)
                 // (Gently: these are other people's servers.)
                 kotlinx.coroutines.delay(2500)
             }
@@ -132,25 +134,26 @@ object Lyrics {
     }
 
     private fun file(s: Song) = File(dir, "${s.id}.json")
-    private fun keep(s: Song, f: Found) { book = null; file(s).writeText(JSONObject().put("at", f.at).put("skip", f.skip).put("hits", JSONArray(f.hits.map { it.toJson() })).toString()) }
-    private fun ask(s: Song) = LyricFind.songOf(s.title, s.artist, s.album, s.ms / 1000.0)
-    private fun right(s: Song, hits: List<Hit>) = ask(s).let { q -> LyricFind.sorted(q, hits.filter { LyricFind.cost(q, it) != null }) }
+    private fun keep(s: Song, f: Found) { book = null; file(s).writeText(JSONObject().put("v", 2).put("at", f.at).put("skip", f.skip).put("who", f.who).put("hits", JSONArray(f.hits.map { it.toJson() })).toString()) }
+    private fun ask(s: Song, who: String = "") = LyricFind.songOf(s.title, who.ifEmpty { s.artist }, s.album, s.ms / 1000.0)
+    private fun right(s: Song, f: Found) = ask(s, f.who).let { q -> LyricFind.sorted(q, f.hits.filter { LyricFind.cost(q, it) != null }) }
 
     private suspend fun look(s: Song, fresh: Boolean) {
         val old = if (fresh) null else runCatching {
             val o = JSONObject(file(s).readText())
-            Found(o.getJSONArray("hits").let { a -> List(a.length()) { Hit.of(a.getJSONObject(it)) } }, o.getInt("skip"), o.getLong("at"))
+            Found(o.getJSONArray("hits").let { a -> List(a.length()) { Hit.of(a.getJSONObject(it)) } }, o.getInt("skip"), o.getLong("at"), who = o.optString("who"), old = o.optInt("v") < 2)
         }.getOrNull()
         if (song?.id != s.id) return
         if (old != null) { found = old; put() }
         // Found with timings: that's it. Else look again: nothing found after an hour, words only after 3 days.
         val wait = if (old?.hits.isNullOrEmpty()) DAY / 24 else 3 * DAY
-        if (old != null && (old.hits.any { it.synced } || System.currentTimeMillis() - old.at < wait)) return
-        val got = if (Cloud.online.value) runCatching { find(s) }.getOrNull() else null
+        // (What an older version found is compared once; until then it's shown.)
+        if (old != null && !old.old && (old.hits.any { it.synced } || System.currentTimeMillis() - old.at < wait)) return
+        val got = if (Cloud.online.value) runCatching { find(s) { early -> if (old == null && song?.id == s.id) { found = Found(early.take(12)); put() } } }.getOrNull() else null
         val new = when {
             got == null -> old ?: Found(emptyList(), offline = true)
-            got.isEmpty() && old != null -> Found(old.hits, old.skip, System.currentTimeMillis())
-            else -> Found(got.take(12), at = System.currentTimeMillis())
+            got.hits.isEmpty() && old != null -> Found(old.hits, old.skip, System.currentTimeMillis(), who = old.who)
+            else -> got
         }
         if (!new.offline && new !== old) keep(s, new)
         if (song?.id == s.id) { found = new; put() }
@@ -174,12 +177,12 @@ object Lyrics {
             val l = openLyrics(m)
             // Only words: they move by a guess, until someone taps along.
             val guess = if (l.isEmpty()) spread(m, s.ms) else emptyList()
-            state.value = Words(s.id, "found", l.ifEmpty { guess }, if (l.isEmpty()) m.trim() else "", "you", mine = true, guess = guess.isNotEmpty())
+            state.value = Words(s.id, "found", late(s, l).ifEmpty { guess }, if (l.isEmpty()) m.trim() else "", "you", mine = true, guess = guess.isNotEmpty())
             return
         }
         val f = found ?: return
-        val q = ask(s)
-        val hits = right(s, f.hits)
+        val q = ask(s, f.who)
+        val hits = right(s, f)
         val skip = f.skip.coerceIn(0, (hits.size - 1).coerceAtLeast(0))
         val kinds = (if (skip > 0) listOf(hits[skip]) else hits).mapNotNull { h ->
             when {
@@ -192,7 +195,7 @@ object Lyrics {
         }
         val shown = pick(kinds, Prefs.letters.value)
         if (song?.id != s.id) return
-        state.value = shown?.copy(song = s.id, state = "found", others = hits.size - 1)
+        state.value = shown?.copy(lines = late(s, shown.lines), song = s.id, state = "found", others = hits.size - 1)
             ?: Words(s.id, if (hits.any { it.instrumental }) "instrumental" else if (f.offline) "offline" else "none")
     }
 
@@ -224,5 +227,10 @@ object Lyrics {
         return Words(lines = lines, plain = words, source = c.source, modes = modes)
     }
 
-    private suspend fun find(s: Song): List<Hit>? = LyricFind.find(ask(s)) { }.let { a -> if (a.online || a.hits.isNotEmpty()) a.hits else null }
+    /** Null when nobody could be asked. */
+    private suspend fun find(s: Song, early: (List<Hit>) -> Unit = {}): Found? = LyricFind.compare(ask(s), early).let { a ->
+        if (a.online || a.hits.isNotEmpty()) Found(a.hits.take(12), at = System.currentTimeMillis(), who = a.who?.artists?.joinToString().orEmpty()) else null
+    }
+    /** Moved by what someone set: this file may begin earlier or later than everybody else's. */
+    private fun late(s: Song, l: List<LLine>) = if (s.late == 0) l else l.map { it.copy(t = (it.t + s.late).coerceAtLeast(0), ws = it.ws.map { w -> (w + s.late).coerceAtLeast(0) }) }
 }

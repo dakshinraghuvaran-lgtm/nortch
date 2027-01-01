@@ -11,6 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -46,6 +47,8 @@ data class Hit(
     val instrumental: Boolean = false,
     /** "ta", "te", "hi"… when the service says so (else its letters tell). */
     val lang: String = "",
+    /** Which part of all the answers agree with this one, 0 to 1 ([Crowd]). */
+    val sure: Double = 0.0,
 ) {
     val source get() = id.substringBefore(':')
     val synced get() = lines.size > 3
@@ -56,7 +59,7 @@ data class Hit(
     internal val byWord get() = lines.count { it.ws.isNotEmpty() } * 2 > lines.size
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("title", title).put("artist", artist).put("album", album).put("dur", dur).put("plain", plain)
-        .put("inst", instrumental).put("lang", lang)
+        .put("inst", instrumental).put("lang", lang).put("sure", sure)
         .put("lines", JSONArray().also { a -> lines.forEach { l -> a.put(JSONArray().put(l.t).put(l.text).also { if (l.ws.isNotEmpty()) it.put(JSONArray(l.ws)) }) } })
 
     companion object {
@@ -65,7 +68,7 @@ data class Hit(
             o.optJSONArray("lines")?.let { a ->
                 (0 until a.length()).map { i -> a.getJSONArray(i).let { l -> LLine(l.getLong(0), l.getString(1), l.optJSONArray(2)?.let { w -> (0 until w.length()).map(w::getLong) }.orEmpty()) } }
             }.orEmpty(),
-            o.optString("plain"), o.optBoolean("inst"), o.optString("lang"),
+            o.optString("plain"), o.optBoolean("inst"), o.optString("lang"), o.optDouble("sure", 0.0),
         )
     }
 }
@@ -317,13 +320,15 @@ object LyricFind {
         for (c in s) if (c.isLetterOrDigit() || isMark(c)) append(if (c in 'À'..'ɏ') (AnyAscii.transliterate(c.code) ?: "").lowercase() else c.lowercase())
     }
 
+    internal fun letters(s: String) = norm(s)
+
     private fun words(s: String) = s.split(Regex("[^\\p{L}\\p{N}\\u0900-\\u0D7F']+")).map(::norm).filter { it.isNotEmpty() }
 
     /**
      * How a name sounds, roughly: consonants only, close ones the same. Matches spellings
      * ("Kadhal" = "Kaadhal") and scripts ("மோனிகா" = "Monica").
      */
-    private fun sound(s: String): String {
+    internal fun sound(s: String): String {
         val a = AnyAscii.transliterate(s).lowercase().filter { it in 'a'..'z' || it in '0'..'9' }
             .replace("zh", "l").replace("ck", "k").replace("ph", "p").replace("sh", "s").replace("ch", "s").replace("x", "ks")
         val out = StringBuilder()
@@ -342,7 +347,7 @@ object LyricFind {
         return out.toString()
     }
 
-    private fun distance(a: String, b: String): Int {
+    internal fun distance(a: String, b: String): Int {
         val row = IntArray(b.length + 1) { it }
         for (i in 1..a.length) {
             var prev = row[0]
@@ -426,7 +431,8 @@ object LyricFind {
         val singer = song.artists.any { a -> them.any { samePerson(a, it) } }
         // The film, composer or singer named in the video's title.
         fun film(x: String) = samePerson(x, hit.album) || theirs.tags.any { samePerson(x, it) }
-        val hint = song.tags.any { a -> norm(a) != norm(which) && (film(a) || them.any { samePerson(a, it) }) }
+        // (In "Maari 2 - Rowdy Baby" the film is where the singer should be.)
+        val hint = song.tags.any { a -> norm(a) != norm(which) && (film(a) || them.any { samePerson(a, it) }) } || !singer && song.artists.any { norm(it) != norm(which) && film(it) }
         val d = off(song, hit)
 
         val raw = hit.title.lowercase()
@@ -462,12 +468,12 @@ object LyricFind {
             (if (singer) 0.0 else if (hint) 1.0 else 5.0) + if (take) 6.0 else 0.0
     }
 
-    fun sorted(song: Song, hits: List<Hit>) = hits.map { it to (cost(song, it) ?: 99.0) }.sortedBy { it.second }.map { it.first }
+    fun sorted(song: Song, hits: List<Hit>) = hits.map { it to (cost(song, it) ?: 99.0) - Crowd.WORTH * it.sure }.sortedBy { it.second }.map { it.first }
 
     /* ---------------- asking around ---------------- */
 
     /** [hits]: the ones that are this song, best first. [online]: false when finding nothing means nothing (LRCLIB wasn't reached). */
-    class Answer(val hits: List<Hit>, val online: Boolean)
+    class Answer(val hits: List<Hit>, val online: Boolean, /** Who it turned out to be, when only the name was known. */ val who: Song? = null)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -526,6 +532,57 @@ object LyricFind {
         } finally {
             all.cancel()
         }
+    }
+
+    /**
+     * Everyone is asked at the same time, and what they say is compared ([Crowd]). [early] gets the first good one
+     * as soon as it's there.
+     */
+    suspend fun compare(song: Song, early: (List<Hit>) -> Unit = {}): Answer {
+        fun good(a: Answer, s: Song) = a.hits.any { it.synced && timingFits(s, it) }
+        suspend fun who() = withContext(Dispatchers.IO) { try { whose(song) } catch (_: Exception) { null } }
+        // Only the name is known: many songs are called "Closer", so first whose it is.
+        val named = if (song.artists.isEmpty()) who() else null
+        if (named != null) ask(named, true, early).let { if (good(it, named)) return Answer(it.hits, it.online, named) }
+        val first = ask(song, true, early)
+        if (good(first, song) || named != null) return first
+        // (Or what's said to be the singer is somebody else.)
+        val other = who() ?: return first
+        val second = ask(other, false, early)
+        return if (good(second, other)) Answer(second.hits, true, other) else Answer((first.hits + second.hits).distinctBy { it.id }, first.online || second.online)
+    }
+
+    private suspend fun ask(song: Song, all: Boolean, early: (List<Hit>) -> Unit): Answer {
+        val got = Channel<Pair<Boolean, List<Hit>?>>(Channel.UNLIMITED)
+        val jobs = SupervisorJob(scope.coroutineContext[Job])
+        val own = lrclib(song)
+        val others = if (all) listOf({ youtube(song) }, { kugou(song) }, { netease(song) }, { saavn(song) }) else emptyList()
+        try {
+            (own.map { true to it } + others.map { false to it }).forEach { (first, j) -> CoroutineScope(jobs + Dispatchers.IO).launch { got.trySend(first to try { j() } catch (_: Exception) { null }) } }
+            val start = System.nanoTime()
+            val hits = ArrayList<Hit>()
+            var online = false
+            var told = false
+            var left = own.size + others.size
+            while (left > 0 && (System.nanoTime() - start) / 1_000_000 < if (told) 9000 else 20_000) {
+                val (first, list) = withTimeoutOrNull(250) { got.receive() } ?: continue
+                left--
+                if (list == null) continue
+                if (first || list.isNotEmpty()) online = true
+                for (h in list) if (hits.none { it.id == h.id } && cost(song, h) != null) hits += h
+                if (!told && hits.any { h -> h.synced && timingFits(song, h) && cost(song, h)!! < 4 }) { told = true; early(sorted(song, hits)) }
+            }
+            return Answer(Crowd.weigh(song, hits), online)
+        } finally {
+            jobs.cancel()
+        }
+    }
+
+    /** The song with this name that's as long, in YouTube Music's list: the best known one. */
+    private fun whose(song: Song): Song? {
+        val q = searches(song, 1).firstOrNull() ?: return null
+        val hit = ytSearch(q)?.firstOrNull { h -> (off(song, h) ?: 99.0) <= 2.5 && song.titles.any { a -> alike(a, h.title) >= 0.8 || songOf(h.title, h.artist, "", 0.0).titles.any { alike(a, it) >= 0.85 } } } ?: return null
+        return songOf(hit.title, hit.artist, hit.album, song.dur)
     }
 
     /** "song singer" searches, best first. */

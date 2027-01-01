@@ -43,6 +43,43 @@ class SumsTest {
         assertEquals("1:02:03", clock(3_723_000))
         assertEquals("மழை", plain("மழை!"))
         assertEquals("beyonce", plain("Beyoncé"))
+        // The same names as the Windows app.
+        val c = JSONObject(File("../../cloud/name-check.json").readText())
+        fun rows(k: String) = c.getJSONArray(k).let { a -> List(a.length()) { a.getJSONArray(it).run { List(length(), ::getString) } } }
+        rows("files").forEach { (name, title, singer) -> assertEquals(name, title to singer, fromFileName(name)) }
+        rows("titles").forEach { (t, want) -> assertEquals(t, want, cleanTitle(t)) }
+        rows("tags").forEach { (t, want) -> assertEquals(t, want, cleanTag(t)) }
+        assertEquals("Perfect" to "Ed Sheeran", properly("Ed Sheeran - Perfect", ""))
+        assertEquals("Hukum - Thalaivar Alappara" to "Anirudh Ravichander", properly("Hukum - Thalaivar Alappara", "Anirudh Ravichander"))
+        assertTrue(nameless("Track 01") && nameless("AUD-20240101-WA0003") && !nameless("Hukum"))
+    }
+
+    /** What most say about a song's lyrics is taken: words, and when they're sung. (Made-up words.) */
+    @Test fun crowd() {
+        val rows = List(24) { i -> "${listOf("silver river", "morning garden", "paper lantern", "golden window", "summer thunder", "velvet mountain")[i % 6]} ${listOf("keeps calling", "turns around", "follows me", "will wait")[i / 6]} ${listOf("tonight", "softly", "again")[i % 3]}" }
+        fun hit(id: String, by: Long, dur: Double = 200.0, from: List<String> = rows, off: (Int) -> Long = { 0 }) = com.nortch.app.lyrics.Hit(id, "Paper Lantern", "The Made Up", "", dur, from.mapIndexed { i, t -> com.nortch.app.lyrics.LLine(10_000L + i * 7000 + by + off(i), t) })
+        val song = com.nortch.app.lyrics.LyricFind.songOf("Paper Lantern", "The Made Up", "", 200.0)
+        fun starts(h: com.nortch.app.lyrics.Hit) = h.lines.map { it.t }
+        val want = List(24) { 10_000L + it * 7000 }
+        // One upload is 17 seconds off, and fits the length best: the others win.
+        val bad = hit("LRCLIB:1", 17_000)
+        val a = com.nortch.app.lyrics.Crowd.weigh(song, listOf(bad, hit("LRCLIB:2", 40, 201.0), hit("YouTube Music:3", 0, 201.0), hit("NetEase:4", -60, 201.0)))
+        assertTrue(a[0].id != "LRCLIB:1" && a[0].sure > 0.6)
+        starts(a[0]).zip(want).forEach { (x, y) -> assertTrue("$x $y", Math.abs(x - y) <= 60) }
+        // (The bad one has the right words: it takes the time of the best.)
+        starts(a.first { it.id == "LRCLIB:1" }).zip(want).forEach { (x, y) -> assertTrue("$x $y", Math.abs(x - y) <= 100) }
+        // A single line that's out of time is put right.
+        val b = com.nortch.app.lyrics.Crowd.weigh(song, listOf(hit("LRCLIB:2", 0) { if (it == 9) 1800 else 0 }, hit("YouTube Music:3", 30, 201.0), hit("NetEase:4", -30, 201.0), hit("KuGou:5", 180, 201.0)))
+        assertTrue(Math.abs(b.first { it.id == "LRCLIB:2" }.lines[9].t - want[9]) <= 100)
+        // Only words, in Tamil letters: each line gets the time of the one that sounds the same.
+        val tamil = listOf("மழை வருது மழை வருது", "குடை கொண்டு வா", "மானே உன் மாராப்பிலே", "வெயில் வருது வெயில் வருது", "நிழல் கொண்டு வா", "மன்னா உன் பேரன்பிலே")
+        val latin = tamil.map { com.nortch.app.lyrics.Translit.toLatin(it) }
+        val c = com.nortch.app.lyrics.Crowd.weigh(song, listOf(hit("LRCLIB:6", 0, from = latin), hit("NetEase:7", 20, from = latin), com.nortch.app.lyrics.Hit("JioSaavn:8", "Paper Lantern", "The Made Up", "", 200.0, emptyList(), tamil.joinToString("\n"))))
+        val t = c.first { it.id == "JioSaavn:8" }
+        assertEquals(tamil, t.lines.map { it.text })
+        starts(t).zip(want).forEach { (x, y) -> assertTrue("$x $y", Math.abs(x - y) <= 60) }
+        // Nobody to compare with: as it is.
+        assertEquals(listOf("LRCLIB:1"), com.nortch.app.lyrics.Crowd.weigh(song, listOf(bad)).map { it.id })
     }
     @Test fun lyrics() {
         assertEquals(listOf(1000L, 2500L), openLyrics("[00:01.00] one\n[00:02.50] two").map { it.t })
@@ -184,6 +221,22 @@ class SumsTest {
         // New Year's words always say the year it is, whenever they were written.
         assertEquals("Happy New Yearrr 2028 Star", com.nortch.music.words.dayWords("01-01", "Happy New Yearrr 2027 {name}", "Star", 2028))
         assertEquals("Since 2024, Star", com.nortch.music.words.dayWords("02-14", "Since 2024, {name}", "Star", 2028))
+    }
+    /** The jar: one note a day, none twice until all were out. */
+    @Test fun jar() {
+        val jar = listOf("a", "b", "c")
+        assertEquals("a", nextNote(jar, emptyList(), "2027-01-01"))
+        val one = listOf(Taken("2027-01-01", "a"))
+        assertEquals(null, nextNote(jar, one, "2027-01-01"))
+        assertEquals("b", nextNote(jar, one, "2027-01-02"))
+        assertEquals(3 to 2, notesLeft(jar, emptyList()) to notesLeft(jar, one))
+        // All were out: from the start again, and the jar is full again.
+        val all = listOf(Taken("2027-01-01", "a"), Taken("2027-01-02", "b"), Taken("2027-01-03", "c"))
+        assertEquals("a" to 3, nextNote(jar, all, "2027-01-04") to notesLeft(jar, all))
+        // (Whoever made it changed the words since.)
+        assertEquals("x", nextNote(listOf("a", "x"), one, "2027-01-05"))
+        assertEquals(null, nextNote(emptyList(), emptyList(), "2027-01-01"))
+        assertEquals(JAR.size, JAR.toSet().size)
     }
     /** Locked by a browser, the way the sign-in page does it. */
     @Test fun google() {

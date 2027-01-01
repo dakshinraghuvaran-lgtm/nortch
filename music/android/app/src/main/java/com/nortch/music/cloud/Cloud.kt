@@ -33,12 +33,16 @@ import com.nortch.music.words.Rule
 import com.nortch.music.words.Share
 import com.nortch.music.words.Want
 import com.nortch.music.words.b64
+import com.nortch.music.words.cleanTag
 import com.nortch.music.words.daysOf
 import com.nortch.music.words.finder
 import com.nortch.music.words.lastDays
 import com.nortch.music.words.openPlay
 import com.nortch.music.words.packPlay
 import com.nortch.music.words.plain
+import com.nortch.music.words.properly
+import com.nortch.music.words.star
+import com.nortch.music.words.singers
 import com.nortch.music.words.sound
 import com.nortch.music.words.tasteOf
 import com.nortch.music.words.unlock
@@ -61,6 +65,7 @@ import org.json.JSONObject
     /** How loud it is (dB), 0 when nobody measured it. */ val loud: Float = 0f,
     /** Where and how it's kept. */ val shelf: String = "", val raw: String = "",
     /** Its address on this phone, for one that isn't in the cloud (see [Phone]). */ val here: String = "",
+    /** How much later its lyrics come than found (ms). */ val late: Int = 0,
 ) {
     /** What searching looks in. */
     val find by lazy(LazyThreadSafetyMode.PUBLICATION) { Triple(plain(title), plain(artist), plain("$album $genre")) }
@@ -139,6 +144,15 @@ fun keeper(c: Known): Member? = c.people.firstOrNull { keeps(it.user) }
 /** That's me. */
 fun studio(c: Known): Boolean = c.me?.let { keeps(it.user) } == true
 fun mayAdd(c: Known): Boolean = studio(c) || keeper(c) == null
+
+private var sung: Pair<List<Song>, Set<String>> = emptyList<Song>() to emptySet()
+/** Someone who sings in more than one of our songs, or whom everybody knows. */
+fun singer(name: String): Boolean {
+    if (star(name)) return true
+    val l = Cloud.now.shared
+    if (sung.first !== l) sung = l to l.flatMap { s -> singers(s.artist).map(::plain).distinct() }.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+    return plain(name) in sung.second
+}
 
 /** Songs somebody asked for that aren't here yet, the newest first; and the ones that came meanwhile. [near]: the ones this phone has, by the note. */
 class Wanted(val open: List<Note>, val here: List<Pair<Note, Song>>, val near: Map<String, Song> = emptyMap())
@@ -378,9 +392,11 @@ object Cloud {
     private val put = Runnable { putAway() }
 
     private fun songOf(id: String, raw: String, by: String, shelf: String): Song = JSONObject(raw).run {
+        // (Songs that were added with their site's name still in it.)
+        val (title, artist) = properly(optString("t"), optString("a"))
         Song(
-            id, optString("t").ifEmpty { "Song" }, optString("a"), optString("l"), optInt("k"), optInt("y"), optString("g"), optLong("m"), "$by/${optString("f")}", optLong("b"),
-            optString("c").ifEmpty { null }, runCatching { android.graphics.Color.parseColor(optString("o")) }.getOrDefault(0xFF5A4A78.toInt()), optString("h"), by, optLong("d"), optDouble("v", 0.0).toFloat(), shelf, raw,
+            id, title.ifEmpty { "Song" }, artist, cleanTag(optString("l")), optInt("k"), optInt("y"), optString("g"), optLong("m"), "$by/${optString("f")}", optLong("b"),
+            optString("c").ifEmpty { null }, runCatching { android.graphics.Color.parseColor(optString("o")) }.getOrDefault(0xFF5A4A78.toInt()), optString("h"), by, optLong("d"), optDouble("v", 0.0).toFloat(), shelf, raw, late = optInt("w"),
         )
     }
     /** Added a few at a time, so everyone's app isn't told about every single song. [s]: with the short names of songOf. */

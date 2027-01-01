@@ -16,6 +16,8 @@ import com.nortch.music.app
 import com.nortch.music.ui.Touch
 import com.nortch.music.words.cleanTag
 import com.nortch.music.words.fromFileName
+import com.nortch.music.words.nameless
+import com.nortch.music.words.properly
 import com.nortch.music.words.plain
 import com.nortch.music.words.singers
 import com.nortch.music.work
@@ -229,8 +231,9 @@ internal fun songOn(uri: String, title: String, artist: String, album: String, m
     val tagged = title.isNotBlank() && title != bare
     if (!tagged && MADE.matches(bare)) return null
     val (called, by) = fromFileName(name)
-    val t = (if (tagged) tag(title) else "").ifEmpty { called }
-    val a = tag(artist).ifEmpty { if (tagged) "" else by }
+    val (says, who) = if (tagged) properly(title, tag(artist)) else "" to tag(artist)
+    val t = if (nameless(says)) called else says
+    val a = who.ifEmpty { if (t == called) by else "" }
     // (And for one without an album, its folder.)
     val l = tag(album).takeIf { it != path.substringBeforeLast('/').substringAfterLast('/') }.orEmpty()
     val key = "${plain(t)}|${plain(a)}|${ms / 1000}"

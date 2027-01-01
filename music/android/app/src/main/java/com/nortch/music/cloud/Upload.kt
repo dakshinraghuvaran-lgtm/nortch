@@ -30,6 +30,8 @@ import com.nortch.music.app
 import com.nortch.music.say
 import com.nortch.music.words.cleanTag
 import com.nortch.music.words.fromFileName
+import com.nortch.music.words.nameless
+import com.nortch.music.words.properly
 import com.nortch.music.work
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -163,9 +165,10 @@ object Upload {
         } finally {
             r.release()
         }
-        val (name, who) = fromFileName(x.name)
-        val title = cleanTag(tag(MediaMetadataRetriever.METADATA_KEY_TITLE)).ifEmpty { name }.take(300)
-        val artist = cleanTag(tag(MediaMetadataRetriever.METADATA_KEY_ARTIST).replace("\u0000", ", ")).ifEmpty { who }.take(300)
+        val (name, who) = fromFileName(x.name, ::singer)
+        val (called, sung) = properly(tag(MediaMetadataRetriever.METADATA_KEY_TITLE), tag(MediaMetadataRetriever.METADATA_KEY_ARTIST).replace("\u0000", ", "), ::singer)
+        val title = (if (nameless(called)) name else called).take(300)
+        val artist = sung.ifEmpty { who }.take(300)
         val ms = tag(MediaMetadataRetriever.METADATA_KEY_DURATION).toLongOrNull() ?: 0
         set(x.id) { it.copy(name = title, by = artist) }
 
