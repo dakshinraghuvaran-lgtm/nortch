@@ -81,7 +81,7 @@ private class Sorted(
             item {
                 Box(Modifier.fillMaxWidth().height(350.dp)) {
                     // The picture stays behind a little while the page goes up.
-                    Cover(x.all.face(title), Modifier.fillMaxSize().graphicsLayer { if (rows.firstVisibleItemIndex == 0) translationY = rows.firstVisibleItemScrollOffset * 0.4f }, true, RoundedCornerShape(0.dp))
+                    Cover(x.all.face(title), Modifier.fillMaxSize().graphicsLayer { if (rows.firstVisibleItemIndex == 0) translationY = rows.firstVisibleItemScrollOffset * 0.4f }, true, RoundedCornerShape(0.dp), title)
                     Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(0f to Color(0x66000000), 0.35f to Color.Transparent, 0.6f to Color(0x40000000), 1f to Ink)) }
                     Tap(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.statusBarsPadding().padding(6.dp), Color.White) { Nav.back() }
                     Column(Modifier.align(Alignment.BottomStart).padding(16.dp, 8.dp), Arrangement.spacedBy(4.dp)) {
@@ -94,7 +94,7 @@ private class Sorted(
             item { Buttons(x.top, title) }
             if (x.latest != null && x.all.size > 2) item {
                 Row(Modifier.fillMaxWidth().clickable { Deck.play(x.top, x.latest.id, title) }.padding(16.dp, 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                    Cover(x.latest.cover, Modifier.size(92.dp), true, RoundedCornerShape(8.dp))
+                    Cover(x.latest, Modifier.size(92.dp), true, RoundedCornerShape(8.dp))
                     Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) { Small("Newest here \u00b7 ${dayTitle(x.latest.at, System.currentTimeMillis()).lowercase().replaceFirstChar { it.uppercase() }}", size = 12.5.sp); Name(x.latest.title, size = 17.sp, lines = 2); Small(x.latest.album.ifEmpty { "Single" }) }
                 }
             }

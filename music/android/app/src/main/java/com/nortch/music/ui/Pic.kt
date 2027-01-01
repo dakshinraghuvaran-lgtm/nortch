@@ -8,6 +8,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
@@ -17,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import com.nortch.music.Lettered
 import com.nortch.music.cloud.Files
 import com.nortch.music.cloud.Song
 import com.nortch.music.cloud.Fine
@@ -74,20 +77,26 @@ import kotlinx.coroutines.launch
 private val dark = Brush.linearGradient(listOf(Color(0xFF2B2833), Color(0xFF1A181F)))
 private val light = Brush.linearGradient(listOf(Color(0x40FFFFFF), Color(0x1FFFFFFF)))
 
-/** A song's cover. [big]: as sharp as this place needs it, not as small as in lists. */
-@Composable fun Cover(path: String?, m: Modifier = Modifier, big: Boolean = false, shape: Shape = RoundedCornerShape(6.dp)) = Spacer(m.then(PicElement(listOf(path), big, shape, theme.top == null)))
+/** What stands there instead of a picture: a name, and who it's by. */
+@Immutable data class Word(val name: String, val who: String = "", val color: Int = Lettered.shade(name))
+private fun word(s: Song?) = s?.takeIf { it.cover == null }?.let { Word(it.title, it.artist, it.color) }
 
-/** Four covers in one (playlists), or one. */
-@Composable fun Mosaic(songs: List<Song>, m: Modifier = Modifier, shape: Shape = RoundedCornerShape(6.dp), big: Boolean = false) {
+/** A song's cover; its name, when it has none. [big]: as sharp as this place needs it, not as small as in lists. */
+@Composable fun Cover(s: Song?, m: Modifier = Modifier, big: Boolean = false, shape: Shape = RoundedCornerShape(6.dp)) = Spacer(m.then(PicElement(listOf(s?.cover), big, shape, theme.top == null, word(s))))
+@Composable fun Cover(path: String?, m: Modifier = Modifier, big: Boolean = false, shape: Shape = RoundedCornerShape(6.dp), name: String = "") = Spacer(m.then(PicElement(listOf(path), big, shape, theme.top == null, if (path == null && name.isNotEmpty()) Word(name) else null)))
+@Composable fun TextCover(w: Word, m: Modifier = Modifier, shape: Shape = RoundedCornerShape(6.dp)) = Spacer(m.then(PicElement(listOf(null), false, shape, theme.top == null, w)))
+
+/** Four covers in one (playlists), or one; without any, its [name]. */
+@Composable fun Mosaic(songs: List<Song>, m: Modifier = Modifier, shape: Shape = RoundedCornerShape(6.dp), big: Boolean = false, name: String = "") {
     val c = remember(songs) { songs.asSequence().mapNotNull { it.cover }.distinct().take(4).toList().let { if (it.size < 4) listOf(it.firstOrNull()) else it } }
-    Spacer(m.then(PicElement(c, big, shape, theme.top == null)).then(if (c.size == 4) Modifier.aspectRatio(1f) else Modifier))
+    Spacer(m.then(PicElement(c, big, shape, theme.top == null, if (c[0] != null) null else if (name.isNotEmpty()) Word(name) else word(songs.firstOrNull()))).then(if (c.size == 4) Modifier.aspectRatio(1f) else Modifier))
 }
 
-private data class PicElement(val paths: List<String?>, val big: Boolean, val shape: Shape, val dark: Boolean) : ModifierNodeElement<PicNode>() {
-    override fun create() = PicNode(paths, big, shape, dark)
-    override fun update(node: PicNode) = node.put(paths, big, shape, dark)
+private data class PicElement(val paths: List<String?>, val big: Boolean, val shape: Shape, val dark: Boolean, val word: Word?) : ModifierNodeElement<PicNode>() {
+    override fun create() = PicNode(paths, big, shape, dark, word)
+    override fun update(node: PicNode) = node.put(paths, big, shape, dark, word)
 }
-private class PicNode(private var paths: List<String?>, private var big: Boolean, private var shape: Shape, private var night: Boolean) : Modifier.Node(), DrawModifierNode, LayoutAwareModifierNode {
+private class PicNode(private var paths: List<String?>, private var big: Boolean, private var shape: Shape, private var night: Boolean, private var word: Word?) : Modifier.Node(), DrawModifierNode, LayoutAwareModifierNode {
     override val shouldAutoInvalidate get() = false
     private class One(val pic: ImageBitmap) { val paint = APaint(APaint.ANTI_ALIAS_FLAG or APaint.FILTER_BITMAP_FLAG or APaint.DITHER_FLAG).apply { shader = BitmapShader(pic.asAndroidBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }; var at: Any? = null }
     private var pics = arrayOfNulls<One>(paths.size)
@@ -97,7 +106,11 @@ private class PicNode(private var paths: List<String?>, private var big: Boolean
     /** Comes in softly when it wasn't there at first. */
     private val shown = Animatable(1f)
 
-    fun put(p: List<String?>, b: Boolean, s: Shape, n: Boolean) {
+    private var ground: Brush? = null
+    private fun ground(w: Word) = ground ?: Lettered.colors(w.color).let { Brush.linearGradient(listOf(Color(it[0]), Color(it[1]))) }.also { ground = it }
+
+    fun put(p: List<String?>, b: Boolean, s: Shape, n: Boolean, w: Word?) {
+        if (w != word) { word = w; ground = null }
         if (p != paths || b != big) { val same = p == paths; paths = p; big = b; if (!same) pics = arrayOfNulls(p.size); fine = null; load() }
         shape = s; night = n
         invalidateDraw()
@@ -138,8 +151,10 @@ private class PicNode(private var paths: List<String?>, private var big: Boolean
         val o = shape.createOutline(size, layoutDirection, this)
         val a = shown.value
         if (a < 1f || pics.any { it == null }) {
-            drawOutline(o, if (night) dark else light)
-            if (paths.size == 1 && paths[0] == null) { val e = size.minDimension * 0.38f; stamp(Icons.Rounded.MusicNote, Color(0x3DFFFFFF), Offset((size.width - e) / 2, (size.height - e) / 2), e) }
+            val w = word
+            drawOutline(o, if (w != null) ground(w) else if (night) dark else light)
+            if (w != null) Lettered.letters(drawContext.canvas.nativeCanvas, w.name, w.who, size.width, size.height, o !is Outline.Rectangle && (shape === CircleShape || shape === HEARTLY), density)
+            else if (paths.size == 1 && paths[0] == null) { val e = size.minDimension * 0.38f; stamp(Icons.Rounded.MusicNote, Color(0x3DFFFFFF), Offset((size.width - e) / 2, (size.height - e) / 2), e) }
         }
         if (a <= 0f) return
         if (paths.size == 1) pics[0]?.let { fill(it, o, Offset.Zero, size, a) }

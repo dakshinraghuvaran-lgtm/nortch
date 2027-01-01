@@ -123,6 +123,8 @@ class MainActivity : ComponentActivity() {
     private fun opened(i: Intent?) {
         i?.data?.takeIf { it.scheme == "nortchmusic" }?.getQueryParameter("t")?.let { t -> work.launch { Cloud.googleBack(t) } }
         if (i?.getBooleanExtra("now", false) == true) { Nav.now = true; if (i.getStringExtra("side") == "lyrics") Nav.side = "lyrics" }
+        // Shared from Spotify.
+        if (i?.action == Intent.ACTION_SEND && i.type?.startsWith("text/") == true) i.getStringExtra(Intent.EXTRA_TEXT).orEmpty().let { t -> if (com.nortch.music.words.isLink(t)) { Nav.now = false; Nav.open { FromLink(t) } } else say("That's not a link from Spotify.") }
         // The app icon, held down; or the alarm in the status bar.
         when (i?.getStringExtra("do")) {
             "search" -> Nav.go(View.Search)

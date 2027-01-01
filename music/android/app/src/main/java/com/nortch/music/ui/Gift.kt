@@ -142,7 +142,7 @@ fun addOurs(to: String, song: String) {
         itemsIndexed(g.ours, { _, x -> x.first }) { i, (id, words) ->
             val s = c.song[id] ?: return@itemsIndexed
             Row(Modifier.padding(20.dp, 7.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Cover(s.cover, Modifier.size(52.dp))
+                Cover(s, Modifier.size(52.dp))
                 Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) { Name(s.title); Field(words, { t -> put(g.copy(ours = g.ours.mapIndexed { n, x -> if (n == i) id to t.take(300) else x })) }, hint = "A few words about this one") }
                 Column { Tap(Icons.Rounded.KeyboardArrowUp, "Up", on = i > 0, box = 38.dp) { put(g.copy(ours = g.ours.toMutableList().apply { add(i - 1, removeAt(i)) })) }; Tap(Icons.Rounded.Close, "Remove", size = 20.dp, box = 38.dp) { put(g.copy(ours = g.ours.filterIndexed { n, _ -> n != i })) } }
             }
@@ -216,7 +216,7 @@ fun addOurs(to: String, song: String) {
         if (read) item { Column(Modifier.padding(16.dp, 0.dp, 16.dp, 14.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Hot.copy(alpha = 0.16f)).padding(22.dp)) { Words(g.letter.replace("{name}", g.nick.ifEmpty { c.me?.name?.substringBefore(' ').orEmpty() })) } }
         items(list, { it.first.id }) { (s, n) ->
             Row(Modifier.padding(16.dp, 5.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(if (d.song == s.id) Hot.copy(alpha = 0.2f) else Card).clickable { if (d.song == s.id) Nav.now = true else Deck.play(songs, s.id, name) }.padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                Cover(s.cover, Modifier.size(82.dp), shape = RoundedCornerShape(16.dp))
+                Cover(s, Modifier.size(82.dp), shape = RoundedCornerShape(16.dp))
                 Column(Modifier.weight(1f)) { Name(s.title, size = 17.sp, lines = 2); Small(s.artist); if (n.isNotEmpty()) Small(n, Modifier.padding(top = 4.dp), Paper, 15.sp, 6) }
             }
         }

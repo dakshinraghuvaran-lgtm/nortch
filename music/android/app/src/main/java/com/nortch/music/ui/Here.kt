@@ -86,6 +86,9 @@ object Here : Known {
         private set
     override var shared by mutableStateOf(emptyList<Song>(), referentialEqualityPolicy())
         private set
+    /** Songs of the cloud that are on this phone, too. */
+    var copies by mutableStateOf(emptyMap<String, Song>(), referentialEqualityPolicy())
+        private set
     override var lists by mutableStateOf(emptyList<Playlist>())
         private set
     override var liked by mutableStateOf(emptyMap<String, Long>())
@@ -119,6 +122,7 @@ object Here : Known {
         if (w?.songs !== s.songs) songs = s.songs
         if (w?.song !== s.song) song = s.song
         if (w?.shared !== s.shared) shared = s.shared
+        if (w?.copies !== s.copies) copies = s.copies
         if (w?.lists !== s.lists) lists = s.lists
         if (w?.liked !== s.liked) liked = s.liked
         if (w?.plays !== s.plays) plays = s.plays

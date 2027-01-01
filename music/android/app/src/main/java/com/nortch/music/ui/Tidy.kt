@@ -141,7 +141,7 @@ internal var tidyTab by mutableStateOf("twice")
                 Column(Modifier.padding(16.dp, 5.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Card).padding(12.dp), Arrangement.spacedBy(8.dp)) {
                     g.forEachIndexed { i, s ->
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Cover(s.cover, Modifier.size(46.dp)); Column(Modifier.weight(1f)) { Name(s.title); Small(s.artist); Small("${clock(s.ms)}, ${size(s.bytes)}", size = 12.5.sp) }
+                            Cover(s, Modifier.size(46.dp)); Column(Modifier.weight(1f)) { Name(s.title); Small(s.artist); Small("${clock(s.ms)}, ${size(s.bytes)}", size = 12.5.sp) }
                             if (i == 0) Small("Stays", color = Mint) else if (s.by == c.me?.id) Pill("Delete") { Nav.open { Sure("Delete this \"${s.title}\"?", "The other copy stays, also in your playlists.", "Delete") { only(listOf(s)) } } } else Small("Added by a friend", size = 12.5.sp)
                         }
                     }
@@ -197,7 +197,7 @@ internal var tidyTab by mutableStateOf("twice")
                 val s = c.song[x] ?: return@itemsIndexed
                 val me = held == x
                 Row((if (me) Modifier else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)).height(62.dp).fillMaxWidth().then(if (me) Modifier.graphicsLayer { translationY = off }.background(Sheet) else Modifier).padding(start = 20.dp, end = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                    Cover(s.cover, Modifier.size(46.dp)); Column(Modifier.weight(1f)) { Name(s.title); Small(s.artist) }
+                    Cover(s, Modifier.size(46.dp)); Column(Modifier.weight(1f)) { Name(s.title); Small(s.artist) }
                     Box(Modifier.size(52.dp).pointerInput(x) { detectDragGestures({ held = x; off = 0f }, { held = null; save(id, rows) }, { held = null; save(id, rows) }) { p, y -> p.consume(); drag(y.y) } }, Alignment.Center) { Icon(Icons.Rounded.DragHandle, "Move ${s.title}", Modifier.size(25.dp), Soft) }
                 }
             }

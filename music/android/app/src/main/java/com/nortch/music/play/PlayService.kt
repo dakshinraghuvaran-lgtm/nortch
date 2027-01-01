@@ -92,7 +92,7 @@ class PlayService : MediaSessionService() {
         override fun loadBitmap(u: Uri): ListenableFuture<Bitmap> {
             val f = SettableFuture.create<Bitmap>()
             work.launch(Dispatchers.IO) {
-                try { f.set(Files.coverBitmap(u.toString().removePrefix("nm://cover/"))!!) } catch (e: Exception) { f.setException(e) }
+                try { f.set(if (u.host == "word") com.nortch.music.Lettered.picture(Cloud.now.song[u.lastPathSegment]!!) else Files.coverBitmap(u.toString().removePrefix("nm://cover/"))!!) } catch (e: Exception) { f.setException(e) }
             }
             return f
         }

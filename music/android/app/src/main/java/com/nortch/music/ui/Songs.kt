@@ -88,7 +88,7 @@ import com.nortch.music.words.singers
 /** A song in a list. (When another song starts, only the rows of these two are built again.) */
 @Composable fun SongRow(s: Song, list: Playlist? = null, number: Int = 0, tag: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val playing = Tune.song == s.id
-    SongLine(s, playing, playing && Tune.on, Here.saved[s.id], list, number, tag, onClick)
+    SongLine(s, playing, playing && Tune.on, Here.saved[s.id] ?: if (s.id in Here.copies) 1f else null, list, number, tag, onClick)
 }
 /** [playing]: it's the song that's on. [part]: downloaded (1) or on its way. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -102,10 +102,10 @@ import com.nortch.music.words.singers
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
         if (number > 0) Box(Modifier.size(26.dp, 48.dp), Alignment.Center) { if (playing) Bars(on) else Small("$number") }
-        else Cover(s.cover, Modifier.size(48.dp), shape = RoundedCornerShape(4.dp))
+        else Cover(s, Modifier.size(48.dp), shape = RoundedCornerShape(4.dp))
         Column(Modifier.weight(1f)) {
             Name(s.title, color = if (playing) Hot else Paper, size = 16.sp)
-            if (part == null && s.here.isEmpty()) Small(s.artist.ifEmpty { "Unknown" })
+            if (part == null && s.here.isEmpty()) { if (s.artist.isNotEmpty()) Small(s.artist) }
             else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (part == null) Icon(Icons.Rounded.Smartphone, "Only on this phone", Modifier.size(13.dp), Soft) else if (part >= 1f) Icon(Icons.Rounded.CheckCircle, "Downloaded", Modifier.size(14.dp), Mint) else Ring(part)
                 Small(s.artist.ifEmpty { "Unknown" })
@@ -151,7 +151,7 @@ import com.nortch.music.words.singers
 @Composable fun SongMenu(s: Song, list: Playlist? = null, player: Boolean = false) = Column(Modifier.verticalScroll(rememberScrollState())) {
     val c = Here
     val saved = Here.saved
-    Line { Cover(s.cover, Modifier.size(56.dp)); Column(Modifier.weight(1f)) { Name(s.title, lines = 2); Small(s.artist) }; Heart(s.id) }
+    Line { Cover(s, Modifier.size(56.dp)); Column(Modifier.weight(1f)) { Name(s.title, lines = 2); Small(s.artist) }; Heart(s.id) }
     val along = Tune
     val own = s.here.isNotEmpty()
     if (!own) c.people.firstOrNull { it.id == along.along }?.let { f -> Choice(Icons.Rounded.Headphones, "Put in ${f.name.substringBefore(' ')}'s queue") { Cloud.askFor(f.id, s.id); say("Sent to ${f.name.substringBefore(' ')}'s queue.") } }

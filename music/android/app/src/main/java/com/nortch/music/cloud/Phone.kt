@@ -221,7 +221,6 @@ private val NOT = Regex("/(ringtones?|notifications?|alarms?|recordings?|call[ _
 /** Names a phone gave, not a person: AUD-20240101-WA0003. */
 private val MADE = Regex("^(aud|ptt|rec|record(ing)?|voice|call|vid|msg|audio|sound|video)?[-_ ]*\\d[\\d\\-_ ().]*(wa\\d+)?$", RegexOption.IGNORE_CASE)
 /** Without a cover, a song has one of these colors. */
-private val SHADES = longArrayOf(0xFF8C4A3C, 0xFF3C6B58, 0xFF5B4A93, 0xFF2F5F8B, 0xFF8F3F66, 0xFF80642B, 0xFF356670, 0xFF6B4B6E).map { it.toInt() }
 
 /** A song as the phone knows it, or null for what isn't one. */
 internal fun songOn(uri: String, title: String, artist: String, album: String, ms: Long, track: Int, year: Int, bytes: Long, name: String, at: Long, path: String, genre: String): Song? {
@@ -240,7 +239,7 @@ internal fun songOn(uri: String, title: String, artist: String, album: String, m
     val key = "${plain(t)}|${plain(a)}|${ms / 1000}"
     return Song(
         HERE + hex(MessageDigest.getInstance("SHA-1").digest(key.toByteArray())).take(16), t, a, l, track % 1000, if (year in 1900..2100) year else 0, tag(genre), ms,
-        bytes = bytes, color = SHADES[Math.floorMod(key.hashCode(), SHADES.size)], at = at, here = uri,
+        bytes = bytes, color = com.nortch.music.Lettered.shade(t), at = at, here = uri,
     )
 }
 
@@ -255,13 +254,15 @@ internal fun twins(there: List<Song>, near: List<Song>): Map<String, String> {
     for (n in near) by[n.tone]?.filter { same(it, n) }?.minByOrNull { abs(it.ms - n.ms) }?.let { out[n.id] = it.id }
     return out
 }
-internal class Mingled(val all: List<Song>, val song: Map<String, Song>)
+internal class Mingled(val all: List<Song>, val song: Map<String, Song>, /** The cloud's ones that are on this phone, too. */ val copies: Map<String, Song>)
 /** The cloud's songs and the phone's in one list, newest first. What's in both is there once, as the cloud's; by its id on the phone it's still found. */
 internal fun mingle(there: List<Song>, near: Near): Mingled {
     val song = HashMap<String, Song>((there.size + near.songs.size) * 2)
     there.associateByTo(song) { it.id }
-    val rest = near.songs.filter { n -> val twin = near.twins[n.id]?.let { song[it] }; song[n.id] = twin ?: n; twin == null }
-    return Mingled(if (rest.isEmpty()) there else (there + rest).sortedWith(NEWEST), song)
+    val copies = HashMap<String, Song>()
+    // (When two of the phone's fit, the very same file is the one.)
+    val rest = near.songs.filter { n -> val twin = near.twins[n.id]?.let { song[it] }; song[n.id] = twin ?: n; if (twin != null && (twin.id !in copies || n.bytes == twin.bytes)) copies[twin.id] = n; twin == null }
+    return Mingled(if (rest.isEmpty()) there else (there + rest).sortedWith(NEWEST), song, copies)
 }
 
 /** What mixes are made of: the cloud's songs, and of the phone's own the ones that were played or liked. */

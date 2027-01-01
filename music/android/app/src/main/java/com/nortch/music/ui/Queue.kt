@@ -90,7 +90,7 @@ private class Slot(val key: Int, val id: String)
                         .clickable { Deck.goTo(d.index + 1 + i) }.padding(start = 12.dp),
                     Arrangement.spacedBy(13.dp), Alignment.CenterVertically,
                 ) {
-                    Cover(s.cover, Modifier.size(44.dp)); Column(Modifier.weight(1f)) { Name(s.title); Small(s.artist, color = Color(0xA6FFFFFF)) }
+                    Cover(s, Modifier.size(44.dp)); Column(Modifier.weight(1f)) { Name(s.title); Small(s.artist, color = Color(0xA6FFFFFF)) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Tap(Icons.Rounded.Close, "Remove", tint = Color(0x99FFFFFF), size = 18.dp, box = 38.dp) { Deck.drop(d.index + 1 + i) }
                         Box(Modifier.size(42.dp, 60.dp).pointerInput(x.key) { detectDragGestures({ held = x.key; off = 0f; began = rows.indexOfFirst { it.key == x.key }; buzz.performHapticFeedback(HapticFeedbackType.LongPress) }, { drop() }, { drop() }) { p, y -> p.consume(); drag(y.y) } }, Alignment.Center) { Icon(Icons.Rounded.DragHandle, "Move ${s.title}", Modifier.size(23.dp), Color(0x99FFFFFF)) }

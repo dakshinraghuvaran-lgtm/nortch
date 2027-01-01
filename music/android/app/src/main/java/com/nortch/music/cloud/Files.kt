@@ -34,8 +34,10 @@ import com.nortch.music.Prefs
 import com.nortch.music.R
 import com.nortch.music.app
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import com.nortch.music.main
 import com.nortch.music.say
 import com.nortch.music.work
@@ -86,10 +88,15 @@ object Files {
         }
         // Downloads stop without internet (or Wi-Fi, if asked) and go on by themselves after.
         work.launch(Dispatchers.Main) { combine(Cloud.online, Cloud.free, Prefs.wifi) { _, _, _ -> may() }.distinctUntilChanged().collect { if (it) goOn() else downloads.pauseDownloads() } }
+        work.launch { combine(Cloud.state.map { it.shared }.distinctUntilChanged { a, b -> a === b }, Prefs.all, Cloud.free) { l, on, free -> l.takeIf { on && free }.orEmpty() }.collectLatest { if (it.isNotEmpty()) { kotlinx.coroutines.delay(20_000); keepAll(it) } } }
         NotificationManagerCompat.from(c).createNotificationChannel(NotificationChannelCompat.Builder("files", NotificationManagerCompat.IMPORTANCE_LOW).setName("Uploads and downloads").build())
     }
 
     fun songUri(id: String): Uri = "nm://song/$id".toUri()
+    /** Where a song plays from: the cloud, or its own file when the very same one is on this phone. */
+    fun uriOf(s: Song): Uri = if (s.here.isNotEmpty()) s.here.toUri() else Cloud.now.copies[s.id]?.takeIf { s.bytes > 0 && it.bytes == s.bytes }?.here?.toUri() ?: songUri(s.id)
+    /** It plays without internet: downloaded, played lately, or a file of this phone. */
+    fun plays(id: String): Boolean = Cloud.now.song[id]?.here?.isNotEmpty() == true || id in Cloud.now.copies || whole(songUri(id))
 
     /** The file server: "nm://song/<id>" becomes its address, with who's asking. */
     private fun web(): DataSource.Factory = ResolvingDataSource.Factory(DefaultHttpDataSource.Factory().setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)) { spec: DataSpec ->
@@ -124,7 +131,7 @@ object Files {
             kotlinx.coroutines.delay(6000)
             ids.forEach { id ->
                 val s = Cloud.now.song[id] ?: return@forEach
-                if ((saved.value[id] ?: 0f) >= 1f || s.here.isNotEmpty()) return@forEach
+                if ((saved.value[id] ?: 0f) >= 1f || uriOf(s).scheme != "nm") return@forEach
                 // (What's here already isn't fetched again.)
                 val w = androidx.media3.datasource.cache.CacheWriter(CacheDataSource.Factory().setCache(lately).setUpstreamDataSourceFactory(web()).createDataSource(), DataSpec.Builder().setUri(songUri(id)).setKey(id).build(), null, null)
                 writing = w
@@ -170,6 +177,23 @@ object Files {
         com.nortch.music.words.Lyrics.fetch(new)
     }
     private fun may() = Cloud.online.value && (Cloud.free.value || !Prefs.wifi.value)
+    /** Every song of the cloud stays on this phone (Settings): the ones that are missing, while there's room. On Wi-Fi. */
+    fun keepAll(all: List<Song>) {
+        if (!Prefs.all.value || !Cloud.free.value || !Cloud.online.value) return
+        listing.execute {
+            val have = HashSet<String>()
+            if (runCatching { downloads.downloadIndex.getDownloads().use { while (it.moveToNext()) have += it.download.request.id } }.isFailure) return@execute
+            var room = app.filesDir.usableSpace - (700L shl 20)
+            val new = all.filter { s -> s.id !in have && s.here.isEmpty() && uriOf(s).scheme == "nm" && (room - s.bytes > 0).also { if (it) room -= s.bytes } }
+            if (new.isEmpty()) return@execute
+            main.post {
+                new.forEach { downloads.addDownload(DownloadRequest.Builder(it.id, songUri(it.id)).setCustomCacheKey(it.id).build()) }
+                downloads.resumeDownloads()
+                runCatching { DownloadService.startForeground(app, SaveService::class.java) }
+                com.nortch.music.words.Lyrics.fetch(new)
+            }
+        }
+    }
     private var going: kotlinx.coroutines.Job? = null
     /** Called when the app opens: what wasn't finished goes on (Media3 waits for this after a restart), and what failed gets another try. */
     fun goOn() {

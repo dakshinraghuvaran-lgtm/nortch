@@ -207,7 +207,7 @@ object Lift {
         Row(Modifier.padding(start = if (glass) 9.dp else 8.dp, end = if (glass) 6.dp else 4.dp, top = if (glass) 0.dp else 8.dp, bottom = if (glass) 0.dp else 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).graphicsLayer { translationX = x.value; alpha = (1f - abs(x.value) / far).coerceIn(0f, 1f) }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 val round = if (glass) 11.dp else 5.dp
-                Cover(s.cover, Modifier.size(if (glass) 40.dp else 42.dp), shape = RoundedCornerShape(round))
+                Cover(s, Modifier.size(if (glass) 40.dp else 42.dp), shape = RoundedCornerShape(round))
                 Column(Modifier.weight(1f)) { Name(s.title, size = 14.sp); Small(if (d.along != null) "With ${along(d.along)}" else s.artist, color = Color(0xB3FFFFFF), size = 12.5.sp) }
             }
             Box(Modifier.layout0 { 1f - slim() }) { Heart(s.id, 23.dp) }
@@ -296,7 +296,7 @@ private fun Modifier.layout0(k: () -> Float) = layout { p, c -> val a = p.measur
         if (look == "full" && song) {
             val high = with(LocalDensity.current) { (top + room.toDp() + 30.dp).coerceIn(wide, wide / 0.8f) }
             Stage(s, sides, x, turn, Modifier.fillMaxWidth().height(high).graphicsLayer { translationY = -scroll.value.toFloat() }) { a, now ->
-                Cover(a.cover, Modifier.fillMaxSize().then(if (now) spots.at { spots.big = it } else Modifier).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = if (now && flying) 0f else 1f }.fadeDown { 1f }, true, RectangleShape)
+                Cover(a, Modifier.fillMaxSize().then(if (now) spots.at { spots.big = it } else Modifier).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = if (now && flying) 0f else 1f }.fadeDown { 1f }, true, RectangleShape)
             }
             Canvas(Modifier.fillMaxWidth().height(170.dp)) { drawRect(ramp(Color.Black, 0f, 1f, 0.5f, 0f), alpha = 1f - side.value) }
         }
@@ -371,12 +371,12 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
     if (look == "heart") Box(Modifier.size(edge).graphicsLayer { val k = 0.6f + 0.4f * z; scaleX = k; scaleY = k }, Alignment.Center) {
         val t = beats(on && now)
         if (now) { val at = position(1000, Big); Around(t, { (at.value / s.ms.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f) }, Modifier.fillMaxSize().graphicsLayer { alpha = if (flying()) 0f else 1f }) }
-        Cover(s.cover, Modifier.fillMaxSize(0.85f).then(spot).then(shown).graphicsLayer { val k = 1f + 0.028f * pulse(t.floatValue); scaleX = k; scaleY = k }, true, HEARTLY)
+        Cover(s, Modifier.fillMaxSize(0.85f).then(spot).then(shown).graphicsLayer { val k = 1f + 0.028f * pulse(t.floatValue); scaleX = k; scaleY = k }, true, HEARTLY)
     }
-    else if (look == "frame") Box(Modifier.graphicsLayer { scaleX = z; scaleY = z }.then(spot).then(shown)) { Cover(s.cover, Modifier.size(edge).shadow(18.dp, RoundedCornerShape(16.dp)), true, RoundedCornerShape(16.dp)) }
+    else if (look == "frame") Box(Modifier.graphicsLayer { scaleX = z; scaleY = z }.then(spot).then(shown)) { Cover(s, Modifier.size(edge).shadow(18.dp, RoundedCornerShape(16.dp)), true, RoundedCornerShape(16.dp)) }
     else Box(Modifier.size(edge), Alignment.Center) {
         Disc(Modifier.fillMaxSize().shadow(20.dp, CircleShape))
-        Cover(s.cover, Modifier.fillMaxSize(0.44f).then(spot).then(shown).graphicsLayer { if (now) rotationZ = angle() }, true, CircleShape)
+        Cover(s, Modifier.fillMaxSize(0.44f).then(spot).then(shown).graphicsLayer { if (now) rotationZ = angle() }, true, CircleShape)
         Canvas(Modifier.size(9.dp)) { drawCircle(Color(0xFF0B0A0D)); drawCircle(Color(0x59FFFFFF), style = Stroke(1f)) }
         if (now) { val at = position(1000, Big); Arm(on, { (at.value / s.ms.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f) }, Modifier.fillMaxSize()) }
     }
@@ -399,7 +399,7 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
     Column(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); if (e.type == PointerEventType.Press || e.type == PointerEventType.Release) touch++ } } }) {
         val fade = Modifier.graphicsLayer { alpha = (2f * side() - 1f).coerceIn(0f, 1f) }
         Row(pull.fillMaxWidth().padding(start = 24.dp, end = 14.dp, top = 4.dp, bottom = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-            Cover(s.cover, Modifier.size(56.dp).then(spots.at { spots.thumb = it }).graphicsLayer { alpha = if (flying()) 0f else 1f }.clickable(onClickLabel = "Back to the cover") { Nav.side = "song" }, true, RoundedCornerShape(10.dp))
+            Cover(s, Modifier.size(56.dp).then(spots.at { spots.thumb = it }).graphicsLayer { alpha = if (flying()) 0f else 1f }.clickable(onClickLabel = "Back to the cover") { Nav.side = "song" }, true, RoundedCornerShape(10.dp))
             Row(fade.weight(1f), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name(s.title, size = 17.sp); Small(s.artist, color = Color(0xB3FFFFFF), size = 14.5.sp) }; if (kind == "lyrics") LyricsWays(s) else Heart(s.id, 25.dp) }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -516,10 +516,10 @@ private fun down(scope: CoroutineScope) = object : NestedScrollConnection {
                 BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(0.56f).clip(RoundedCornerShape(17.dp)).background(Color(0xFF0A090D)).border(if (look == id) 2.5.dp else 1.dp, if (look == id) Hot else Color(0x26FFFFFF), RoundedCornerShape(17.dp))) {
                     val w = maxWidth
                     if (s != null) Melted(s)
-                    if (id == "full") Cover(s?.cover, Modifier.fillMaxWidth().height(w * 1.12f).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.fadeDown { 1f }, shape = RectangleShape)
-                    else if (id == "heart") Cover(s?.cover, Modifier.align(Alignment.TopCenter).padding(top = w * 0.22f).size(w * 0.84f), shape = HEARTLY)
-                    else if (id == "frame") Cover(s?.cover, Modifier.align(Alignment.TopCenter).padding(top = w * 0.24f).size(w * 0.78f), shape = RoundedCornerShape(7.dp))
-                    else Box(Modifier.align(Alignment.TopCenter).padding(top = w * 0.22f).size(w * 0.82f), Alignment.Center) { Disc(Modifier.fillMaxSize()); Cover(s?.cover, Modifier.fillMaxSize(0.44f), shape = CircleShape); Arm(true, { 0.3f }, Modifier.fillMaxSize()) }
+                    if (id == "full") Cover(s, Modifier.fillMaxWidth().height(w * 1.12f).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.fadeDown { 1f }, shape = RectangleShape)
+                    else if (id == "heart") Cover(s, Modifier.align(Alignment.TopCenter).padding(top = w * 0.22f).size(w * 0.84f), shape = HEARTLY)
+                    else if (id == "frame") Cover(s, Modifier.align(Alignment.TopCenter).padding(top = w * 0.24f).size(w * 0.78f), shape = RoundedCornerShape(7.dp))
+                    else Box(Modifier.align(Alignment.TopCenter).padding(top = w * 0.22f).size(w * 0.82f), Alignment.Center) { Disc(Modifier.fillMaxSize()); Cover(s, Modifier.fillMaxSize(0.44f), shape = CircleShape); Arm(true, { 0.3f }, Modifier.fillMaxSize()) }
                     Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(w * 0.56f)) {
                         val u = size.width / 100f
                         fun bar(y: Float, a: Float, b: Float, h: Float, k: Color) = drawRoundRect(k, Offset(a * u, y * u), Size((b - a) * u, h * u), CornerRadius(h * u))

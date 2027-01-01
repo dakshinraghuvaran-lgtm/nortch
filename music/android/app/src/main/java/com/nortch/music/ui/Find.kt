@@ -88,7 +88,7 @@ private fun doors(c: Known, saved: Set<String>): List<Door2> {
 @Composable private fun Top2(cover: String?, round: Boolean, title: String, sub: String, onClick: () -> Unit) = Column(Modifier.padding(16.dp, 6.dp)) {
     Title("Top result", size = 21.sp)
     Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Card).clickable(onClick = onClick).padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-        Cover(cover, Modifier.size(80.dp), true, if (round) CircleShape else RoundedCornerShape(6.dp))
+        Cover(cover, Modifier.size(80.dp), true, if (round) CircleShape else RoundedCornerShape(6.dp), title)
         Column(Modifier.weight(1f)) { Title(title, size = 21.sp, lines = 2); Small(sub) }
         Box(Modifier.size(44.dp).clip(CircleShape).background(Hot), Alignment.Center) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(28.dp), OnHot) }
     }
@@ -118,7 +118,7 @@ private fun doors(c: Known, saved: Set<String>): List<Door2> {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         if (lastSearch.isEmpty()) Title("Search", Modifier.padding(16.dp, 14.dp, 16.dp, 2.dp), 28.sp)
         Field(
-            lastSearch, { lastSearch = it }, Modifier.padding(16.dp, 10.dp, 16.dp, 6.dp), "What do you want to hear?", keys = KeyboardOptions(imeAction = ImeAction.Search), done = KeyboardActions { used(); focus.clearFocus() },
+            lastSearch, { if (com.nortch.music.words.isLink(it)) { lastSearch = ""; focus.clearFocus(); Nav.open { FromLink(it) } } else lastSearch = it }, Modifier.padding(16.dp, 10.dp, 16.dp, 6.dp), "What do you want to hear?", keys = KeyboardOptions(imeAction = ImeAction.Search), done = KeyboardActions { used(); focus.clearFocus() },
             before = { Icon(Icons.Rounded.Search, null, Modifier.size(24.dp), Ink) }, shape = RoundedCornerShape(8.dp), light = true,
             after = if (lastSearch.isEmpty()) null else { { Icon(Icons.Rounded.Close, "Clear", Modifier.size(22.dp).clickable { lastSearch = "" }, Ink) } },
         )
@@ -154,7 +154,7 @@ private fun doors(c: Known, saved: Set<String>): List<Door2> {
                 Column(Modifier.padding(top = 20.dp)) {
                     Title("In the lyrics", Modifier.padding(16.dp, 0.dp, 16.dp, 6.dp), 21.sp)
                     lines.take(12).forEach { q2 -> val s = c.song.getValue(q2.id)
-                        Row(Modifier.fillMaxWidth().clickable { used(); focus.clearFocus(); Deck.play(listOf(s), s.id, "Search", (q2.t - 1500).coerceAtLeast(0)) }.padding(16.dp, 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Cover(s.cover, Modifier.size(48.dp)); Column(Modifier.weight(1f)) { Name("\u201C${q2.text}\u201D", lines = 2); Small("${s.title}, ${s.artist}") }; Icon(Icons.Rounded.PlayArrow, null, Modifier.size(24.dp), Soft) }
+                        Row(Modifier.fillMaxWidth().clickable { used(); focus.clearFocus(); Deck.play(listOf(s), s.id, "Search", (q2.t - 1500).coerceAtLeast(0)) }.padding(16.dp, 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Cover(s, Modifier.size(48.dp)); Column(Modifier.weight(1f)) { Name("\u201C${q2.text}\u201D", lines = 2); Small("${s.title}, ${s.artist}") }; Icon(Icons.Rounded.PlayArrow, null, Modifier.size(24.dp), Soft) }
                     }
                 }
             }

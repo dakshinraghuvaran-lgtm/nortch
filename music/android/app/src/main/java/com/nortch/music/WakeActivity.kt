@@ -67,7 +67,7 @@ class WakeActivity : ComponentActivity() {
                 Title(android.text.format.DateFormat.getTimeFormat(this@WakeActivity).format(java.util.Date(now)), size = 62.sp, lines = 1)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { Title("${if (early) "Good morning" else "Time to wake up"} $who".trim(), size = 23.sp, lines = 2); Face("morning", size = 22.sp) }
                 Spacer(Modifier.height(20.dp))
-                Cover(s?.cover, Modifier.size(210.dp), true, RoundedCornerShape(28.dp))
+                Cover(s, Modifier.size(210.dp), true, RoundedCornerShape(28.dp))
                 Name(s?.title ?: "Getting your song…", Modifier.padding(top = 12.dp), size = 18.sp)
                 Small(s?.artist.orEmpty())
                 Spacer(Modifier.weight(1f))

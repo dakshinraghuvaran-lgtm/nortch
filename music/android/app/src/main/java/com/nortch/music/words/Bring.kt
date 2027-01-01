@@ -10,11 +10,12 @@ import org.json.JSONObject
 // CSV lists, or lines of text, and finds their songs in our cloud. (Windows: bring.js; both are
 // checked with music/cloud/bring-check.json.)
 
-data class Want(val title: String, val artist: String) {
+data class Want(val title: String, val artist: String, /** How long it is, when that's known. */ val ms: Long = 0) {
     val packed get() = "$title|$artist".take(200)
     companion object { fun open(s: String) = Want(s.substringBeforeLast('|'), s.substringAfterLast('|', "")) }
 }
-class Brought(val name: String, val tracks: List<Want>)
+/** [from]: what it is on Spotify ("playlist:id"). [total]: how many songs it has there, when not all of them came along. */
+class Brought(val name: String, val tracks: List<Want>, val from: String = "", val total: Int = 0)
 
 private fun JSONObject?.any(vararg k: String): String = k.firstNotNullOfOrNull { x -> this?.optString(x)?.takeIf { it.isNotEmpty() && it != "null" } }.orEmpty()
 private fun <T> JSONArray?.each(f: (JSONObject?) -> T): List<T> = if (this == null) emptyList() else List(length()) { f(optJSONObject(it)) }
@@ -78,7 +79,10 @@ fun finder(songs: List<Song>): (Want) -> Song? {
         val sure = all.filter { x -> x.who.any { it in who } }
         // The same name by someone else is another song, unless nobody says who sings it.
         val maybe = all.filter { it.bare == exact && (it.nobody || plain(t.artist).isEmpty()) }
-        (sure.firstOrNull { it.bare == exact } ?: sure.firstOrNull() ?: maybe.singleOrNull())?.song
+        // (Films' songs are often under the composer there, and under the singer here: then it's the length that says so.)
+        fun off(x: One) = kotlin.math.abs(x.song.ms - t.ms)
+        val long = if (t.ms <= 0) null else all.filter { it.song.ms > 0 && off(it) <= 4000 }.minByOrNull(::off)
+        (sure.filter { it.bare == exact }.let { l -> if (t.ms > 0) l.minByOrNull(::off) else l.firstOrNull() } ?: sure.firstOrNull() ?: maybe.singleOrNull() ?: long)?.song
     }
 }
 

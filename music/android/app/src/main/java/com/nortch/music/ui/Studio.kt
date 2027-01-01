@@ -165,8 +165,8 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
             items(if (all) near else near.take(12), { it.id }, { "near" }) { s ->
                 val x = by[s.here]
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    Cover(s.cover, Modifier.size(48.dp), shape = RoundedCornerShape(4.dp))
-                    Column(Modifier.weight(1f)) { Name(s.title); Small(x?.why?.ifEmpty { null } ?: (s.artist.ifEmpty { "Unknown" } + "  \u00b7  " + size(s.bytes)), color = if (x?.step == Step.Bad) Bad else Soft) }
+                    Cover(s, Modifier.size(48.dp), shape = RoundedCornerShape(4.dp))
+                    Column(Modifier.weight(1f)) { Name(s.title); Small(x?.why?.ifEmpty { null } ?: ((if (s.artist.isEmpty()) "" else s.artist + "  \u00b7  ") + size(s.bytes)), color = if (x?.step == Step.Bad) Bad else Soft) }
                     if (x == null) Tap(Icons.Rounded.Add, "Add ${s.title} for everyone", tint = Hot, size = 26.dp) { Upload.add(listOf(s.here.toUri())) } else Box(Modifier.padding(end = 8.dp)) { HowFar(x) }
                 }
             }
@@ -207,7 +207,6 @@ private const val ROOM = 10_000_000_000L // Cloudflare R2, free
     if (x != null) HowFar(x) else if (s != null) Tap(Icons.Rounded.Add, "Add ${s.title} for everyone", tint = Hot, size = 26.dp) { Upload.add(listOf(s.here.toUri())) }
     Tap(Icons.Rounded.Close, "Not this one", size = 20.dp) { Cloud.seeNote(n.id) }
 }
-private fun copy(t: String) { app.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("song", t)); if (android.os.Build.VERSION.SDK_INT < 33) say("Copied.") }
 
 /** When the app may not see what's on the phone. */
 @Composable internal fun Near1(go: () -> Unit) = Row(Modifier.padding(16.dp, 10.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card).clickable(onClick = go).padding(16.dp, 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
@@ -246,7 +245,7 @@ private fun copy(t: String) { app.getSystemService(android.content.ClipboardMana
 
 /** Something I asked for is here. */
 @Composable internal fun CameRow(n: Note, s: Song) = Row(Modifier.padding(16.dp, 5.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Hot.copy(alpha = 0.24f)).clickable { Cloud.dropNote(n.id); Deck.play(listOf(s), s.id, "You asked for it") }.padding(10.dp, 10.dp, 14.dp, 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-    Cover(s.cover, Modifier.size(52.dp), shape = RoundedCornerShape(12.dp))
+    Cover(s, Modifier.size(52.dp), shape = RoundedCornerShape(12.dp))
     Column(Modifier.weight(1f)) { Small("You asked for it. It's here!", color = Hot, size = 12.5.sp); Name(s.title, size = 16.sp); Small(s.artist) }
     Icon(Icons.Rounded.PlayArrow, "Play", Modifier.size(30.dp), Hot)
 }

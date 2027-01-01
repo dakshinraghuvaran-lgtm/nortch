@@ -7,6 +7,7 @@ import java.util.SimpleTimeZone
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -166,6 +167,32 @@ class SumsTest {
         } finally { com.nortch.music.cloud.KEEPER = was }
     }
     private fun song(id: String, title: String, artist: String, album: String = "") = Song(id, title, artist, album, ms = 200_000)
+    /** Links from Spotify: what's in one, what its page says, and when it's private. (The pages are made up.) */
+    @Test fun spotifyLinks() {
+        val id = "0123456789abcdefghijAB"; val two = "ZZ23456789abcdefghijAB"
+        val l = com.nortch.music.words.Link("playlist", id)
+        for (t in listOf("https://open.spotify.com/playlist/$id?si=secret&pt=more", "Listen to this: https://open.spotify.com/intl-de/playlist/$id", "spotify:playlist:$id", "http://open.spotify.com/user/somebody/playlist/$id", "https://open.spotify.com/embed/playlist/$id", "x https://open.spotify.com/playlist/$id\nhttps://open.spotify.com/playlist/$id y"))
+            assertEquals(t, listOf(l), com.nortch.music.words.links(t))
+        assertEquals(listOf("track" to id, "track" to two), com.nortch.music.words.links("https://open.spotify.com/track/$id\nhttps://open.spotify.com/track/$two").map { it.kind to it.id })
+        for (t in listOf("", "road trip", "https://open.spotify.com/", "https://open.spotify.com/artist/$id", "https://example.com/playlist/$id", "https://open.spotify.com/playlist/short")) assertFalse(t, com.nortch.music.words.isLink(t))
+        assertTrue(com.nortch.music.words.isLink("https://spotify.link/aBcD12"))
+        fun page(j: String) = "<html><script id=\"__NEXT_DATA__\" type=\"application/json\">{\"props\":{\"pageProps\":$j}}</script></html>"
+        val good = com.nortch.music.words.readPage(l, page("""{"state":{"data":{"entity":{"type":"playlist","name":"Rainy \u00e9vening","subtitle":"Somebody","trackList":[{"title":"Home","subtitle":"Late Trams,\u00a0Ravi","duration":181000},{"title":"\u0bae\u0bb4\u0bc8","subtitle":"Kaviya","duration":200500},{"title":"","subtitle":"gone"}]}}}}"""))!!
+        assertEquals("Rainy \u00e9vening", good.name)
+        assertEquals(listOf("Home|Late Trams, Ravi", "\u0bae\u0bb4\u0bc8|Kaviya"), good.tracks.map { it.packed })
+        assertEquals(listOf(181_000L, 200_500L), good.tracks.map { it.ms })
+        assertEquals("playlist:$id", good.from)
+        val one = com.nortch.music.words.readPage(com.nortch.music.words.Link("track", id), page("""{"state":{"data":{"entity":{"type":"track","name":"Home","artists":[{"name":"Late Trams"},{"name":"Ravi"}],"duration":181000}}}}"""))!!
+        assertEquals(listOf("Home|Late Trams, Ravi"), one.tracks.map { it.packed })
+        assertEquals(0, com.nortch.music.words.readPage(l, page("""{"status":404,"title":"Page not found"}"""))!!.tracks.size)
+        assertEquals(null, com.nortch.music.words.readPage(l, "<html>something else</html>"))
+        // The same name under another singer: only when it's as long.
+        val find = finder(listOf(song("1", "Vaanam Vanthathu", "Kaviya", "").copy(ms = 245_000), song("2", "Home", "Late Trams", "").copy(ms = 181_000), song("3", "Home", "The Paper Cups", "").copy(ms = 230_000)))
+        assertEquals("3", find(Want("Home", "Somebody Else", 229_000))?.id)
+        assertEquals(null, find(Want("Home", "Somebody Else", 300_000))?.id)
+        assertEquals("2", find(Want("Home", "Late Trams", 300_000))?.id)
+        assertEquals(listOf("ML", "H", "\u266A", "\u0bae\u0baa\u0bbe"), listOf("Morning Lamp (live)", "(Home)", "- -", "\u0bae\u0bb4\u0bc8 \u0baa\u0bbe\u0b9f\u0bb2\u0bcd").map { Lettered.first(it) })
+    }
     @Test fun bringing() {
         val c = JSONObject(File("../../cloud/bring-check.json").readText())
         val find = finder(c.getJSONArray("songs").let { a -> List(a.length()) { a.getJSONObject(it).run { song(getString("id"), getString("title"), getString("artist"), getString("album")) } } })

@@ -16,7 +16,10 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -33,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,17 +83,17 @@ object Deck {
         player.addListener(object : Player.Listener {
             override fun onEvents(p: Player, e: Player.Events) {
                 if (e.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) listed()
-                state.value = state.value.copy(song = p.currentMediaItem?.mediaId, index = p.currentMediaItemIndex, on = p.playWhenReady && p.playbackState != Player.STATE_ENDED && p.playbackState != Player.STATE_IDLE, wait = p.playWhenReady && p.playbackState == Player.STATE_BUFFERING, repeat = p.repeatMode)
+                state.value = state.value.copy(song = p.currentMediaItem?.mediaId, index = p.currentMediaItemIndex, on = p.playWhenReady && p.playbackState != Player.STATE_ENDED && (p.playbackState != Player.STATE_IDLE || hoping), wait = p.playWhenReady && (p.playbackState == Player.STATE_BUFFERING || hoping), repeat = p.repeatMode)
                 if (e.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                     main.removeCallbacks(beat)
                     if (p.isPlaying) { last = SystemClock.elapsedRealtime(); main.post(beat); goOn(); p.nextMediaItemIndex.let { n -> Files.ahead(if (n < 0) emptyList() else (n until minOf(n + 2, p.mediaItemCount)).map { p.getMediaItemAt(it).mediaId }) } } else tick()
                     tell()
                     save()
                 }
-                if (e.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) sound()
+                if (e.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) { sound(); if (p.currentMediaItem?.mediaId != unsure) { unsure = null; tried.clear(); tries = 0 } }
                 com.nortch.music.Widget.update()
             }
-            override fun onPlayWhenReadyChanged(on: Boolean, why: Int) { if (!following) alone(); if (!on) unmix(); if (why == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) sleepIn(0) }
+            override fun onPlayWhenReadyChanged(on: Boolean, why: Int) { if (!following) alone(); if (!on) { unmix(); giveUp() }; if (why == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) sleepIn(0) }
             // The same song again (repeat) is another play.
             override fun onPositionDiscontinuity(a: Player.PositionInfo, b: Player.PositionInfo, why: Int) { if (why == Player.DISCONTINUITY_REASON_SEEK && !mixing) unmix(); if (why == Player.DISCONTINUITY_REASON_AUTO_TRANSITION && a.mediaItemIndex == b.mediaItemIndex) { tick(); flush() } }
             override fun onPlayerError(e: PlaybackException) = failed(e)
@@ -100,7 +104,13 @@ object Deck {
     /** A player for our songs. [focus]: other apps' sound stops for it. */
     fun maker(c: Context, usage: Int, focus: Boolean, feel: () -> String = { how().first }) = ExoPlayer.Builder(c, Moods.Factory(c, feel))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(usage).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), focus)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(c, Exact).setDataSourceFactory(Files.source()))
+        .setMediaSourceFactory(DefaultMediaSourceFactory(c, Exact).setDataSourceFactory(Files.source()).setLoadErrorHandlingPolicy(PATIENT))
+    /** On weak internet it tries a few more times before the song stops; without any it doesn't. */
+    private val PATIENT = object : DefaultLoadErrorHandlingPolicy(6) {
+        override fun getRetryDelayMsFor(i: LoadErrorHandlingPolicy.LoadErrorInfo): Long = if (!Cloud.online.value && i.errorCount > 1 || status(i.exception) in listOf(401, 404)) C.TIME_UNSET else super.getRetryDelayMsFor(i)
+    }
+    /** What the file server said, if it said something. */
+    private fun status(e: Throwable?): Int { var x = e; while (x != null) { if (x is HttpDataSource.InvalidResponseCodeException) return x.responseCode; x = x.cause }; return 0 }
 
     /* ---------------- how it sounds ---------------- */
 
@@ -225,7 +235,7 @@ object Deck {
         val ids = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
         finding = com.nortch.music.work.launch(Dispatchers.Main) {
             val more = withContext(Dispatchers.Default) {
-                val near = if (Cloud.online.value) c.known() else Files.saved.value.let { h -> c.songs.filter { (h[it.id] ?: 0f) >= 1f || it.here.isNotEmpty() } }
+                val near = if (Cloud.online.value) c.known() else Files.saved.value.let { h -> c.songs.filter { (h[it.id] ?: 0f) >= 1f || it.here.isNotEmpty() || it.id in c.copies } }
                 radio(ids.takeLast(3).mapNotNull { c.song[it] }, near, c.song, c.plays, System.currentTimeMillis().toString(), 20, ids.takeLast(minOf(80, near.size / 2)).toSet())
             }
             if (more.isEmpty() || player.hasNextMediaItem() || player.mediaItemCount == 0 || player.getMediaItemAt(player.mediaItemCount - 1).mediaId != ids.last()) return@launch
@@ -298,9 +308,9 @@ object Deck {
     /* ---------------- the list ---------------- */
 
     private fun item(id: String): MediaItem? = Cloud.now.song[id]?.let(::item)
-    fun item(s: Song): MediaItem = MediaItem.Builder().setMediaId(s.id).apply { if (s.here.isEmpty()) setUri(Files.songUri(s.id)).setCustomCacheKey(s.id) else setUri(s.here) }.setMediaMetadata(
+    fun item(s: Song): MediaItem = MediaItem.Builder().setMediaId(s.id).apply { Files.uriOf(s).let { u -> setUri(u); if (u.scheme == "nm") setCustomCacheKey(s.id) } }.setMediaMetadata(
         MediaMetadata.Builder().setTitle(s.title).setArtist(s.artist).setAlbumTitle(s.album.ifEmpty { null }).setDurationMs(s.ms.takeIf { it > 0 }).setIsPlayable(true).setIsBrowsable(false)
-            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).setArtworkUri(s.cover?.let { "nm://cover/$it".toUri() }).build(),
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).setArtworkUri((s.cover?.let { "nm://cover/$it" } ?: "nm://word/${s.id}").toUri()).build(),
     ).build()
 
     private fun listed() {
@@ -325,6 +335,7 @@ object Deck {
     fun toggle() {
         alone()
         if (player.mediaItemCount == 0) return
+        if (hoping) { giveUp(); return player.pause() }
         if (player.playWhenReady && player.playbackState != Player.STATE_ENDED && player.playbackState != Player.STATE_IDLE) return player.pause()
         if (player.playbackState == Player.STATE_ENDED) player.seekTo(0, 0)
         player.prepare()
@@ -407,13 +418,68 @@ object Deck {
     /* ---------------- what goes wrong ---------------- */
 
     private var fails = 0
+    /** The song something went wrong with, where it was tried from, and how often. */
+    private var unsure: String? = null
+    private val tried = HashSet<String>()
+    private var tries = 0
+    /** It's the way to the cloud that failed, not the song. */
+    private var line = false
+    /** The song that's on, from somewhere else. */
+    private fun swap(now: MediaItem, to: android.net.Uri) {
+        val i = player.currentMediaItemIndex
+        val at = player.currentPosition
+        player.replaceMediaItem(i, now.buildUpon().setUri(to).setCustomCacheKey(if (to.scheme == "nm") now.mediaId else null).build())
+        player.seekTo(i, at)
+    }
+    /** It tries again by itself in a moment, or when there's internet again. */
+    private var hoping = false
+    private val retry = Runnable { if (hoping) { hoping = false; player.prepare() } }
+    private var hope: Job? = null
+    private fun giveUp() { if (!hoping) return; hoping = false; main.removeCallbacks(retry); hope?.cancel(); state.value = state.value.copy(on = false, wait = false) }
+
     private fun failed(e: PlaybackException) {
         android.util.Log.w("NortchMusic", e)
-        val s = Cloud.now.song[player.currentMediaItem?.mediaId]
+        Cloud.look()
+        val now = player.currentMediaItem ?: return
+        val s = Cloud.now.song[now.mediaId]
         val title = s?.title ?: "This song"
-        if (!Cloud.online.value && s?.here.isNullOrEmpty()) return say("$title isn't on this phone, and there's no internet.")
+        unsure = now.mediaId
+        val from = now.localConfiguration?.uri
+        from?.let { tried += it.toString() }
+        // The same song from somewhere else: its file on this phone, or the one in the cloud.
+        val other = if (s == null || s.here.isNotEmpty()) null else if (from?.scheme == "nm") Cloud.now.copies[s.id]?.here?.toUri() else Files.songUri(s.id)
+        val code = status(e)
+        if (code == 401) Cloud.stale = true
+        val cloud = s != null && s.here.isEmpty()
+        // (A file that's broken, or a kind this phone can't play, won't get better by waiting.)
+        if (cloud && from?.scheme == "nm") line = e.errorCode in listOf(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT, PlaybackException.ERROR_CODE_TIMEOUT) || code == 401 || code == 403 || code == 429 || code >= 500
+        if (other != null && tried.add(other.toString())) { swap(now, other); return player.prepare() }
+        if (cloud && line && player.playWhenReady) {
+            val online = Cloud.online.value
+            // Without internet, what's on the phone goes first.
+            if (!online) (player.currentMediaItemIndex + 1 until player.mediaItemCount).firstOrNull { Files.plays(player.getMediaItemAt(it).mediaId) }?.let { i ->
+                say("No internet. On with the songs that are on your phone.")
+                player.seekTo(i, 0)
+                return player.prepare()
+            }
+            if (!online || ++tries < 8) {
+                if (from?.scheme != "nm") swap(now, Files.songUri(s!!.id))
+                if (tries <= 1) say(if (online) "The internet is weak. Still trying\u2026" else "No internet, and $title isn't downloaded. It plays as soon as you're back online.")
+                hoping = true
+                state.value = state.value.copy(on = true, wait = true)
+                main.removeCallbacks(retry)
+                hope?.cancel()
+                if (online) main.postDelayed(retry, 1000L * minOf(1 shl tries, 12))
+                else hope = com.nortch.music.work.launch(Dispatchers.Main) { Cloud.online.first { it }; kotlinx.coroutines.delay(800); retry.run() }
+                return
+            }
+        }
+        tries = 0
+        tried.clear()
+        val why = if (s == null) "That song isn't in the cloud any more." else if (code == 404) "$title is missing in the cloud. It has to be added again." else if (line && cloud) "$title can't be reached right now. Try again in a moment." else "$title couldn't be played."
+        say(why)
         // One bad song doesn't stop the music.
-        if (++fails < 4 && player.hasNextMediaItem()) { say("$title couldn't be played."); next() } else { fails = 0; say("$title couldn't be played. Try again in a moment.") }
+        if (++fails < 4 && player.hasNextMediaItem()) next() else fails = 0
     }
 
     /* ---------------- listening time (Wrapped) ---------------- */
@@ -436,7 +502,7 @@ object Deck {
             flush()
             if (id != null && player.isPlaying) { heard = id; since = System.currentTimeMillis(); ms = 0 }
         }
-        if (ms > 5000) fails = 0
+        if (ms > 5000) { fails = 0; tries = 0; if (tried.isNotEmpty()) tried.clear() }
         mayMix()
         if (player.isPlaying && player.duration - player.currentPosition < 40_000) goOn()
         if (t - kept > 10_000) { kept = t; heard?.let { Prefs.put("heard", "$it|$since|$ms") }; save() }

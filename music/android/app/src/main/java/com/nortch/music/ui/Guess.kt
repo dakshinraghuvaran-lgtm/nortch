@@ -112,7 +112,7 @@ private const val TIME = 10_000L
             return@Column
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(5.dp)) { rounds.indices.forEach { n -> Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(if (n < i) Hot else if (n == i) Paper else Card2)) } }
-        Box(Modifier.size(128.dp).clip(RoundedCornerShape(28.dp)).background(Card2), Alignment.Center) { if (state == "told") Cover(r.song.cover, Modifier.fillMaxSize(), true, RoundedCornerShape(28.dp)) else if (state == "on") Box(Modifier.graphicsLayer { scaleX = 3f; scaleY = 3f }) { Bars(true) } else Icon(Icons.Rounded.MusicNote, null, Modifier.size(56.dp), Soft) }
+        Box(Modifier.size(128.dp).clip(RoundedCornerShape(28.dp)).background(Card2), Alignment.Center) { if (state == "told") Cover(r.song, Modifier.fillMaxSize(), true, RoundedCornerShape(28.dp)) else if (state == "on") Box(Modifier.graphicsLayer { scaleX = 3f; scaleY = 3f }) { Bars(true) } else Icon(Icons.Rounded.MusicNote, null, Modifier.size(56.dp), Soft) }
         val hot = Hot
         Canvas(Modifier.width(128.dp).height(5.dp)) { drawRoundRect(Card2, cornerRadius = CornerRadius(9f)); if (state == "on") drawRoundRect(hot, size = Size(size.width * clock.floatValue, size.height), cornerRadius = CornerRadius(9f)) }
         Name(if (state == "load") "Getting the song…" else if (state == "on") "Which one is it?" else if (said == r.song.id) "Yes!" else if (said != null) "No, it's ${r.song.title}" else "Too late. It's ${r.song.title}", lines = 2)

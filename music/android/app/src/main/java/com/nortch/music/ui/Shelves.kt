@@ -80,16 +80,16 @@ private fun letter(t: String) = t.trim().firstOrNull { it.isLetterOrDigit() }?.u
     "songs" -> Box(m.clip(RoundedCornerShape(4.dp)).background(Brush.linearGradient(listOf(Color(0xFF4A6FD0), Color(0xFF27346B)))), Alignment.Center) { Icon(Icons.Rounded.LibraryMusic, null, Modifier.fillMaxSize(0.42f), Color.White) }
     "downloaded" -> Box(m.clip(RoundedCornerShape(4.dp)).background(Brush.linearGradient(listOf(Color(0xFF2F6B52), Color(0xFF173A2E)))), Alignment.Center) { Icon(Icons.Rounded.DownloadDone, null, Modifier.fillMaxSize(0.42f), Mint) }
     "phone" -> Box(m.clip(RoundedCornerShape(4.dp)).background(Brush.linearGradient(listOf(Color(0xFF8A5A2E), Color(0xFF3E2716)))), Alignment.Center) { Icon(Icons.Rounded.Smartphone, null, Modifier.fillMaxSize(0.42f), Color(0xFFFFD9A8)) }
-    "artist" -> Cover(e.cover, m, big, CircleShape)
-    else -> if (e.cover != null) Cover(e.cover, m, big, RoundedCornerShape(4.dp)) else Mosaic(e.songs, m, RoundedCornerShape(4.dp), big)
+    "artist" -> Cover(e.cover, m, big, CircleShape, e.title)
+    else -> if (e.cover != null) Cover(e.cover, m, big, RoundedCornerShape(4.dp)) else Mosaic(e.songs, m, RoundedCornerShape(4.dp), big, if (e.kind == "album" || e.kind == "list") e.title else "")
 }
 
 @Composable private fun NewThing() = Column {
     Title("Add to your library", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), 23.sp)
     @Composable fun way(icon: androidx.compose.ui.graphics.vector.ImageVector, name: String, sub: String, go: () -> Unit) = Line(onClick = go) { Icon(icon, null, Modifier.size(26.dp), Soft); Column { Name(name); Small(sub) } }
-    way(Icons.AutoMirrored.Rounded.PlaylistAdd, "Playlist", "Yours, or together") { Nav.open { EditList(null) } }
+    way(Icons.AutoMirrored.Rounded.PlaylistAdd, "Playlist", "A name, some songs, done") { Nav.open { MakeList() } }
     way(Icons.Rounded.AutoAwesome, "Playlist that fills itself", "By singer, year, likes\u2026") { Nav.open { EditList(null, first = com.nortch.music.words.Rule()) } }
-    way(Icons.Rounded.Download, "From Spotify", "Bring your playlists") { Nav.shut(); Nav.go(View.Bring) }
+    way(Icons.Rounded.Download, "From Spotify", "Paste a playlist's link") { Nav.open { FromLink() } }
     val c = Here
     if (mayAdd(c)) way(Icons.Rounded.CloudUpload, "Songs", "From this phone, for everyone") { Nav.shut(); Nav.go(View.Add) }
     else way(Icons.Rounded.Favorite, "Ask for a song", "${keeper(c)?.name?.substringBefore(' ')} brings it") { Nav.shut(); Nav.go(View.Add) }
@@ -189,9 +189,15 @@ private fun rows(c: CloudState, kept: Set<String>, az: Boolean, tab: String, top
     if (grid) LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.rises().fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, Below), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         items(r.all.size, { r.all[it].key }, { i -> GridItemSpan(if (r.all[i].head != null) maxLineSpan else 1) }, { if (r.all[it].head != null) 1 else 2 }) { i -> val x = r.all[i]; if (x.e == null) Head(x.head.orEmpty(), Modifier.padding(top = 6.dp)) else Square(x.e, hold) }
     } else LazyColumn(Modifier.rises().fillMaxSize(), ahead(), contentPadding = PaddingValues(bottom = Below)) {
+        if (tab == "lists") item("new", 3) { NewRow() }
         items(r.all, { it.key }, { if (it.head != null) 1 else 2 }) { x -> if (x.e == null) Head(x.head.orEmpty(), Modifier.padding(16.dp, 14.dp, 16.dp, 4.dp)) else EntryRow(x.e, x.e.key in r.top, hold) }
         if (r.few) item { Small("Playlists you make show here. Tap + to add one.", Modifier.padding(16.dp, 14.dp), lines = 2) }
     }
+}
+/** Above the playlists: one more. */
+@Composable private fun NewRow() = Row(Modifier.fillMaxWidth().clickable { Nav.open { MakeList() } }.padding(16.dp, 7.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Box(Modifier.size(62.dp).clip(RoundedCornerShape(4.dp)).background(Card2), Alignment.Center) { Icon(Icons.Rounded.Add, null, Modifier.size(30.dp), Hot) }
+    Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) { Name("New playlist", size = 16.sp); Small("Pick songs, or paste a Spotify link") }
 }
 @OptIn(ExperimentalFoundationApi::class)
 @Composable private fun Square(e: Entry, hold: (Entry) -> Unit) = Column(Modifier.combinedClickable(onLongClick = { hold(e) }, onClick = e.open), Arrangement.spacedBy(2.dp)) { Picture(e, Modifier.fillMaxWidth().aspectRatio(1f), true); Name(e.title, Modifier.padding(top = 6.dp), size = 13.sp); Small(e.sub, size = 11.5.sp) }

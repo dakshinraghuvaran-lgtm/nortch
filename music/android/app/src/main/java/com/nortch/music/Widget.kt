@@ -105,7 +105,7 @@ class Widget : AppWidgetProvider() {
             val own = c.gift?.color?.let { runCatching { android.graphics.Color.parseColor(it) }.getOrNull() } ?: if (c.gift?.look == "pink") 0xFFFF8FB1.toInt() else 0xFFFF7A59.toInt()
             val (wall, light) = if (color == "clear" || color == "wall") wall() else 0 to false
             return Face(
-                s?.title ?: "Toggle", s?.artist?.ifEmpty { null } ?: if (s == null) "Tap to open" else "Unknown singer", s?.ms ?: 0, cover,
+                s?.title ?: "Toggle", s?.artist?.ifEmpty { null } ?: if (s == null) "Tap to open" else "", s?.ms ?: 0, cover,
                 if (both(c)) own else hex ?: if (color == "song" && s != null) s.color else own,
                 when (color) { "clear" -> null; "wall" -> wall; "song" -> s?.color ?: own; "night" -> 0xFF14121A.toInt(); "milk" -> 0xFFFFFFFF.toInt(); else -> hex },
                 when (color) { "clear" -> 0.05f + 0.35f * thick; "night" -> 0.35f + 0.6f * thick; "milk" -> 0.4f + 0.55f * thick; else -> 0.25f + 0.7f * thick }, color == "milk" || color == "clear" && light,
@@ -218,7 +218,7 @@ class Widget : AppWidgetProvider() {
             if (all || key != was) {
                 was = key; wasKeys = keys
                 work.launch(lane) {
-                    val cover = s?.cover?.let { p -> withTimeoutOrNull(2500) { runCatching { Files.coverBitmap(p) }.getOrNull() } }
+                    val cover = s?.cover?.let { p -> withTimeoutOrNull(2500) { runCatching { Files.coverBitmap(p) }.getOrNull() } } ?: s?.takeIf { it.cover == null }?.let { Lettered.picture(it) }
                     // (It's still coming from the cloud: again when it's there.)
                     if (cover == null && s?.cover != null) work.launch { if (runCatching { Files.coverBitmap(s.cover) }.getOrNull() != null) main.post { if (was == key) update(true) } }
                     shown.keys.retainAll(sizes.keys)

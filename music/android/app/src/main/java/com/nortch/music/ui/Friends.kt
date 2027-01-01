@@ -186,7 +186,7 @@ fun together(m: Member) { Nav.now = false; Deck.follow(m.id); say("You're listen
         Modifier.padding(16.dp, 5.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(if (dear || big) Brush.linearGradient(listOf(Hot.copy(alpha = if (dear) 0.42f else 0.26f), Card2)) else SolidColor(Card)).clickable { if (!mine && !n.seen) Cloud.seeNote(n.id); Deck.play(listOf(s), s.id, if (mine) "From you" else "From ${other?.name}") }.padding(12.dp),
         Arrangement.spacedBy(13.dp), Alignment.CenterVertically,
     ) {
-        Cover(s.cover, Modifier.size(if (big) 74.dp else 54.dp), shape = RoundedCornerShape(14.dp))
+        Cover(s, Modifier.size(if (big) 74.dp else 54.dp), shape = RoundedCornerShape(14.dp))
         Column(Modifier.weight(1f)) { Small(if (mine) "You sent ${other?.name ?: "a friend"}" else "${other?.name ?: "A friend"} sent you" + if (dear) " ♡" else "", color = if (dear) Paper else Soft); Name(s.title, size = 16.5.sp); if (n.text.isNotEmpty()) Small(n.text, color = Paper, size = 15.sp, lines = 6) }
         if (big) Tap(Icons.Rounded.Close, "Close", size = 21.dp) { Cloud.seeNote(n.id) } else Tap(Icons.Rounded.Delete, "Remove", size = 20.dp) { Nav.open { Sure("Remove this message?", "It goes away for both of you.", "Remove") { Cloud.dropNote(n.id) } } }
     }

@@ -138,7 +138,7 @@ private const val HUG = "hug"
     val s = Here.song[song] ?: return
     Row(m.glassPlain(22.dp).clip(RoundedCornerShape(22.dp)).clickable { together(f) }.padding(10.dp, 10.dp, 6.dp, 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Box(Modifier.size(58.dp)) {
-            Cover(s.cover, Modifier.size(54.dp), shape = RoundedCornerShape(12.dp))
+            Cover(s, Modifier.size(54.dp), shape = RoundedCornerShape(12.dp))
             Box(Modifier.align(Alignment.BottomEnd).clip(CircleShape).background(Ink).padding(2.dp)) { Person(f, 22.dp) }
         }
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {

@@ -160,7 +160,7 @@ internal fun byTrack(l: List<Song>) = l.sortedWith(compareBy<Song> { if (it.trac
     Column(m.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(bottom = 6.dp), Arrangement.spacedBy(2.dp)) {
         if (liked) Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(Liked), Alignment.Center) { Icon(Icons.Rounded.Favorite, null, Modifier.fillMaxSize(0.36f), Color.White) }
         else if (own != null) Cover(own, Modifier.fillMaxWidth().aspectRatio(1f), true, shape)
-        else if (shape == CircleShape) Cover(songs.face(title), Modifier.fillMaxWidth().aspectRatio(1f), true, shape) else Mosaic(songs, Modifier.fillMaxWidth().aspectRatio(1f), shape, true)
+        else if (shape == CircleShape) Cover(songs.face(title), Modifier.fillMaxWidth().aspectRatio(1f), true, shape, title) else Mosaic(songs, Modifier.fillMaxWidth().aspectRatio(1f), shape, true, title)
         Name(title, Modifier.padding(top = 7.dp), size = 14.sp)
         Small(sub, size = 12.5.sp, lines = 2)
     }
@@ -253,7 +253,7 @@ internal fun LazyListScope.songs(all: List<Song>, from: String, list: Playlist? 
                 Go("Wake up with a song", "An alarm that starts softly.") { Nav.go(View.Wake) }
                 Go("Tidy up", "Songs that are there twice, or miss their cover or singer.") { Nav.go(View.Tidy) }
                 if (mayAdd(c)) Go("Something special", "A pink app, greetings, a letter, special days and a hidden playlist for one person.") { Nav.go(View.Special(null)) }
-                Go("Playlists from Spotify", "Bring their names, and find the songs in your cloud.") { Nav.go(View.Bring) }
+                Go("Playlists from Spotify", "Paste a link, and it's here with the same name.") { Nav.open { FromLink() } }
                 Go("Your ${Clock.year} Wrapped", "The year in music, so far.") { Nav.go(View.Wrapped(Clock.year)) }
                 if (com.nortch.music.Widget.canAsk()) Go("Put it on your home screen", "A small player with a hello.") { com.nortch.music.Widget.ask() }
                 Title("How it sounds and looks", Modifier.padding(top = 14.dp), 19.sp)
@@ -279,6 +279,7 @@ internal fun LazyListScope.songs(all: List<Song>, from: String, list: Playlist? 
                 Switched("Show the songs on this phone", "They play next to the cloud's. Only you see them.", phone) { Prefs.phone(it); if (it && !Phone.allowed()) Phone.ask?.invoke() }
                 var hides by remember { mutableStateOf(Phone.hides) }
                 if (phone && hides > 0) Pill("Show ${many(hides, "hidden song")} again") { Phone.showAll(); hides = 0 }
+                Switched("Keep every song on this phone", "They download by themselves on Wi-Fi, then everything plays without internet.", Prefs.all.collectAsStateWithLifecycle().value) { Prefs.all(it); if (it) Files.onlyWifi(true) }
                 Row(Modifier.clickable(null, null) { Files.onlyWifi(!wifi) }, verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Name("Download on Wi-Fi only"); Small("Playing still uses mobile data.") }; Check(wifi) { Files.onlyWifi(it) } }
                 Small("${many(saved.count { it.value >= 1f }, "song")} downloaded, ${size(used.first)}. ${size(used.second)} kept because you played them; the oldest make room by themselves.", lines = 4)
                 androidx.compose.foundation.layout.FlowRow(Modifier.padding(vertical = 6.dp), Arrangement.spacedBy(10.dp), Arrangement.spacedBy(8.dp)) {

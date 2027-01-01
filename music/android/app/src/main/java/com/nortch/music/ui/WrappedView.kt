@@ -139,17 +139,17 @@ private val Pale = Color(0xBFFFFFFF)
 private fun pages(y: Year, song: Map<String, Song>, name: String, friends: List<Pair<Member, Share>>, year: Int, gift: Gift?, gifts: Map<String, Gift>): List<PageOf> = buildList {
     val best = y.topSongs.firstOrNull()?.let { t -> song[t.key]?.let { it to t } }
     add(PageOf(OWN) { Face("cool", size = 38.sp, color = Color.White); Say("$name, in $year you listened for"); Huge(minutes(y.ms)); Say("minutes. " + if (y.ms > 86_400_000) "That's ${"%.1f".format(Locale.US, y.ms / 86_400_000.0)} whole days of music." else "On ${many(y.days, "day")}, to ${many(y.songs, "different song")}.") })
-    y.first?.let { f -> song[f.song]?.let { s -> add(PageOf(Color(0xFF7DB4FF)) { Say("It started on ${day(f.at, false)} with"); Cover(s.cover, Modifier.size(190.dp), true, RoundedCornerShape(24.dp)); Big(s.title); Say(s.artist) }) } }
+    y.first?.let { f -> song[f.song]?.let { s -> add(PageOf(Color(0xFF7DB4FF)) { Say("It started on ${day(f.at, false)} with"); Cover(s, Modifier.size(190.dp), true, RoundedCornerShape(24.dp)); Big(s.title); Say(s.artist) }) } }
     y.topArtists.firstOrNull()?.let { a ->
         add(PageOf(Color(0xFFFFC15E)) {
             Say("The voice of your year"); Cover(song[a.song]?.cover, Modifier.size(150.dp), true, CircleShape); Big(a.key); Say("${minutes(a.ms)} minutes, ${many(a.songs, "song")}", 16)
             Column(Modifier.fillMaxWidth()) { y.topArtists.drop(1).take(4).forEachIndexed { i, x -> Rank(i + 2, x.key, "${minutes(x.ms)} min") } }
         })
     }
-    if (best != null) add(PageOf(Color(best.first.color)) { Say("The song you couldn't stop playing"); Cover(best.first.cover, Modifier.size(200.dp), true, RoundedCornerShape(24.dp)); Big(best.first.title); Say("${best.first.artist}, played ${many(best.second.plays, "time")}", 16) })
+    if (best != null) add(PageOf(Color(best.first.color)) { Say("The song you couldn't stop playing"); Cover(best.first, Modifier.size(200.dp), true, RoundedCornerShape(24.dp)); Big(best.first.title); Say("${best.first.artist}, played ${many(best.second.plays, "time")}", 16) })
     if (y.topSongs.size > 2) add(PageOf(Mint) {
         Big("Your top songs")
-        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { y.topSongs.take(5).forEachIndexed { i, x -> val s = song[x.key]; Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { Title("${i + 1}", Modifier.width(22.dp), 20.sp); Cover(s?.cover, Modifier.size(48.dp)); Column(Modifier.weight(1f)) { Name(s?.title.orEmpty()); Small(s?.artist.orEmpty(), color = Pale) }; Small("${x.plays}×", color = Pale) } } }
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { y.topSongs.take(5).forEachIndexed { i, x -> val s = song[x.key]; Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { Title("${i + 1}", Modifier.width(22.dp), 20.sp); Cover(s, Modifier.size(48.dp)); Column(Modifier.weight(1f)) { Name(s?.title.orEmpty()); Small(s?.artist.orEmpty(), color = Pale) }; Small("${x.plays}×", color = Pale) } } }
         Pill("Play them") { Deck.play(y.topSongs.mapNotNull { song[it.key] }, null, "Top songs of $year") }
     })
     if (y.genres.size > 1) add(PageOf(Color(0xFF4FB3D9)) {
@@ -164,7 +164,7 @@ private fun pages(y: Year, song: Map<String, Song>, name: String, friends: List<
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) {
             told.chunked(if (told.size > 6) (told.size + 1) / 2 else 6).forEach { part ->
                 Column(Modifier.weight(1f), Arrangement.spacedBy(9.dp)) { part.forEach { (m, id) -> Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Cover(song[id]?.cover, Modifier.size(38.dp), shape = RoundedCornerShape(8.dp))
+                    Cover(song[id], Modifier.size(38.dp), shape = RoundedCornerShape(8.dp))
                     Column(Modifier.weight(1f)) { Small(MONTHS[m], color = Pale, size = 11.5.sp); Name(song[id]?.title ?: "A removed song", size = 14.sp) }
                 } } }
             }
@@ -181,14 +181,14 @@ private fun pages(y: Year, song: Map<String, Song>, name: String, friends: List<
     friends.forEach { (m, s) ->
         val (match, both) = compare(y.share, s)
         if (gift?.from == m.id || m.id in gifts) {
-            add(PageOf(Color(0xFFFF7FA8)) { Face("love", size = 32.sp, color = Color.White); Say("Our $year"); Big("You and ${gifts[m.id]?.nick?.ifEmpty { null } ?: m.name}"); song[both]?.let { b -> Cover(b.cover, Modifier.size(132.dp), true, RoundedCornerShape(24.dp)); Say("The song you both kept playing: ${b.title}", 16) }; Say("${minutes(y.ms + s.ms)} minutes of music between the two of you, $match% the same taste.", 16) })
+            add(PageOf(Color(0xFFFF7FA8)) { Face("love", size = 32.sp, color = Color.White); Say("Our $year"); Big("You and ${gifts[m.id]?.nick?.ifEmpty { null } ?: m.name}"); song[both]?.let { b -> Cover(b, Modifier.size(132.dp), true, RoundedCornerShape(24.dp)); Say("The song you both kept playing: ${b.title}", 16) }; Say("${minutes(y.ms + s.ms)} minutes of music between the two of you, $match% the same taste.", 16) })
             return@forEach
         }
-        add(PageOf(Color(0xFF5FD0D6)) { Say("You and ${m.name}"); Huge("$match%"); Say("the same taste."); song[both]?.let { b -> Cover(b.cover, Modifier.size(120.dp), true, RoundedCornerShape(20.dp)); Say("You both played ${b.title}.", 16) }; Small("${m.name}: ${minutes(s.ms)} minutes. You: ${minutes(y.ms)}.", color = Pale) })
+        add(PageOf(Color(0xFF5FD0D6)) { Say("You and ${m.name}"); Huge("$match%"); Say("the same taste."); song[both]?.let { b -> Cover(b, Modifier.size(120.dp), true, RoundedCornerShape(20.dp)); Say("You both played ${b.title}.", 16) }; Small("${m.name}: ${minutes(s.ms)} minutes. You: ${minutes(y.ms)}.", color = Pale) })
     }
     add(PageOf(OWN) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Mark(46.dp); Title("$year", size = 26.sp) }
-        best?.let { Cover(it.first.cover, Modifier.size(120.dp), true, RoundedCornerShape(20.dp)) }
+        best?.let { Cover(it.first, Modifier.size(120.dp), true, RoundedCornerShape(20.dp)) }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) {
             Column(Modifier.weight(1f)) { Small("Top singers", color = Pale); y.topArtists.take(5).forEachIndexed { i, x -> Short(i + 1, x.key) } }
             Column(Modifier.weight(1f)) { Small("Top songs", color = Pale); y.topSongs.take(5).forEachIndexed { i, x: Top -> Short(i + 1, song[x.key]?.title.orEmpty()) } }

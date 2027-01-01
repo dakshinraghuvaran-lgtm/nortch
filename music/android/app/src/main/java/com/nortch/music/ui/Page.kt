@@ -1,5 +1,10 @@
 package com.nortch.music.ui
 
+import androidx.compose.foundation.clickable
+import com.nortch.music.cloud.mayAdd
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Add
 import com.nortch.music.Prefs
 import com.nortch.music.cloud.Phone
 import androidx.compose.animation.AnimatedVisibility
@@ -62,7 +67,7 @@ private class Page(val kind: String, val title: String, val sub: String, val son
     val p = remember(v, c.songs, c.lists, c.liked, c.plays, key) {
         when (v) {
             is View.Album -> byTrack(c.songs.filter { it.album == v.name }).let { l -> Page("Album", v.name, l.flatMap { singers(it.artist) }.distinct().take(4).joinToString(", ") + (l.firstOrNull { it.year > 0 }?.let { " \u00b7 ${it.year}" } ?: ""), l) }
-            is View.Tape -> c.lists.firstOrNull { it.id == v.id }?.let { l -> Page((if (l.rule != null) "Fills itself" else "Playlist") + if (l.together) ", together" else "", l.name, if (l.owner == c.me?.id) "" else "By " + (c.people.firstOrNull { it.id == l.owner }?.name ?: "a friend"), l.all(c), none = if (l.rule != null) "Nothing fits right now. Songs join by themselves once they do." else "Hold a song, then Add to playlist.", list = l) }
+            is View.Tape -> c.lists.firstOrNull { it.id == v.id }?.let { l -> Page((if (l.rule != null) "Fills itself" else "Playlist") + if (l.together) ", together" else "", l.name, if (l.owner == c.me?.id) "" else "By " + (c.people.firstOrNull { it.id == l.owner }?.name ?: "a friend"), l.all(c), none = if (l.rule != null) "Nothing fits right now. Songs join by themselves once they do." else "Put in the songs you like, or paste a playlist from Spotify.", list = l) }
             View.Liked -> Page("Playlist", "Liked songs", "", c.songs.filter { it.id in c.liked }.sortedByDescending { c.liked[it.id] }, none = "Tap the heart on a song to keep it here.")
             is View.Made -> made?.firstOrNull { it.id == v.id }?.let { Page("Made for you", it.name, "${it.sub}. New every day.", it.songs) } ?: Page("Made for you", "Your mix", "", emptyList(), none = "Play some music first.")
             View.Often -> Page("Made for you", "On repeat", "What you play most this month", often(c), none = "Play some music first.")
@@ -73,7 +78,7 @@ private class Page(val kind: String, val title: String, val sub: String, val son
         }
     }
     val first = p?.songs?.firstOrNull()
-    val tint = toned(if (v == View.Liked) deep(0xFFB5315F.toInt(), 0.12f) else deep(first?.color ?: 0xFF5A4A78.toInt(), 0.14f), 0.5f)
+    val tint = toned(if (v == View.Liked) deep(0xFFB5315F.toInt(), 0.12f) else deep(first?.color ?: com.nortch.music.Lettered.shade(p?.title.orEmpty()), 0.14f), 0.5f)
     val rows = rememberLazyListState()
     val past = with(LocalDensity.current) { 225.dp.toPx() }
     val stuck by remember { derivedStateOf { rows.firstVisibleItemIndex > 0 || rows.firstVisibleItemScrollOffset > past } }
@@ -90,7 +95,7 @@ private class Page(val kind: String, val title: String, val sub: String, val son
                         val art = Modifier.align(Alignment.CenterHorizontally).size(220.dp).shadow(22.dp, RoundedCornerShape(6.dp))
                         if (v == View.Liked) Box(art.clip(RoundedCornerShape(6.dp)).background(Liked), Alignment.Center) { Icon(Icons.Rounded.Favorite, null, Modifier.size(84.dp), Color.White) }
                         else if (p.list?.cover != null) Cover(p.list.cover, art, true)
-                        else Mosaic(p.songs, art, big = true)
+                        else Mosaic(p.songs, art, big = true, name = p.title)
                         Column(Modifier.padding(16.dp, 18.dp, 16.dp, 6.dp), Arrangement.spacedBy(4.dp)) {
                             Title(p.title, size = 26.sp)
                             if (p.sub.isNotEmpty()) Small(p.sub, color = Paper, lines = 2)
@@ -101,15 +106,22 @@ private class Page(val kind: String, val title: String, val sub: String, val son
                 }
             }
             if (p == null) { item { if (c.loaded) Empty("This playlist is gone", "It was deleted, or isn't shared any more.") }; return@LazyColumn }
+            // (One that fills itself isn't filled by hand.)
+            val mine = p.list != null && p.list.rule == null && (p.list.owner == c.me?.id || p.list.together)
             item {
                 Buttons(p.songs, p.title) { if (p.list != null && p.list.owner == c.me?.id) Tap(Icons.Rounded.MoreVert, "More", size = 26.dp) { Nav.open { ListMenu(p.list) } } }
                 if (v == View.Phone && p.songs.isEmpty() && !may && Prefs.phone.value) Empty("The songs on this phone", p.none) { Pill("Allow it", main = true) { Phone.ask?.invoke() } }
-                else if (p.songs.isEmpty()) Empty("Nothing here yet", p.none) { if (p.list != null && p.list.owner == c.me?.id) Pill("Playlist options") { Nav.open { ListMenu(p.list) } } }
+                else if (p.songs.isEmpty() && mine && p.list!!.want.isNotEmpty()) Small("None of its songs are in your cloud yet.", Modifier.padding(16.dp, 8.dp))
+                else if (p.songs.isEmpty()) Empty("Nothing here yet", p.none) { if (mine) { Pill("Add songs", main = true, icon = Icons.Rounded.Add) { Nav.open { AddSongs(p.list!!.id) } }; Pill("Playlist from Spotify", icon = Icons.Rounded.Link) { Nav.open { FromLink() } } } else if (p.list != null && p.list.owner == c.me?.id) Pill("Playlist options") { Nav.open { ListMenu(p.list) } } }
+                if (mine && (p.songs.isNotEmpty() || p.list!!.want.isNotEmpty())) Row(Modifier.fillMaxWidth().clickable { Nav.open { AddSongs(p.list!!.id) } }.padding(16.dp, 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)).background(Card2), Alignment.Center) { Icon(Icons.Rounded.Add, null, Modifier.size(26.dp), Paper) }
+                    Name("Add songs", size = 16.sp)
+                }
             }
             songs(p.songs, p.title, p.list?.takeIf { it.rule == null }, v is View.Album)
             if (p.list != null && p.list.want.isNotEmpty()) {
-                item { Column(Modifier.padding(16.dp, 20.dp, 16.dp, 6.dp)) { Name("${many(p.list.want.size, "song")} not in your cloud yet"); Small("They join by themselves when someone adds them.", lines = 2) } }
-                items(p.list.want.take(200)) { w -> val x = Want.open(w); Small("${x.title}  \u00b7  ${x.artist}", Modifier.padding(16.dp, 5.dp), Color(0x80F3F0EA), 14.sp) }
+                item { Column(Modifier.padding(16.dp, 20.dp, 16.dp, 6.dp)) { Name("${many(p.list.want.size, "song")} not in your cloud yet"); Small(if (mayAdd(c)) "They join by themselves once you've added them. A tap copies the name." else "They join by themselves once they're added. A tap asks for one.", lines = 2) } }
+                items(p.list.want.take(300)) { w -> Missing(Want.open(w)) }
             }
         }
         // Scrolled past the picture: the name stays at the top.
@@ -125,6 +137,8 @@ private class Page(val kind: String, val title: String, val sub: String, val son
 }
 @Composable private fun ListMenu(l: Playlist) = Column {
     Line(onClick = { Nav.open { EditList(l) } }) { Icon(Icons.Rounded.Edit, null, Modifier.size(23.dp), Soft); Name("Edit playlist") }
+    if (l.rule == null) Line(onClick = { Nav.open { AddSongs(l.id) } }) { Icon(Icons.Rounded.Add, null, Modifier.size(23.dp), Soft); Name("Add songs") }
+    if (l.from.startsWith("playlist:")) Line(onClick = { Nav.open { FromLink("https://open.spotify.com/" + l.from.replace(':', '/')) } }) { Icon(Icons.Rounded.Refresh, null, Modifier.size(23.dp), Soft); Column { Name("Get what's new from Spotify"); Small("Songs added there join here too") } }
     if (l.rule == null && l.songs.size > 1) Choice(Icons.Rounded.SwapVert, "Change the order") { Nav.go(View.Order(l.id)) }
     Line(onClick = { Nav.open { Sure("Delete \"${l.name}\"?", "The songs stay in your cloud.", "Delete") { Nav.back(); Cloud.removeList(l.id) } } }) { Icon(Icons.Rounded.Delete, null, Modifier.size(23.dp), Bad); Name("Delete playlist", color = Bad) }
 }

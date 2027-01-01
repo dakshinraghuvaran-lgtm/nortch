@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -112,11 +113,11 @@ import kotlinx.coroutines.delay
         val under = with(LocalDensity.current) { low().toDp() }
         val part = { low() * keys() / high }
         when {
-            w.song != s.id || w.state == "load" -> Note("Looking for the lyrics\u2026", under)
+            w.song != s.id || w.state == "load" -> Bare(s, under, "Looking for the lyrics\u2026", "")
             w.state == "found" && w.synced -> Timed(w.lines, part)
             w.state == "found" -> Fading(part) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp, 26.dp, 40.dp, under + 40.dp)) { Text(w.plain, color = Paper, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = 19.sp, lineHeight = 32.sp); if (!w.mine) Small("From ${w.source}", Modifier.padding(top = 18.dp), Color(0x80FFFFFF)) } }
-            w.state == "instrumental" -> Note("No words in this one. Just listen.", under)
-            else -> Note(face = if (w.state == "offline") "offline" else "nolyrics", under = under, text = if (w.state == "offline") "Can't reach the lyrics right now. They stay on this phone once they've been found." else "Lyrics aren't available right now. We'll update them once they're available.") { Pill("Paste lyrics", icon = Icons.Rounded.ContentPaste) { Nav.open { Paste(s) } } }
+            w.state == "instrumental" -> Bare(s, under, "No words in this one", "Just listen.")
+            else -> Bare(s, under, if (w.state == "offline") "Can't reach the lyrics" else "Lyrics aren't available right now", if (w.state == "offline") "No internet right now. They stay on this phone once they've been found." else "We'll update them once they're available.") { if (w.state != "offline") Pill("Paste lyrics", icon = Icons.Rounded.ContentPaste) { Nav.open { Paste(s) } } }
         }
     }
 }
@@ -124,6 +125,16 @@ import kotlinx.coroutines.delay
     val w by Lyrics.state.collectAsStateWithLifecycle()
     if (w.song == s.id && w.synced) Tap(Icons.Rounded.Mic, "Sing along", tint = Color(0xBFFFFFFF), size = 23.dp) { Nav.sing = true }
     Tap(Icons.Rounded.MoreVert, "Lyrics options", tint = Color(0xBFFFFFFF), size = 23.dp) { Nav.open { LyricsMenu(s) } }
+}
+/** Nothing to read: the cover, as large as there's room for, and why. A tap on it goes back. */
+@Composable private fun Bare(s: Song, under: androidx.compose.ui.unit.Dp, title: String, text: String, more: @Composable () -> Unit = {}) = BoxWithConstraints(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, bottom = under)) {
+    val edge = minOf(maxWidth, maxHeight - 190.dp, 420.dp)
+    Column(Modifier.fillMaxSize(), Arrangement.spacedBy(8.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+        if (edge > 90.dp) Cover(s, Modifier.padding(bottom = 14.dp).size(edge).shadow(20.dp, RoundedCornerShape(14.dp)).clickable(onClickLabel = "Back to the song") { Nav.side = "song" }, true, RoundedCornerShape(14.dp))
+        Title(title, size = 21.sp, lines = 2, color = Color.White)
+        if (text.isNotEmpty()) Text(text, Modifier.padding(bottom = 8.dp), Color(0xBFFFFFFF), fontSize = 15.sp, fontFamily = Body, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 21.sp)
+        more()
+    }
 }
 @Composable private fun Note(text: String, under: androidx.compose.ui.unit.Dp, face: String = "", more: @Composable () -> Unit = {}) = Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, bottom = under), Arrangement.spacedBy(18.dp, Alignment.CenterVertically)) { if (face.isNotEmpty()) Face(face, size = 34.sp, color = Color.White); Title(text, size = 23.sp, lines = 6, color = Color(0xD9FFFFFF)); more() }
 

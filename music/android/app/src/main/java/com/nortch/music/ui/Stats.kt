@@ -136,7 +136,7 @@ private class Sums(val span: Span, val bars: List<Bar>, val before: Long, val da
 }
 @Composable internal fun Panel(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Card).padding(16.dp), Arrangement.spacedBy(10.dp), content = content)
 @Composable private fun Top2(title: String, end: String, lit: Boolean = false) = Row(verticalAlignment = Alignment.CenterVertically) { Title(title, Modifier.weight(1f).padding(end = 10.dp), 19.sp, 1); Small(end, color = if (lit) Paper else Soft) }
-@Composable private fun Ranked(n: Int, cover: String?, name: String, sub: String, end: String, shape: Shape, go: () -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = go).padding(vertical = 3.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Small("$n", Modifier.width(16.dp)); Cover(cover, Modifier.size(44.dp), shape = shape); Column(Modifier.weight(1f)) { Name(name); if (sub.isNotEmpty()) Small(sub) }; Small(end) }
+@Composable private fun Ranked(n: Int, cover: String?, name: String, sub: String, end: String, shape: Shape, go: () -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = go).padding(vertical = 3.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Small("$n", Modifier.width(16.dp)); Cover(cover, Modifier.size(44.dp), shape = shape, name = name); Column(Modifier.weight(1f)) { Name(name); if (sub.isNotEmpty()) Small(sub) }; Small(end) }
 /** Bars; tapping one says how much it is. */
 @Composable private fun Bars2(v: List<Long>, strong: Int, tip: Int, high: Int, tap: (Int) -> Unit) {
     val hot = Hot

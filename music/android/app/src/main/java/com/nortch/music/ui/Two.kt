@@ -51,7 +51,7 @@ private fun openOne(x: Later, at: Offset) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), Arrangement.spacedBy(10.dp)) {
             Face("love", size = 28.sp); Title("Open when ${x.on}", size = 25.sp)
             Column(Modifier.padding(vertical = 8.dp)) { Words(x.text) }
-            c.song[x.song]?.let { s -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Card2).clickable { Deck.play(listOf(s), s.id, "Open when ${x.on}") }.padding(10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Cover(s.cover, Modifier.size(48.dp)); Column(Modifier.weight(1f)) { Name(s.title); Small(s.artist) }; Icon(Icons.Rounded.PlayArrow, "Play", Modifier.padding(end = 6.dp).size(28.dp), Hot) } }
+            c.song[x.song]?.let { s -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Card2).clickable { Deck.play(listOf(s), s.id, "Open when ${x.on}") }.padding(10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Cover(s, Modifier.size(48.dp)); Column(Modifier.weight(1f)) { Name(s.title); Small(s.artist) }; Icon(Icons.Rounded.PlayArrow, "Play", Modifier.padding(end = 6.dp).size(28.dp), Hot) } }
             Pill("Close", Modifier.fillMaxWidth(), true) { Nav.shut() }
         }
     }
@@ -136,5 +136,5 @@ private fun openOne(x: Later, at: Offset) {
     var q by remember { mutableStateOf("") }
     val some = remember(q, c.shared) { plain(q).let { t -> c.shared.filter { t.isEmpty() || t in it.find.first || t in it.find.second }.take(60) } }
     Field(q, { q = it }, Modifier.padding(20.dp, 4.dp, 20.dp, 8.dp), "Which song?", before = { Icon(Icons.Rounded.Search, null, Modifier.size(22.dp), Soft) }, shape = CircleShape)
-    LazyColumn(Modifier.height(380.dp)) { items(some, { it.id }) { s -> Line(onClick = { Nav.shut(); done(s) }) { Cover(s.cover, Modifier.size(44.dp)); Column { Name(s.title); Small(s.artist) } } } }
+    LazyColumn(Modifier.height(380.dp)) { items(some, { it.id }) { s -> Line(onClick = { Nav.shut(); done(s) }) { Cover(s, Modifier.size(44.dp)); Column { Name(s.title); Small(s.artist) } } } }
 }

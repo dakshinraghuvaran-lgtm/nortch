@@ -257,7 +257,7 @@ internal object Plate {
         when (x.kind) {
             "bar", "low" -> {
                 val p = if (x.sung) pen(half, 11.5f * u, k.soft, k) else pen(bold, 15.5f * u, k.main, k)
-                c.drawText(cut(if (x.sung) "${s.title} \u00b7 ${s.artist}" else s.title, p, n.width()), n.left, n.bottom - (if (x.sung) 3.5f else 4.5f) * u, p)
+                c.drawText(cut(if (x.sung && s.artist.isNotEmpty()) "${s.title} \u00b7 ${s.artist}" else s.title, p, n.width()), n.left, n.bottom - (if (x.sung) 3.5f else 4.5f) * u, p)
             }
             "tile" -> {
                 val p = pen(bold, 13.5f * u, k.main, k); val q = pen(half, 11.5f * u, k.soft, k)

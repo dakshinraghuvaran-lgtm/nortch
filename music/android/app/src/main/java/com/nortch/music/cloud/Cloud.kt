@@ -28,6 +28,7 @@ import com.nortch.music.BuildConfig
 import com.nortch.music.Prefs
 import com.nortch.music.app
 import com.nortch.music.say
+import com.nortch.music.words.Brought
 import com.nortch.music.words.Play
 import com.nortch.music.words.Rule
 import com.nortch.music.words.Share
@@ -73,7 +74,7 @@ import org.json.JSONObject
     /** How its name sounds: the same song has the same one, however it's spelled. */
     val tone by lazy(LazyThreadSafetyMode.PUBLICATION) { sound(title) }
 }
-@Immutable data class Playlist(val id: String, val owner: String, val name: String, val together: Boolean, val songs: List<String>, val at: Long, /** Not in the cloud yet: they join by themselves. */ val want: List<String> = emptyList(), /** It fills itself. */ val rule: Rule? = null, val cover: String? = null)
+@Immutable data class Playlist(val id: String, val owner: String, val name: String, val together: Boolean, val songs: List<String>, val at: Long, /** Not in the cloud yet: they join by themselves. */ val want: List<String> = emptyList(), /** It fills itself. */ val rule: Rule? = null, val cover: String? = null, /** What it is on Spotify ("playlist:id"). */ val from: String = "", /** How long the wanted ones are (seconds). */ val secs: Map<String, Long> = emptyMap())
 @Immutable data class Now(val song: String, val ms: Long, val on: Boolean, val device: String, val at: Long, val mood: String = "none", val speed: Float = 1f)
 /** [quiet]: friends don't see what they play. [time]: friends see how long they listen. [with]: who they listen along with. [best]: in the guessing game. */
 @Immutable data class Member(val id: String, val name: String, val hue: Int, val now: Now?, val user: String = "", val quiet: Boolean = false, val time: Boolean = false, val with: String = "", val best: Long = 0, val said: Said? = null, val asks: Asks? = null)
@@ -132,6 +133,7 @@ interface Known {
     /** What was playing last, when friends don't see it. */ val mine: Now? = null,
     override val notes: List<Note> = emptyList(), override val gift: Gift? = null, override val gifts: Map<String, Gift> = emptyMap(),
     override val shared: List<Song> = songs, override val told: Boolean = true,
+    /** Songs of the cloud that are on this phone, too: their id → the phone's own file. */ val copies: Map<String, Song> = emptyMap(),
 ) : Known {
     override val people get() = members
     override val left get() = if (me?.quiet == true) mine else me?.now
@@ -212,10 +214,11 @@ object Cloud {
         online.value = net.activeNetwork != null
         fun paid() { free.value = runCatching { !net.isActiveNetworkMetered }.getOrDefault(false) && net.activeNetwork != null }
         paid()
+        looks = { online.value = net.activeNetwork != null || synchronized(has) { has.isNotEmpty() }; paid() }
         runCatching {
             net.registerNetworkCallback(android.net.NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(n: Network) { has += n; online.value = true; paid() }
-                override fun onLost(n: Network) { has -= n; online.value = has.isNotEmpty(); paid() }
+                override fun onAvailable(n: Network) { synchronized(has) { has += n }; online.value = true; paid() }
+                override fun onLost(n: Network) { online.value = synchronized(has) { has -= n; has.isNotEmpty() }; paid() }
                 override fun onCapabilitiesChanged(n: Network, c: NetworkCapabilities) = paid()
             })
         }
@@ -232,8 +235,13 @@ object Cloud {
         auth.addAuthStateListener { if (!joining) follow(it.currentUser) }
     }
 
+    /** The last one wasn't taken: the next one is a new one. */
+    @Volatile var stale = false
     /** For the file server. Waits: not for the screen's thread. */
-    fun token(): String = Tasks.await(auth.currentUser!!.getIdToken(false), 20, TimeUnit.SECONDS).token!!
+    fun token(): String { val new = stale; return Tasks.await(auth.currentUser!!.getIdToken(new), 20, TimeUnit.SECONDS).token!!.also { if (new) stale = false } }
+    private var looks: () -> Unit = {}
+    /** Is there really no internet? (Something just failed, so it's asked again.) */
+    fun look() = looks()
 
     private fun doc(c: String, id: String) = db.collection(c).document(id)
     fun newId() = db.collection("songs").document().id
@@ -394,7 +402,7 @@ object Cloud {
     @Volatile private var came = false
     /** The songs on this phone join the cloud's. (Not before those are here: the last song couldn't be found again.) */
     fun near(f: () -> Near) = side.execute { near = f(); if (came && now.phase == Phase.In) mix(now.loaded) }
-    private fun mix(loaded: Boolean) { val m = mingle(there, near); _state.update { it.copy(songs = m.all, song = m.song, shared = there, loaded = loaded) } }
+    private fun mix(loaded: Boolean) { val m = mingle(there, near); _state.update { it.copy(songs = m.all, song = m.song, shared = there, loaded = loaded, copies = m.copies) } }
 
     private fun longs(m: Any?) = (m as? Map<*, *>)?.entries?.associate { it.key.toString() to ((it.value as? Number)?.toLong() ?: 0) }.orEmpty()
     private fun playsIn(d: DocumentSnapshot?) = (d?.get("p") as? List<*>)?.mapNotNull { openPlay(it.toString()) }.orEmpty()
@@ -410,7 +418,7 @@ object Cloud {
     }
     private fun listOf(d: DocumentSnapshot): Playlist {
         fun all(k: String) = (d.get(k) as? List<*>)?.map { it.toString() }.orEmpty()
-        return Playlist(d.id, d.s("owner"), d.s("name"), d.get("together") == true, all("songs"), d.n("at"), all("want"), (d.get("rule") as? Map<*, *>)?.let(Rule::of), d.s("cover").ifEmpty { null })
+        return Playlist(d.id, d.s("owner"), d.s("name"), d.get("together") == true, all("songs"), d.n("at"), all("want"), (d.get("rule") as? Map<*, *>)?.let(Rule::of), d.s("cover").ifEmpty { null }, d.s("from"), longs(d.get("secs")))
     }
 
     /* ---------------- the songs: many to a document (a "shelf"), each packed small ---------------- */
@@ -425,7 +433,7 @@ object Cloud {
         val (title, artist) = properly(optString("t"), optString("a"))
         Song(
             id, title.ifEmpty { "Song" }, artist, cleanTag(optString("l")), optInt("k"), optInt("y"), optString("g"), optLong("m"), "$by/${optString("f")}", optLong("b"),
-            optString("c").ifEmpty { null }, runCatching { android.graphics.Color.parseColor(optString("o")) }.getOrDefault(0xFF5A4A78.toInt()), optString("h"), by, optLong("d"), optDouble("v", 0.0).toFloat(), shelf, raw, late = optInt("w"),
+            optString("c").ifEmpty { null }, runCatching { android.graphics.Color.parseColor(optString("o")) }.getOrElse { com.nortch.music.Lettered.shade(title) }, optString("h"), by, optLong("d"), optDouble("v", 0.0).toFloat(), shelf, raw, late = optInt("w"),
         )
     }
     /** Added a few at a time, so everyone's app isn't told about every single song. [s]: with the short names of songOf. */
@@ -476,6 +484,13 @@ object Cloud {
         send(doc("lists", id).set(mapOf("owner" to uid, "name" to name.trim().take(120).ifEmpty { "New playlist" }, "about" to "", "together" to together, "songs" to songs, "want" to want.take(1500), "at" to System.currentTimeMillis()) + more))
         return id
     }
+    /** A playlist from somewhere else: what's here of it, and what's still missing. [id]: it came before, and gets what's new. */
+    fun bring(name: String, b: Brought, here: List<String>, want: List<Want>, id: String? = null): String {
+        val more = mapOf("from" to b.from, "secs" to want.take(1500).filter { it.ms > 0 }.associate { it.packed to it.ms / 1000 })
+        if (id == null) return newList(name, here, want = want.map { it.packed }, more = more)
+        change(id, *(listOf("name" to name.trim().take(120).ifEmpty { b.name }, "want" to want.map { it.packed }.take(1500)) + more.toList() + if (here.isEmpty()) emptyList() else listOf("songs" to FieldValue.arrayUnion(*here.toTypedArray()))).toTypedArray())
+        return id
+    }
     private fun change(id: String, vararg part: Pair<String, Any?>) = send(doc("lists", id).update(mapOf(*part, "at" to System.currentTimeMillis())))
     fun editList(id: String, vararg part: Pair<String, Any?>) = change(id, *part)
     fun removeList(id: String) = send(doc("lists", id).delete())
@@ -522,7 +537,7 @@ object Cloud {
             if (open.isEmpty() || c.shared.isEmpty()) return@launch
             val find = finder(c.shared)
             for (l in open) {
-                val got = l.want.mapNotNull { w -> find(Want.open(w))?.let { w to it } }
+                val got = l.want.mapNotNull { w -> find(Want.open(w).copy(ms = (l.secs[w] ?: 0) * 1000))?.let { w to it } }
                 if (got.isEmpty()) continue
                 send(doc("lists", l.id).update(mapOf("want" to FieldValue.arrayRemove(*got.map { it.first }.toTypedArray()), "songs" to FieldValue.arrayUnion(*got.map { it.second.id }.toTypedArray()))))
                 say(if (got.size == 1) "${got[0].second.title} joined ${l.name}." else "${got.size} songs joined ${l.name}.")

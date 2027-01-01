@@ -72,6 +72,9 @@ object Prefs {
     val small by lazy { app.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice }
     /** Downloads wait for Wi-Fi. */
     val wifi by lazy { MutableStateFlow(box.getBoolean("wifi", false)) }
+    /** Every song of the cloud is downloaded by itself. */
+    val all by lazy { MutableStateFlow(box.getBoolean("all", false)) }
+    fun all(v: Boolean) { all.value = v; box.edit().putBoolean("all", v).apply() }
     /** The songs that are on this phone show, too. */
     val phone by lazy { MutableStateFlow(box.getBoolean("phone", true)) }
     val device by lazy { MutableStateFlow(box.getString("device", null) ?: android.os.Build.MODEL.orEmpty().ifEmpty { "Phone" }) }

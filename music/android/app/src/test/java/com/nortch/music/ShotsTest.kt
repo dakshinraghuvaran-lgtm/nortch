@@ -291,6 +291,32 @@ abstract class Shots {
     /** What a friend finds in the settings: no pink, no page for making something special. */
     @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi") fun settingsFriend() = shot("settings-friend", View.Settings, state = near("b"))
     @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi") fun settingsHis() = shot("settings-his", View.Settings, state = near("a"))
+    /* A playlist from Spotify, a new one in one go, and songs without a cover. */
+    private fun got(n: Int, gone: Int, kind: String = "playlist") = com.nortch.music.words.Got(listOf(com.nortch.music.words.Brought("Long drives", demo().songs.take(n).map { com.nortch.music.words.Want(it.title, it.artist, it.ms) } + List(gone) { com.nortch.music.words.Want(listOf("Far Lights", "Second Sunday", "Tin Roof")[it % 3] + " ${it + 1}", "Somebody New") }, "$kind:x", if (n + gone >= 15) 180 else n + gone)))
+    private val link = "https://open.spotify.com/playlist/0123456789abcdefghijAB"
+    @Test fun linkAsk() = sheet("link-ask") { com.nortch.music.ui.FromLink() }
+    @Test fun linkGot() = sheet("link-got") { com.nortch.music.ui.FromLink(link, got(8, 4)) }
+    @Test fun linkMany() = sheet("link-many") { com.nortch.music.ui.FromLink(link, got(12, 3)) }
+    @Test fun linkOne() = sheet("link-one") { com.nortch.music.ui.FromLink(link, got(0, 1, "track")) }
+    @Test fun linkPrivate() = sheet("link-private") { com.nortch.music.ui.FromLink(link, com.nortch.music.words.Got(emptyList(), "private")) }
+    @Test fun listMake() = sheet("list-make") { com.nortch.music.ui.MakeList() }
+    @Test fun listAdd() = sheet("list-add") { com.nortch.music.ui.AddSongs("p2") }
+    private fun bare() = demo().let { d ->
+        val s = d.songs.mapIndexed { i, x -> if (i % 2 == 0) x.copy(cover = null, color = Lettered.shade(x.title), artist = if (i == 4) "" else x.artist) else x }
+        d.copy(songs = s, song = s.associateBy { it.id }, lists = d.lists + Playlist("p3", "a", "Long drives", false, listOf("s0", "s2"), now, listOf("Far Lights|Somebody New", "Second Sunday|The Paper Cups"), from = "playlist:x") + Playlist("p4", "a", "Empty one", false, emptyList(), now))
+    }
+    @Test fun bareHome() = shot("bare-home", state = bare())
+    @Test fun bareSongs() = shot("bare-songs", View.Library, state = bare(), before = { Nav.libraryTab = "songs" })
+    @Test fun bareLists() = shot("bare-lists", View.Library, state = bare(), before = { Nav.libraryTab = "lists" })
+    @Test fun barePlayer() = shot("bare-player", full = true, state = bare()) { one("s2") }
+    @Test fun bareHeart() = shot("bare-heart", full = true, state = bare(), look = "heart") { one("s2") }
+    @Test fun bareFrame() = shot("bare-frame", full = true, state = bare(), look = "frame") { one("s2") }
+    @Test fun bareRecord() = shot("bare-record", full = true, state = bare(), look = "record") { one("s2") }
+    private fun one(id: String) { Deck.state.value = DeckState(id, true, false, listOf(id, "s1"), 0, "All songs"); val s = bare().song.getValue(id); Lyrics::class.java.getDeclaredField("song").apply { isAccessible = true }.set(Lyrics, s); Lyrics.show(s); Lyrics.state.value = Words(id, "none") }
+    @Test fun bareLyrics() = shot("bare-lyrics", full = true, state = bare()) { one("s2"); Nav.side = "lyrics" }
+    @Test fun noLyrics() = shot("no-lyrics", full = true, state = bare()) { one("s1"); Nav.side = "lyrics" }
+    @Test fun bareList() = shot("bare-list", View.Tape("p3"), state = bare())
+    @Test fun bareEmpty() = shot("bare-empty", View.Tape("p4"), state = bare())
     @Test fun looksFriend() = sheet("looks-friend") { remember { put(near("b")); com.nortch.music.ui.Here.look() }; Looks() }
     @Test fun studioFlat() = shot("studio-flat", View.Add, state = near(), glass = false)
     @Test fun studioEmpty() = shot("studio-empty", View.Add, state = near(rest = false).let { it.copy(songs = emptyList(), song = emptyMap(), shared = emptyList(), notes = emptyList()) }) { Phone.may.value = false }

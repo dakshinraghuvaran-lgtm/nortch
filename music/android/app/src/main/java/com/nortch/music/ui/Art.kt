@@ -303,7 +303,7 @@ internal class Turn {
     val love = look == "heart"
     // (A heart closes into the small picture, and opens out of it.)
     val cut = remember(love) { if (!love) RectangleShape else Heartly({ val k = (1 - side()).coerceIn(0f, 1f); k * k * (3 - 2 * k) }, { 0.36f }) }
-    Cover(s.cover, size.graphicsLayer {
+    Cover(s, size.graphicsLayer {
         val q = side()
         val big = if (spots.big.isEmpty) spots.thumb else spots.big
         val r = lerp(big, if (spots.thumb.isEmpty) big else spots.thumb, q)
