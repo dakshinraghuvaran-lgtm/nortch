@@ -15,7 +15,6 @@ import android.util.LruCache
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.ColorUtils
 import com.nortch.music.cloud.Song
-import java.text.BreakIterator
 import kotlin.math.min
 
 // A song without a picture: its name is the picture. In lists its first letters, large the whole name and who sings it.
@@ -39,10 +38,13 @@ object Lettered {
     private fun lay(t: String, p: TextPaint, w: Int, lines: Int, mid: Boolean) =
         StaticLayout.Builder.obtain(t, 0, t.length, p, w.coerceAtLeast(1)).setAlignment(if (mid) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).setLineSpacing(0f, 0.98f).setMaxLines(lines).setEllipsize(TextUtils.TruncateAt.END).build()
     private fun pen(f: Typeface?, size: Float, alpha: Int = 255) = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { typeface = f ?: Typeface.DEFAULT_BOLD; textSize = size; color = Color.argb(alpha, 255, 255, 255) }
+    private val MARKS = setOf(Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK)
     /** The first letters of its first two words. (Letters that are written as several signs stay whole.) */
     internal fun first(name: String): String = name.split(' ', '-', '_', '.').filter { w -> w.any(Char::isLetterOrDigit) }.map { it.dropWhile { x -> !x.isLetterOrDigit() } }.take(2).joinToString("") { w ->
-        val b = BreakIterator.getCharacterInstance().apply { setText(w) }
-        w.substring(0, b.next().coerceIn(1, w.length)).uppercase()
+        // (Vowel signs belong to their letter. Counted here: Java and phones don't agree on it.)
+        var n = Character.charCount(w.codePointAt(0))
+        while (n < w.length) { val c = w.codePointAt(n); if (Character.getType(c).toByte() in MARKS || c == 0x200D || w.codePointBefore(n) == 0x200D) n += Character.charCount(c) else break }
+        w.substring(0, n).uppercase()
     }.ifEmpty { "\u266A" }
 
     /** [round]: a circle or a heart, where the corners are missing. [u]: how many pixels a dp is. */
